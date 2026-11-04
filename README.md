@@ -1,13 +1,13 @@
-# MGPS ERP — Marigold Secondary School Management System
+# Era Phase ERP — School Management System
 
-A complete, production-grade **School ERP** for Marigold Secondary School (Behror). It is a single
+A complete, production-grade **School ERP** developed by Era Phase. It is a single
 codebase that ships **three applications** sharing one backend and one database:
 
 | App | Stack | Who uses it |
 |-----|-------|-------------|
-| **Backend API** | Node.js (Express 5, ESM) + PostgreSQL (`pg`) + Socket.IO | serves both frontends |
+| **Backend API** | Node.js (Express 5, ESM) + PostgreSQL (`pg`) + Socket.IO | serves both frontends locally |
 | **Web Portal** | React 19 + Vite + Tailwind CSS 4 | Admin, Clerk, Teacher, Student (desktop/tablet) |
-| **Mobile App** | Expo SDK 54 (React Native, JS) | Admin, Clerk, Teacher, Student (Android/iOS) |
+| **Mobile App** | Expo SDK 58 (React Native, JS) | Admin, Clerk, Teacher, Student (Android/iOS) |
 
 The web portal and the mobile app expose the **same features with full read + write parity** — a fee
 collected on mobile appears instantly on the web, and vice-versa, because both write the same shapes
@@ -30,7 +30,7 @@ to the same backend.
 11. [REST API Reference](#11-rest-api-reference)
 12. [Realtime & Push](#12-realtime--push)
 13. [Getting Started (Local Dev)](#13-getting-started-local-dev)
-14. [Build & Deploy](#14-build--deploy)
+14. [Local Apps & Builds](#14-local-apps--builds)
 15. [Environment Variables](#15-environment-variables)
 16. [Security Posture](#16-security-posture)
 17. [Known Limitations & Go-Live Checklist](#17-known-limitations--go-live-checklist)
@@ -39,7 +39,8 @@ to the same backend.
 
 ## 1. Overview
 
-MGPS ERP digitises the day-to-day operations of a single school across four roles:
+Era Phase ERP supports multiple schools in one shared PostgreSQL database. Each school operates
+as an independent tenant, isolated by its `school_id`, across four roles:
 
 - **Admin** — full control: students, teachers, clerks, classes, subjects, fees, payroll,
   timetable, examinations, documents, users, settings, factory reset.
@@ -56,7 +57,7 @@ Everything a user can *do* on the web, they can also do on mobile.
 ## 2. Tech Stack
 
 **Backend**
-`express` · `pg` · `mongoose` schemas (legacy model compatibility) · `socket.io` · `express-session` + `connect-pg-simple` · `multer` (uploads) ·
+`express` · `pg` · PostgreSQL model layer · `socket.io` · `express-session` + `connect-pg-simple` · `multer` (uploads) ·
 `express-rate-limit` · `cors` · `cookie-parser` · `dotenv`
 
 **Web**
@@ -64,7 +65,7 @@ Everything a user can *do* on the web, they can also do on mobile.
 (icons) · `axios` · `socket.io-client` · `jspdf` + `html2canvas` + `qrcode` + `jsbarcode` (ID cards
 & receipts) · `@e965/xlsx` (Excel import)
 
-**Mobile (Expo SDK 54)**
+**Mobile (Expo SDK 58)**
 manual `AuthContext` routing · `@react-native-community/datetimepicker` · `expo-image-picker` ·
 `expo-document-picker` · `expo-file-system` · `expo-print` + `expo-sharing` (ID card PDF) ·
 `expo-location` (attendance geofence) · `expo-notifications` (push) · `socket.io-client` (realtime) ·
@@ -78,8 +79,8 @@ manual `AuthContext` routing · `@react-native-community/datetimepicker` · `exp
 ```
         ┌─────────────────┐        ┌─────────────────┐
         │   Web Portal    │        │   Mobile App    │
-        │ React + Vite    │        │  Expo RN (SDK54)│
-        │ (Vercel)        │        │  (EAS build)    │
+        │ React + Vite    │        │  Expo RN (SDK58)│
+        │   (local)       │        │   (Expo Go)     │
         └────────┬────────┘        └────────┬────────┘
                  │  REST /api (Bearer JWT + cookie session)
                  │  + Socket.IO (realtime)
@@ -88,7 +89,7 @@ manual `AuthContext` routing · `@react-native-community/datetimepicker` · `exp
         │            Backend API (Express)          │
         │  requireAuth → requireRole guards         │
         │  routes/*  ·  utils/*  ·  realtime.js     │
-        │                (Render)                   │
+        │               (localhost)                 │
         └────────────────────┬─────────────────────┘
                              ▼
                   ┌─────────────────────┐
@@ -105,15 +106,16 @@ request (so a role/permission change takes effect immediately). Mutating routes 
 `role`/`username` fields are never trusted.
 
 **Realtime.** `realtime.js` broadcasts a single `realtime:event` over Socket.IO whenever server
-state changes. The web and mobile clients subscribe and refresh the affected views. Push
-notifications (Expo) are fanned out server-side on the same events.
+state changes to the authenticated school's Socket.IO room. The web and mobile clients subscribe
+and refresh the affected views. Push notifications (Expo) are fanned out server-side on the same
+events.
 
 ---
 
 ## 4. Repository Layout
 
 ```
-mgps-erp/
+erp-phase-school/
 ├── backend/            # Express + PostgreSQL API (the server)
 ├── frontend/           # React web portal (Vite)
 ├── frontend-mobile/    # Expo React Native app
@@ -137,11 +139,11 @@ Express 5, ESM (`"type": "module"`), Node 22. Entry point wires session, CORS, J
 backend/
 ├── server/
 │   ├── index.js          # app entry: middleware, Socket.IO handshake (cookie + Bearer), route mounting
-│   ├── db.js             # Mongo connection + isMongoConnected()/getDbStatus()
+│   ├── db.js             # PostgreSQL pool, startup checks + getDbStatus()
 │   ├── realtime.js       # Socket.IO server, per-user socket tracking, emitRealtimeEvent()
 │   ├── middleware/
 │   │   └── auth.js       # requireAuth (session/Bearer → request.auth from DB), requireRole(...), optionalAuth
-│   ├── models/           # Mongoose schemas (see table below)
+│   ├── models/           # PostgreSQL model schemas (see table below)
 │   ├── routes/           # REST route modules (see table below)
 │   └── utils/            # cross-cutting helpers (see table below)
 ├── clear_device_lock.js  # ops script: release a student device-lock
@@ -149,7 +151,7 @@ backend/
 └── package.json
 ```
 
-### `server/models/` — Mongoose schemas
+### `server/models/` — PostgreSQL model schemas
 
 | Model | Purpose |
 |-------|---------|
@@ -259,7 +261,7 @@ These "hubs" are role-agnostic feature components that every portal reuses:
 ### `components/common/` — data-access "stores"
 
 Thin client-side modules that read/write the backend (or `ModuleState`) and cache:
-`auth.js`, `mongoState.js`, `masterData.js`, `financeData.js` (fee waterfall/promotion math),
+`auth.js`, `moduleState.js`, `masterData.js`, `financeData.js` (fee waterfall/promotion math),
 `payrollData.js` (salary math), `applicationStore.js`, `assignmentStore.js`, `attendanceStore.js`,
 `eventStore.js`, `examinationStore.js`, `leaveRequestStore.js`, `meetingStore.js`,
 `notificationStore.js`, `timetableStore.js`, `academicCalendarStore.js`, `profileStore.js`,
@@ -313,7 +315,7 @@ screens are built from `formKit.js`, so they are consistent and theme-aware by d
 
 Two storage strategies coexist:
 
-1. **Real Mongoose collections** — for high-volume / relational data: users, attendance logs,
+1. **PostgreSQL tables** — for high-volume / relational data: users, attendance logs,
    assignments, leave requests, applications, meetings, events, notifications, timetable, vault,
    exam state, board-result files, receipts.
 
@@ -430,49 +432,45 @@ All under `/api`. `A`=admin, `C`=clerk, `T`=teacher, `S`=student, `*`=any authen
 
 ## 13. Getting Started (Local Dev)
 
-**Prerequisites:** Node 22.x, npm, a PostgreSQL database, (mobile) an Expo account + the Expo
-Go app or a dev build.
+**Prerequisites:** Node 22.x, npm, PostgreSQL 18 (or compatible), and (mobile) Expo Go. The API,
+web app, desktop client, and PostgreSQL database run on this computer.
 
 ```bash
-# from the repo root (mgps-erp/)
-npm install                 # installs frontend + backend workspaces
-# create backend/.env  (see §15)
-
-# run backend + web (two terminals)
-npm run dev:backend         # Express API on :5055 (or your PORT)
-npm run dev:frontend        # Vite dev server (web)
-
-# run the mobile app
-cd frontend-mobile
+# from the repo root (erp-phase-school/)
 npm install
-npx expo start              # open in Expo Go / dev client
+npm --prefix frontend-mobile install
+# Create an empty local database named erp_phase_school in PostgreSQL.
+# Copy backend/.env.local.example to %LOCALAPPDATA%\ERP-PHASE-SCHOOL\backend.env and set its local DB password.
+# For a fresh/empty database run:
+npm --prefix backend run db:initialize-postgres
+# If migrating existing data instead, skip schema initialization and follow §15.
+
+# run the local API and web portal together
+npm run dev                 # API: http://127.0.0.1:5001, web: http://localhost:5173
+
+# run the mobile app in another terminal; scan the QR with Expo Go
+npm run dev:mobile -- --lan
 ```
 
 ---
 
-## 14. Build & Deploy
+## 14. Local Apps & Builds
 
-| Target | Command / Host |
-|--------|----------------|
-| **Web** | `npm run build:frontend` → deploy `frontend/dist` (Vercel). |
-| **Backend** | `npm start` (Render); auto-deploys on push to `main`. |
-| **Clerk Windows desktop (development)** | `npm run dev:desktop` opens the Clerk app against the local Vite frontend. |
-| **Clerk Windows installer** | `npm run build:desktop` creates an NSIS installer under `release/`. |
-| **Publish Clerk desktop update** | Push a semantic-version tag such as `v1.0.1`; `.github/workflows/release-desktop.yml` builds and publishes the installer and updater metadata to GitHub Releases. |
-| **Mobile (installable APK)** | `cd frontend-mobile && npx eas-cli build --platform android --profile production` (the `production` profile outputs an APK). Use `--profile preview` for internal test APKs. |
-| **Mobile (Play Store AAB)** | switch the `production` profile to the default bundle output, then `eas submit`. |
+| Target | Local command |
+|--------|---------------|
+| **Web + API** | `npm run dev` |
+| **Windows Clerk desktop + API** | `npm run dev:desktop` |
+| **Windows Clerk installer** | `npm run build:desktop` |
+| **Mobile in Expo Go** | `npm run dev:mobile -- --lan` |
+| **Android bundle check** | `cd frontend-mobile; npx expo export --platform android` |
 
-Push to `main` triggers Render (backend) + Vercel (web) auto-deploys.
+Production web builds use `http://127.0.0.1:5001/api`; they are intended to be opened on the same
+computer as the local backend. Expo Go discovers the computer's LAN address from the Expo dev
+server. Keep the phone and computer on the same Wi-Fi and allow Node.js through Windows Firewall.
+The installed Android app cannot reach a computer's `127.0.0.1`; use Expo Go for this local workflow.
 
-The `.github/workflows/keep-alive.yml` workflow requests `/api/health` every five minutes to reduce
-Render free-tier cold starts. GitHub schedule timing can drift or pause after prolonged repository
-inactivity, so it cannot guarantee the backend will always stay awake.
-
-Packaged desktop builds check GitHub Releases on launch and periodically. When an update is available,
-the app prompts the Clerk to update; choosing **Update now** downloads it and restarts the app to install.
-The first updater-enabled installer must be installed manually. After that, create and push a new
-semantic-version tag (for example, `v1.0.1`) to trigger the Windows release workflow. Keep the version
-tag greater than the previous release so Electron can identify it as an update.
+The desktop archive feature keeps its SQLite snapshots under the current Windows user profile.
+Desktop update publishing is separate from the ERP API/database and is not required for local use.
 
 The Windows Clerk app uses an isolated Electron renderer and stores local session archives in an
 AES-256-GCM encrypted SQLite database. Windows `safeStorage` protects the encryption key. Clerk
@@ -484,11 +482,9 @@ the online session. Rollover promotion, attendance/assignment/examination resets
 preservation run transactionally on the backend.
 
 While a local archive is selected, module-state and examination data are read from the local archive;
-snapshot edits are rejected, and other cloud API operations are blocked rather than sent to the live
-session. Snapshot payloads include the database records, but dedicated file/document APIs are not
-served from local archives by the regular portal screens. The ordinary web portal continues to use
-the online database and does not expose local archives. Deploy the updated backend before distributing
-a desktop installer that uses the session backup or rollover endpoints.
+snapshot edits are rejected, and APIs outside that archive remain connected to the local backend.
+Snapshot payloads include the database records, but dedicated file/document APIs are not served from
+local archives by the regular portal screens.
 
 Student and teacher management screens support bulk imports from `.xlsx`, `.xls`, and `.csv` in the
 web portal and Clerk desktop app. Downloadable demo templates are in `frontend/public/templates/`;
@@ -503,47 +499,68 @@ are cleared.
 
 ## 15. Environment Variables
 
-Create `backend/.env`:
+Store local backend settings in `%LOCALAPPDATA%\ERP-PHASE-SCHOOL\backend.env`, outside the OneDrive-synced
+repository. Copy `backend/.env.local.example` there and set the PostgreSQL password and stable local
+`JWT_SECRET` / `SESSION_SECRET`. The backend loads `backend/.env`, the root `.env.local`,
+`backend/.env.local`, and finally the private AppData file; the private settings take precedence.
 
-```
-DATABASE_URL=postgresql://<user>:<pass>@localhost:5432/<db>
-# Optional, only for re-running the MongoDB-to-PostgreSQL migration:
-# MONGODB_URI=mongodb+srv://<user>:<pass>@<cluster>/<db>
-JWT_SECRET=<long-random-secret>          # required in production
-SESSION_SECRET=<long-random-secret>
-CORS_ORIGIN=https://<your-web-domain>    # comma-separated allowed origins
-PORT=5055
-# Mail (optional, for credentials/receipts):
-SMTP_HOST=... SMTP_PORT=... SMTP_USER=... SMTP_PASS=... MAIL_FROM=...
-```
+### Copy existing ERP data to local PostgreSQL
 
-For local development, the backend also loads the repository-root `.env.local`
-after `backend/.env`; values in `.env.local` take precedence. This lets the Neon
-CLI connection settings drive the local API without replacing the existing
-`backend/.env`. Keep both files out of version control. On the hosted backend,
-set its `DATABASE_URL` to Neon's pooled connection string after verifying the
-deployment environment.
+1. Create a **new, empty** local database named `erp_phase_school`; do not initialize its schema first.
+2. In `%LOCALAPPDATA%\ERP-PHASE-SCHOOL\backend.env`, set `DATABASE_URL` to that local database. The migration uses
+   `SOURCE_DATABASE_URL` if set; otherwise, it captures the pre-existing `DATABASE_URL` from
+   `backend/.env` / root `.env.local` before the local override. Keep both URLs private.
+3. Run `npm --prefix backend run db:migrate-local`. It reads the source only, verifies the target
+   host is this computer and the target database is empty, restores through a temporary local
+   archive, and removes that archive. It never writes to the source database.
+4. If old files are still stored in Cloudinary, run
+   `npm --prefix backend run migrate:cloudinary-to-postgres` while the Cloudinary credentials are
+   available. After verifying the files load from local PostgreSQL, set `CLOUDINARY_URL` and any
+   `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` entries to empty values
+   in the private AppData file to prevent external file fallback.
 
-To reconcile newer MongoDB records and valid sessions into PostgreSQL without
-deleting PostgreSQL-only records, run `npm --prefix backend run sync:mongo-to-postgres`.
-Existing records are updated only when MongoDB has a newer substantive change;
-unresolved timestamp conflicts abort the transaction.
+The migration needs `pg_dump` and `pg_restore` from the PostgreSQL installation. Set `PG_BIN_DIR`
+in the private AppData file if they are not on `PATH`. If the source is Neon, use its direct (non-pooler)
+connection URL. The migration does not print connection URLs or passwords.
 
-The backend stores ERP documents and sessions in PostgreSQL. It uses a PostgreSQL-backed
-compatibility layer for existing model operations; each ERP table retains typed scalar columns
-alongside its original `legacy_document` JSONB record. File uploads and downloads use
-`public.cloudinary_assets` BYTEA storage. Brevo messages are written to an encrypted PostgreSQL
-outbox and dispatched/retried by the backend; configure `BREVO_OUTBOX_ENCRYPTION_KEY` as a stable
-64-character hex secret alongside the Brevo API key and sender address. Legacy MongoDB and
-Cloudinary import scripts are optional and are not used by the running backend.
+For online student fee collection, configure a stable backend encryption secret.
+Prefer a dedicated 64-character hex `RAZORPAY_CONFIG_ENCRYPTION_KEY` (generate
+with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`).
+If it is not set, the backend derives a separate key from
+`BREVO_OUTBOX_ENCRYPTION_KEY` or the stable `SESSION_SECRET`/`JWT_SECRET`.
+An administrator enters the Razorpay Key ID and Key Secret on the Finance and
+Payroll > Online Fee Payments page. The backend verifies the pair with Razorpay
+before saving it encrypted in PostgreSQL. The secret cannot be retrieved from
+the UI; replacing credentials requires entering both again. Keep the selected
+encryption secret stable or saved Razorpay credentials cannot be decrypted.
+The backend records which key source encrypted the credentials, so adding a
+dedicated key later does not change how previously saved credentials are read.
 
-Mobile reads the API base URL from `EXPO_PUBLIC_API_BASE_URL` (defaults to the deployed Render URL).
+The backend stores ERP documents and sessions in PostgreSQL. Its model layer uses PostgreSQL
+tables with typed scalar columns alongside each record's `legacy_document` JSONB payload. ERP file
+records use PostgreSQL `BYTEA` columns; imported Cloudinary assets use
+`public.cloudinary_assets`. Brevo messages are written to an encrypted PostgreSQL outbox and
+dispatched/retried by the backend; configure `BREVO_OUTBOX_ENCRYPTION_KEY` as a stable 64-character
+hex secret alongside the Brevo API key and sender address. Cloudinary import tools are optional;
+the running backend uses PostgreSQL exclusively.
+
+Web and desktop no longer fall back to a hosted API. Mobile uses the Expo Go computer's LAN address
+and local port 5001; `EXPO_PUBLIC_API_BASE_URL` may override it only with a local/private network URL.
+Email, AI, Razorpay payments, maps, meetings, and Expo push notifications still contact their
+respective providers when configured; this local setup replaces ERP hosting and data storage, not
+those third-party services.
 
 ---
 
 ## 16. Security Posture
 
 - Every `/api/*` route behind `requireAuth`; mutations behind `requireRole(...)`.
+- Tenant-owned tables use PostgreSQL row-level security with `FORCE ROW LEVEL SECURITY`; each
+  authenticated request sets and resets its validated `school_id` on a pooled connection.
+- Model and relational unique keys are school-scoped, and raw-table foreign keys include
+  `school_id` to prevent cross-school references.
+- Era-admin registry, authentication sessions, and the background email outbox are explicit
+  control-plane exceptions; school ERP data is not queried without a tenant context.
 - **Actor identity always derived from the session** — client-supplied `role`/`username`/sender
   fields are ignored, preventing spoofing, IDOR and ballot-stuffing.
 - Students are blocked from PII `ModuleState` namespaces and can only read their **own** notification
@@ -561,9 +578,8 @@ Mobile reads the API base URL from `EXPO_PUBLIC_API_BASE_URL` (defaults to the d
 
 1. **Real-device runtime test** of the key flows (login → sibling switch → fee collect → notification
    → attendance clock-in).
-2. Configure a hosted PostgreSQL URL reachable from Render; a local `localhost` URL cannot be used
-   by the deployed backend.
-3. Enable PostgreSQL backups before production use.
+2. Back up the shared PostgreSQL database regularly and keep its credentials secure.
+3. Configure automated backup/restore drills before onboarding multiple schools.
 
 **Deferred (safe for a single-admin operation):**
 
@@ -575,5 +591,6 @@ Mobile reads the API base URL from `EXPO_PUBLIC_API_BASE_URL` (defaults to the d
 
 ---
 
-**Repository:** `github.com/parvchaturvedi-dev/Marigold-Secondary-School-ERP-System`
-**School:** Marigold Secondary School, Behror · *Learn · Grow · Succeed*
+**Company:** Era Phase
+
+# ERA-PHASE-Software
