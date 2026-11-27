@@ -807,9 +807,9 @@ const Finance = ({ setActivePage }) => {
             })}
           </div>
 
-          <div className="w-full glass-card p-5 rounded-2xl mb-6">
-            <div className="w-full h-64 font-mono text-[10px] font-bold">
-              <ResponsiveContainer width="100%" height="100%">
+          <div className="w-full min-w-0 glass-card p-5 rounded-2xl mb-6">
+            <div className="w-full min-w-0 h-64 font-mono text-[10px] font-bold">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                 <LineChart data={analytics.chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E5E5" />
                   <XAxis dataKey="month" stroke="#6B7280" />

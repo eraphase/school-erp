@@ -460,6 +460,7 @@ function AppRoutes() {
   const navigate = useNavigate();
   const isLicensedDesktopBuild = IS_SUBSCRIPTION_DESKTOP_BUILD;
   const [session, setSession] = useState(() => getStoredSession());
+  const [sessionChecking, setSessionChecking] = useState(!IS_DESKTOP_ONCE_BUILD);
   const [desktopLicense, setDesktopLicense] = useState(null);
   const [licenseChecking, setLicenseChecking] = useState(false);
   const [licenseError, setLicenseError] = useState('');
@@ -468,7 +469,11 @@ function AppRoutes() {
   const [onceSessionRetry, setOnceSessionRetry] = useState(0);
   const onceSessionRequest = useRef(null);
 
-  useRealtimeBridge(!isLicensedDesktopBuild || desktopLicense?.allowed === true);
+  useRealtimeBridge(
+    !sessionChecking &&
+    Boolean(session) &&
+    (!isLicensedDesktopBuild || desktopLicense?.allowed === true)
+  );
 
   const checkDesktopLicense = useCallback(async () => {
     if (!isLicensedDesktopBuild) return;
@@ -516,6 +521,7 @@ function AppRoutes() {
     if (IS_DESKTOP_ONCE_BUILD) return undefined;
     if (isLicensedDesktopBuild && !desktopLicense?.allowed) return undefined;
     let isActive = true;
+    setSessionChecking(true);
     const initialSession = getStoredSession();
 
     fetchCurrentSession().then((serverSession) => {
@@ -529,6 +535,8 @@ function AppRoutes() {
       }
       const nextSession = saveSession(serverSession);
       if (nextSession) setSession(nextSession);
+    }).finally(() => {
+      if (isActive) setSessionChecking(false);
     });
 
     return () => {
@@ -648,6 +656,16 @@ function AppRoutes() {
                 </button>
               </>}
         </section>
+      </main>
+    );
+  }
+
+  if (sessionChecking) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
+        <p role="status" className="text-sm font-semibold text-white">
+          Checking your school session…
+        </p>
       </main>
     );
   }

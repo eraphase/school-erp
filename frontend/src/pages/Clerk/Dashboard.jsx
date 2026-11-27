@@ -296,11 +296,11 @@ const Dashboard = ({ session, setActivePage }) => {
             </button>
           </div>
 
-          <div className="h-72">
+          <div className="h-72 w-full min-w-0">
             {attendanceLoading ? (
               <div className="h-full rounded-2xl skeleton" />
             ) : attendance.classChart.length ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                 <BarChart data={attendance.classChart} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />

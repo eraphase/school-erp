@@ -542,7 +542,7 @@ const Dashboard = ({ setActivePage }) => {
           ) : (
             <div className="mt-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(190px,0.9fr)_minmax(0,1fr)]">
               <div className="relative h-[230px] min-w-0" aria-label="Staff attendance breakdown pie chart">
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                   <PieChart>
                     <Pie
                       data={staffAttendanceStats.pieData}
@@ -613,8 +613,8 @@ const Dashboard = ({ setActivePage }) => {
                   </span>
                 ))}
               </div>
-              <div className="mt-2 h-[230px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="mt-2 h-[230px] w-full min-w-0">
+                <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
                   <BarChart data={staffAttendanceStats.roleData} margin={{ top: 12, right: 8, left: -22, bottom: 0 }}>
                     <CartesianGrid vertical={false} stroke="#edf0f4" />
                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} />
@@ -785,8 +785,8 @@ const Dashboard = ({ setActivePage }) => {
             </div>
           </div>
 
-          <div className="mt-4 h-[350px] w-full sm:h-[390px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="mt-4 h-[350px] w-full min-w-0 sm:h-[390px]">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
               <ComposedChart data={chartData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }} barCategoryGap="30%">
                 <CartesianGrid vertical={false} stroke="#edf0f4" />
                 <XAxis
