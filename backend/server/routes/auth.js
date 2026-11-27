@@ -1336,7 +1336,9 @@ router.get('/session', optionalAuth, async (request, response) => {
       return;
     }
 
-    const user = await User.findOne({ username: request.auth.username });
+    const user = await withSchoolCode(request.auth.schoolCode, () =>
+      User.findOne({ username: request.auth.username })
+    );
     if (!user) {
       response.status(404).json({ message: 'Session user not found.' });
       return;
