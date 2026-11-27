@@ -25,28 +25,13 @@ const normalizeApiBaseUrl = (value) => {
 };
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
-const isLocalApiUrl = (value) => {
-  try {
-    const hostname = new URL(value).hostname.replace(/^\[|\]$/g, '');
-    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
-  } catch {
-    return false;
-  }
-};
-
-const configuredLocalApiUrl =
-  configuredApiBaseUrl && isLocalApiUrl(configuredApiBaseUrl);
-const configuredRelativeApiUrl = configuredApiBaseUrl?.startsWith('/');
-
 export const API_BASE_URL = IS_DESKTOP_BUILD
   ? '/api'
-  : configuredLocalApiUrl
+  : configuredApiBaseUrl
     ? normalizeApiBaseUrl(configuredApiBaseUrl)
-    : configuredRelativeApiUrl
-      ? normalizeApiBaseUrl(configuredApiBaseUrl)
-      : import.meta.env.PROD
-        ? LOCAL_API_BASE_URL
-        : '/api';
+    : import.meta.env.PROD
+      ? LOCAL_API_BASE_URL
+      : '/api';
 
 export const API_ORIGIN = (() => {
   if (typeof window === 'undefined') return '';
