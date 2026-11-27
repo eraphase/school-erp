@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const backendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 dotenv.config({ path: resolve(backendRoot, '.env') });
-if (process.env.ERA_DESKTOP_MODE !== 'true') {
+if (process.env.ERA_DESKTOP_MODE !== 'true' && process.env.ERP_HOSTED_DATABASE !== 'true') {
   dotenv.config({ path: resolve(backendRoot, '..', '.env.local'), override: true });
   if (
     process.env.ERP_PHASE_CAPTURE_SOURCE_DATABASE_URL === 'true' &&

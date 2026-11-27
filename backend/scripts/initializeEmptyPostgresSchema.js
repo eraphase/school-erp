@@ -73,7 +73,9 @@ const createModelTable = async (client, model) => {
 };
 
 const run = async () => {
-  const databaseUrl = requireLocalDatabaseUrl();
+  const databaseUrl = requireLocalDatabaseUrl(process.env.DATABASE_URL, {
+    allowRemote: process.env.ERP_HOSTED_DATABASE === 'true' && process.env.ERA_DESKTOP_MODE !== 'true',
+  });
 
   const pool = new Pool({
     connectionString: databaseUrl,

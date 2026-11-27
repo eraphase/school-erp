@@ -207,7 +207,9 @@ const normalizeLegacyFileStorage = async (activePool) => {
 
 export const getControlPostgresPool = () => {
   if (pool) return pool;
-  const databaseUrl = requireLocalDatabaseUrl();
+  const databaseUrl = requireLocalDatabaseUrl(process.env.DATABASE_URL, {
+    allowRemote: process.env.ERP_HOSTED_DATABASE === 'true' && process.env.ERA_DESKTOP_MODE !== 'true',
+  });
   pool = new Pool({
     connectionString: databaseUrl,
     max: Number(process.env.PG_POOL_MAX) || 10,
