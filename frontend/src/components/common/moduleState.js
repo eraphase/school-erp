@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from './api';
+import { AUTH_STORAGE_KEY } from './auth';
 
 const moduleStateEventName = (namespace) => `era-phase-erp-module-state:${namespace}`;
-const AUTH_STORAGE_KEY = 'mgps_erp_auth_session';
 const CACHE_TTL_MS = 10_000;
 const MAX_CACHE_ENTRIES = 50;
 const stateCache = new Map();
