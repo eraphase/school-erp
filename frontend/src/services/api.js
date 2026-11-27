@@ -112,19 +112,22 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+const clearMatchingSessionOnUnauthorized = (response) => {
+  if (response?.status !== 401) return;
+  const currentToken = getAuthToken();
+  const authorization = response.config?.headers?.Authorization || response.config?.headers?.authorization || '';
+  if (!currentToken || authorization !== `Bearer ${currentToken}`) return;
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+  window.dispatchEvent(new CustomEvent('era-phase-erp-session-updated', { detail: null }));
+};
+
 api.interceptors.response.use(
   (response) => {
-    if (response && response.status === 401) {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent('era-phase-erp-session-updated', { detail: null }));
-    }
+    clearMatchingSessionOnUnauthorized(response);
     return response;
   },
   (error) => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent('era-phase-erp-session-updated', { detail: null }));
-    }
+    clearMatchingSessionOnUnauthorized(error.response);
     return Promise.reject(error);
   }
 );

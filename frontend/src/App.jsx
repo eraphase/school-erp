@@ -516,9 +516,12 @@ function AppRoutes() {
     if (IS_DESKTOP_ONCE_BUILD) return undefined;
     if (isLicensedDesktopBuild && !desktopLicense?.allowed) return undefined;
     let isActive = true;
+    const initialSession = getStoredSession();
 
     fetchCurrentSession().then((serverSession) => {
       if (!isActive) return;
+      const currentSession = getStoredSession();
+      if (currentSession?.token !== initialSession?.token) return;
       if (!serverSession) {
         clearSession();
         setSession(null);
