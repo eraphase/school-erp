@@ -1,6 +1,6 @@
 import express from 'express';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -9,8 +9,8 @@ const TEACHER_NAMESPACE = 'admin-teacher-management-list';
 const CLERK_NAMESPACE = 'admin-clerk-management-list';
 const EMPLOYEE_NAMESPACE = 'admin-employee-management-list';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -197,7 +197,7 @@ const staffSummary = (staff = {}) => ({
 });
 
 // Any authenticated teacher/clerk can pull their own payroll ledger.
-router.get('/me', ensureMongo, requireRole('teacher', 'clerk', 'employee'), async (request, response) => {
+router.get('/me', ensurePostgres, requireRole('teacher', 'clerk', 'employee'), async (request, response) => {
   const namespace =
     request.auth?.role === 'clerk'
       ? CLERK_NAMESPACE
@@ -221,7 +221,7 @@ router.get('/me', ensureMongo, requireRole('teacher', 'clerk', 'employee'), asyn
 });
 
 // Admin roster: totals for each staff category.
-router.get('/all', ensureMongo, requireRole('admin'), async (_request, response) => {
+router.get('/all', ensurePostgres, requireRole('admin'), async (_request, response) => {
   const [teachers, clerks, employees] = await Promise.all([
     readStaffList(TEACHER_NAMESPACE),
     readStaffList(CLERK_NAMESPACE),

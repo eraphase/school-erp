@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Binary storage for a single board-class student's final result. Each student
 // gets their own file (PDF, JPG, or PNG). One result per (admissionNumber,
 // examId) — a re-upload replaces the previous one.
-const boardStudentResultFileSchema = new mongoose.Schema(
+const boardStudentResultFileSchema = new postgres.Schema(
   {
     admissionNumber: {
       type: String,
@@ -39,8 +39,8 @@ const boardStudentResultFileSchema = new mongoose.Schema(
     },
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     publicId: {
       type: String,
@@ -71,7 +71,7 @@ const boardStudentResultFileSchema = new mongoose.Schema(
 );
 
 const BoardStudentResultFile =
-  mongoose.models.BoardStudentResultFile ||
-  mongoose.model('BoardStudentResultFile', boardStudentResultFileSchema);
+  postgres.models.BoardStudentResultFile ||
+  postgres.model('BoardStudentResultFile', boardStudentResultFileSchema);
 
 export default BoardStudentResultFile;

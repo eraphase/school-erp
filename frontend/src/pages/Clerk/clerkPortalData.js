@@ -20,7 +20,7 @@ export const getClerkProfile = (session = {}) => ({
   id: session?.username || 'CLK-201',
   name: session?.displayName || 'Amit Sharma',
   username: session?.username || 'CLK-201',
-  email: 'clerk.office@mgps.edu.in',
+  email: 'clerk.office@example.com',
   mobile: '9829002211',
   department: 'Main Office Desk',
   role: 'Clerk / Records Operator',
@@ -50,8 +50,8 @@ export const formatShortDate = (value) => {
 export const CLERK_STUDENTS = [
   {
     id: 'STD-301',
-    admissionNumber: 'MGPS-2026-301',
-    name: 'Parv Choudhary',
+    admissionNumber: 'era-phase-2026-301',
+    name: 'Aarav Sharma',
     className: 'Class 9',
     section: 'A',
     rollNo: 11,
@@ -64,7 +64,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-302',
-    admissionNumber: 'MGPS-2026-302',
+    admissionNumber: 'era-phase-2026-302',
     name: 'Ananya Sharma',
     className: 'Class 9',
     section: 'A',
@@ -78,7 +78,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-303',
-    admissionNumber: 'MGPS-2026-303',
+    admissionNumber: 'era-phase-2026-303',
     name: 'Kabir Malhotra',
     className: 'Class 9',
     section: 'B',
@@ -92,7 +92,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-401',
-    admissionNumber: 'MGPS-2026-401',
+    admissionNumber: 'era-phase-2026-401',
     name: 'Isha Patel',
     className: 'Class 10',
     section: 'A',
@@ -106,7 +106,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-402',
-    admissionNumber: 'MGPS-2026-402',
+    admissionNumber: 'era-phase-2026-402',
     name: 'Rahul Kumar',
     className: 'Class 10',
     section: 'B',
@@ -120,7 +120,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-501',
-    admissionNumber: 'MGPS-2026-501',
+    admissionNumber: 'era-phase-2026-501',
     name: 'Meera Singh',
     className: 'Class 6',
     section: 'B',
@@ -134,7 +134,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-502',
-    admissionNumber: 'MGPS-2026-502',
+    admissionNumber: 'era-phase-2026-502',
     name: 'Aarav Sharma',
     className: 'Class 6',
     section: 'A',
@@ -148,7 +148,7 @@ export const CLERK_STUDENTS = [
   },
   {
     id: 'STD-601',
-    admissionNumber: 'MGPS-2026-601',
+    admissionNumber: 'era-phase-2026-601',
     name: 'Naina Verma',
     className: 'Class 3',
     section: 'A',
@@ -169,7 +169,7 @@ export const CLERK_STAFF = [
     role: 'Teacher',
     department: 'Physics',
     phone: '9876501234',
-    email: 'ramesh.verma@mgps.edu.in',
+    email: 'ramesh.verma@example.com',
   },
   {
     id: 'TCH-502',
@@ -177,7 +177,7 @@ export const CLERK_STAFF = [
     role: 'Teacher',
     department: 'Primary Wing',
     phone: '9876505678',
-    email: 'sunita.sharma@mgps.edu.in',
+    email: 'sunita.sharma@example.com',
   },
   {
     id: 'CLK-201',
@@ -185,7 +185,7 @@ export const CLERK_STAFF = [
     role: 'Clerk',
     department: 'Records',
     phone: '9829002211',
-    email: 'clerk.office@mgps.edu.in',
+    email: 'clerk.office@example.com',
   },
 ];
 

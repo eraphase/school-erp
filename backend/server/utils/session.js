@@ -35,7 +35,7 @@ export const createSessionMiddleware = () => {
   };
 
   const baseOptions = {
-    name: 'mgps_erp_sid',
+    name: 'erp_phase_school_sid',
     secret: getSessionSecret(),
     resave: false,
     saveUninitialized: false,

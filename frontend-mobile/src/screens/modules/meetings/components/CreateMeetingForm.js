@@ -23,8 +23,8 @@ const slugify = (value = "") =>
     .replace(/(^-|-$)/g, "");
 
 function suggestRoomName(title) {
-  const base = slugify(title) || "mgps-meeting";
-  return `mgps-${base}-${Date.now().toString(36)}`;
+  const base = slugify(title) || "era-phase-meeting";
+  return `era-phase-${base}-${Date.now().toString(36)}`;
 }
 
 export default function CreateMeetingForm({ user, allottedClasses = [], onCreate, creating = false }) {

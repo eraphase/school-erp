@@ -1,0 +1,72 @@
+import {
+  getControlPostgresPool,
+  getScopedPostgresPool,
+  runWithPostgresPool,
+} from '../db.js';
+import {
+  ensureCurrentAcademicSession,
+  getAcademicSessionId,
+  runWithAcademicSession,
+} from './academicSessionContext.js';
+
+const schoolCodePattern = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const unavailableSchool = () => {
+  const error = new Error('School code, username, or password is invalid.');
+  error.statusCode = 401;
+  return error;
+};
+
+const withSchool = async (school, operation) => {
+  const sessionId =
+    getAcademicSessionId() ||
+    (await ensureCurrentAcademicSession(school.id)).id;
+  return runWithAcademicSession(sessionId, () =>
+    runWithPostgresPool(
+      getScopedPostgresPool(school.id),
+      // Resolve lazy model queries while the tenant context is still active.
+      async () => await operation(school),
+      school.id
+    )
+  );
+};
+
+export const withSchoolCode = async (schoolCode, operation) => {
+  const normalizedCode = String(schoolCode || '').trim().toUpperCase();
+  if (!schoolCodePattern.test(normalizedCode)) {
+    const error = new Error('Enter the school code provided by your school administrator.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const result = await getControlPostgresPool().query(
+    `SELECT id, school_code, school_name, admin_username
+     FROM public.era_schools
+     WHERE lower(school_code) = lower($1)
+       AND application_status = 'approved'`,
+    [normalizedCode]
+  );
+  const school = result.rows[0];
+  if (!school) throw unavailableSchool();
+  return withSchool(school, operation);
+};
+
+export const withSchoolId = async (schoolId, operation) => {
+  const normalizedId = String(schoolId || '').trim();
+  if (!uuidPattern.test(normalizedId)) throw unavailableSchool();
+
+  const result = await getControlPostgresPool().query(
+    `SELECT id, school_code, school_name, admin_username
+     FROM public.era_schools
+     WHERE id = $1 AND application_status = 'approved'`,
+    [normalizedId]
+  );
+  const school = result.rows[0];
+  if (!school) {
+    const error = new Error('This school is not available for ERP access.');
+    error.statusCode = 404;
+    throw error;
+  }
+  return withSchool(school, operation);
+};

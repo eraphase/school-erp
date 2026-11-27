@@ -521,7 +521,7 @@ function PaperSection({
   const canSubmitDrafts = ["teacher", "admin", "clerk"].includes(actorRole);
 
   // POST /examinations/papers/:id/submit-for-approval  → draft → pending_admin
-  // Server broadcasts mgps-erp-examinations-updated and notifies admins.
+  // Server broadcasts era-phase-erp-examinations-updated and notifies admins.
   const submitForApproval = useCallback(
     async (paper) => {
       setBusyPaperId(paper.id);
@@ -1311,7 +1311,7 @@ function ReportCardsSection({ state, banner, classNames, studentsForClass }) {
 
 const readAuthToken = async () => {
   try {
-    const sessionStr = await AsyncStorage.getItem("mgps_erp_auth_session");
+    const sessionStr = await AsyncStorage.getItem("erp_phase_school_auth_session");
     if (!sessionStr) return null;
     return JSON.parse(sessionStr)?.token || null;
   } catch {

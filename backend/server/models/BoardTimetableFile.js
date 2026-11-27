@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Binary storage for the board-issued exam timetable PDF, scoped to a board
 // class + exam. One timetable per (className, examId) — a re-upload replaces
 // the previous one.
-const boardTimetableFileSchema = new mongoose.Schema(
+const boardTimetableFileSchema = new postgres.Schema(
   {
     className: {
       type: String,
@@ -28,8 +28,8 @@ const boardTimetableFileSchema = new mongoose.Schema(
     },
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     publicId: {
       type: String,
@@ -60,7 +60,7 @@ const boardTimetableFileSchema = new mongoose.Schema(
 );
 
 const BoardTimetableFile =
-  mongoose.models.BoardTimetableFile ||
-  mongoose.model('BoardTimetableFile', boardTimetableFileSchema);
+  postgres.models.BoardTimetableFile ||
+  postgres.model('BoardTimetableFile', boardTimetableFileSchema);
 
 export default BoardTimetableFile;

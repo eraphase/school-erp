@@ -301,7 +301,7 @@ export default function ClassManagementScreen({ user }) {
   const banner = useBanner();
   const { palette } = useTheme();
 
-  // Seven module-state namespaces (mirrors web useMongoState usage).
+  // Seven module-state namespaces (mirrors web useModuleState usage).
   const classesNs = useModuleState("admin-class-management-classes");
   const prefsNs = useModuleState("admin-class-preferences");
   const alumniNs = useModuleState("admin-finance-alumni-pending");

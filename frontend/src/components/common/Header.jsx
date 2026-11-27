@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from './api';
 import { formatNotificationTime, useNotificationsDatabase } from './notificationStore';
+import { unwrapProfileValue } from './portalProfiles';
 
 const SEARCH_TYPE_LABELS = {
   student: 'Student',
@@ -22,7 +23,7 @@ const SEARCH_TYPE_LABELS = {
   page: 'Page',
 };
 
-const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
+const Header = ({ session, onLogout, onPageChange, onStudentChange, rolePermissions = {} }) => {
   // UI Interactive Toggle States
   const [showSearchInput, setShowSearchInput] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,6 +31,7 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const searchInputRef = useRef(null);
   const [showUnreadBox, setShowUnreadBox] = useState(false);
   const [showFullPanel, setShowFullPanel] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -66,7 +68,13 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
     }
   };
 
-  const { notifications, error: notificationError, markRead } = useNotificationsDatabase(session);
+  const canUseSearch = session?.role !== 'employee' ||
+    ['read', 'admin'].includes(rolePermissions.Dashboard);
+  const canUseNotifications = session?.role !== 'employee' ||
+    ['read', 'admin'].includes(rolePermissions.Notices);
+  const canManageNotifications = session?.role !== 'employee' || rolePermissions.Notices === 'admin';
+  const { notifications, error: notificationError, markRead } =
+    useNotificationsDatabase(session, canUseNotifications);
 
   // Derived unread computations
   const unreadCount = notifications.filter(n => n.unread).length;
@@ -78,7 +86,13 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
     session?.displayName ||
     session?.accountDisplayName ||
     session?.username ||
-    'MGPS User';
+    'Era Phase User';
+  const todayLabel = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date());
   const activeStudentMeta = activeStudent
     ? `${activeStudent.className}-${activeStudent.section} | Roll ${activeStudent.rollNo}`
     : '';
@@ -125,6 +139,16 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
     setShowSearchInput(false);
   };
 
+  const closeSearch = () => {
+    setShowSearchInput(false);
+    setShowSearchDropdown(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchError(null);
+    setSearchLoading(false);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+  };
+
   const handleStudentSelection = (studentId) => {
     const nextStudent = studentProfiles.find((student) => student.id === studentId);
     if (!nextStudent || nextStudent.id === session?.selectedStudentId) {
@@ -147,22 +171,21 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
 
   return (
     // shrink-0 lagaya hai taaki page content ise compress na kare
-    <header className="bg-white/40 backdrop-blur-xl px-4 sm:px-8 py-4 flex items-center justify-between font-sans select-none border-b border-white/60 shrink-0 relative z-40">
+    <header className="relative z-40 -ml-[100px] flex w-[calc(100%+100px)] shrink-0 items-center justify-between border-b border-slate-100 bg-[#f9f9a] py-4 pl-[124px] pr-4 font-sans select-none sm:pr-6 max-[500px]:ml-0 max-[500px]:w-full max-[500px]:pl-16">
 
       {/* Left Side: Welcome Message */}
       <div className="flex flex-col min-w-0">
-        <h1 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-1.5 truncate">
-          Welcome, <span className="text-gradient">{displayName}</span>
+        <h1 className="text-lg sm:text-[27px] font-extrabold tracking-tight text-slate-950 flex items-center gap-1.5 truncate">
+          Hi, {displayName}!
         </h1>
         <p className="text-xs text-slate-500 mt-0.5 truncate">
           {isStudentPortal && activeStudent
             ? `${activeStudentMeta} | ${session?.isSiblingAccount ? session?.accountDisplayName : 'Solo student account'}`
-            : "Here's what happening in your institutional domain."}
+            : todayLabel}
         </p>
       </div>
 
-      {/* Right Side: Action Control Panel (Capsule Style) */}
-      <div className="flex items-center gap-2 bg-white/55 backdrop-blur-md border border-white/70 px-3 sm:px-4 py-2 rounded-full shadow-sm relative shrink-0">
+      <div className="flex items-center gap-2 relative shrink-0">
         {isStudentPortal && activeStudent && (
           <>
             <div className="relative">
@@ -240,24 +263,79 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
           </>
         )}
 
-        {/* 1. FUNCTIONAL SEARCH ENGINE BAR */}
-        <div className="relative flex items-center transition-all duration-300">
-          {showSearchInput && (
-            <form onSubmit={handleSearchSubmit} className="mr-2 animate-fadeIn relative">
+        {canUseSearch && (
+          <>
+        <div
+          className="relative flex items-center"
+          onMouseEnter={() => setShowSearchInput(true)}
+          onMouseLeave={() => {
+            if (!searchQuery.trim() && document.activeElement !== searchInputRef.current) {
+              setShowSearchInput(false);
+              setShowSearchDropdown(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleSearchSubmit}
+            className={`relative h-12 overflow-visible transition-[width] duration-200 ${
+              showSearchInput
+                ? 'w-[min(420px,calc(100vw-180px))]'
+                : 'w-12'
+            }`}
+          >
+            <div className={`relative flex h-full items-center overflow-hidden shadow-[0_4px_14px_rgba(15,23,42,0.08)] transition-all duration-200 ${
+              showSearchInput
+                ? 'rounded-full border border-slate-200 bg-white focus-within:shadow-[0_6px_18px_rgba(15,23,42,0.12)]'
+                : 'rounded-2xl border border-transparent bg-[#15161a]'
+            }`}>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className={`pointer-events-none absolute z-10 h-5 w-5 shrink-0 ${
+                  showSearchInput ? 'left-4' : 'left-1/2 -translate-x-1/2'
+                }`}
+              >
+                <circle
+                  cx="10.5"
+                  cy="10.5"
+                  r="6.5"
+                  stroke={showSearchInput ? '#15161a' : '#ffffff'}
+                  strokeWidth="2"
+                />
+                <path d="m15.5 15.5 4 4" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
+              </svg>
               <input
+                ref={searchInputRef}
                 type="text"
-                placeholder="Search database..."
+                placeholder="Search pages, students, finance..."
                 value={searchQuery}
                 onChange={handleSearchChange}
                 onFocus={() => {
+                  setShowSearchInput(true);
                   if (searchQuery.trim().length >= 2) setShowSearchDropdown(true);
                 }}
-                autoFocus
-                className="bg-white/70 text-xs font-bold text-slate-800 px-3 py-1.5 rounded-full border border-white/80 outline-none w-36 md:w-48 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 transition-all placeholder:text-slate-400"
+                autoFocus={showSearchInput}
+                tabIndex={showSearchInput ? 0 : -1}
+                aria-label="Search pages, students, finance..."
+                className={`h-full min-w-0 flex-1 bg-transparent pl-12 pr-12 text-sm font-medium text-slate-800 outline-none placeholder:text-slate-400 transition-opacity ${
+                  showSearchInput ? 'opacity-100' : 'pointer-events-none opacity-0'
+                }`}
               />
+              {showSearchInput && (
+                <button
+                  type="button"
+                  onClick={closeSearch}
+                  aria-label="Close search"
+                  className="absolute right-3 flex h-7 w-7 items-center justify-center rounded-full text-slate-800 transition-colors hover:bg-slate-100"
+                >
+                  <X className="h-[18px] w-[18px]" />
+                </button>
+              )}
+            </div>
 
-              {showSearchDropdown && (
-                <div className="absolute left-0 top-full mt-2 w-72 sm:w-80 glass-strong rounded-2xl z-50 text-xs font-bold overflow-hidden animate-scaleUp">
+            {showSearchInput && showSearchDropdown && (
+              <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs font-bold shadow-xl animate-scaleUp">
                   <div className="bg-gradient-to-r from-indigo-500/10 to-violet-500/10 px-4 py-2.5 border-b border-white/60 flex items-center justify-between">
                     <span className="text-slate-900">Search Results</span>
                     <button
@@ -299,36 +377,27 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
                       ))
                     )}
                   </div>
-                </div>
-              )}
-            </form>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showSearchInput;
-              setShowSearchInput(next);
-              if (!next) {
-                setShowSearchDropdown(false);
-                setSearchQuery('');
-                setSearchResults([]);
-              }
-            }}
-            className={`p-1.5 rounded-full transition-all ${showSearchInput ? 'btn-primary' : 'hover:bg-white/80 text-slate-500 hover:text-slate-900'}`}
-            title="Search Engine Toggle"
-          >
-            <Search className="w-4 h-4" />
-          </button>
+              </div>
+            )}
+          </form>
         </div>
 
         <span className="w-[1px] h-4 bg-slate-300/60 mx-1"></span>
+          </>
+        )}
 
+        {canUseNotifications && (
+          <>
         {/* 2. NOTIFICATIONS CONTROLLER COMPONENT */}
         <div className="relative">
           <button
             type="button"
             onClick={() => { setShowUnreadBox(!showUnreadBox); setShowProfileMenu(false); setShowStudentMenu(false); }}
-            className={`p-1.5 rounded-full transition-all relative ${showUnreadBox ? 'btn-primary' : 'hover:bg-white/80 text-slate-500 hover:text-slate-900'}`}
+            className={`relative flex h-11 w-11 items-center justify-center rounded-xl border transition-all ${
+              showUnreadBox
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-950'
+            }`}
             title="Notifications Hub"
           >
             <Bell className="w-4 h-4" />
@@ -353,7 +422,7 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
                 ) : (
                   notifications.slice(0, 10).map((notif) => (
                     <div key={notif.id} className="p-3 hover:bg-white/70 transition-colors">
-                      <p className="text-slate-900 text-[11px] leading-tight font-black">{notif.title}</p>
+                      <p className="text-slate-900 text-[11px] leading-tight font-black">{unwrapProfileValue(notif.title)}</p>
                       <p className="text-slate-500 text-[10px] leading-tight font-semibold mt-1">{notif.text}</p>
                       <span className="text-[9px] text-slate-400 font-mono block mt-1">{formatNotificationTime(notif.time)}</span>
                       {!notif.unread && <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">Read</span>}
@@ -362,23 +431,26 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
                 )}
               </div>
 
-              {/* VIEW ALL REDIRECT ACTION BLOCK */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFullPanel(true);
-                  setShowUnreadBox(false);
-                  markRead(notifications.filter((notif) => notif.unread).map((notif) => notif.id)).catch(() => {});
-                }}
-                className="w-full btn-primary py-2.5 text-center text-[10px] font-black uppercase tracking-wider block rounded-none"
-              >
-                View All Notifications
-              </button>
+              {canManageNotifications && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFullPanel(true);
+                    setShowUnreadBox(false);
+                    markRead(notifications.filter((notif) => notif.unread).map((notif) => notif.id)).catch(() => {});
+                  }}
+                  className="w-full btn-primary py-2.5 text-center text-[10px] font-black uppercase tracking-wider block rounded-none"
+                >
+                  View All Notifications
+                </button>
+              )}
             </div>
           )}
         </div>
 
         <span className="w-[1px] h-4 bg-slate-300/60 mx-1"></span>
+          </>
+        )}
 
         {/* 3. HOVERABLE PROFILE CONTEXT BOX */}
         <div
@@ -386,7 +458,7 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
           onMouseEnter={() => { setShowProfileMenu(true); setShowStudentMenu(false); }}
           onMouseLeave={() => setShowProfileMenu(false)}
         >
-          <button type="button" className="flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-br from-indigo-100 to-violet-100 hover:from-indigo-200 hover:to-violet-200 transition-all border border-white/80 shadow-sm overflow-hidden ring-2 ring-white/60">
+          <button type="button" aria-label="Open profile menu" className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white shadow-sm transition-colors hover:bg-slate-50">
             {avatarUrl ? (
               <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
             ) : (
@@ -418,17 +490,17 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
                 >
                   <Settings className="w-3.5 h-3.5 text-indigo-500" /> Settings
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Terminate active security token session?')) {
-                      if (typeof onLogout === 'function') onLogout();
-                    }
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100/80 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Logout
-                </button>
+                {typeof onLogout === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('Terminate active security token session?')) onLogout();
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-600 border-t border-slate-100/80 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Logout
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -469,7 +541,7 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange }) => {
                   key={notif.id}
                   className={`p-3.5 rounded-xl glass-soft text-[11px] font-bold text-slate-900 space-y-1.5 transition-all ${notif.unread ? 'border-amber-300/80 ring-1 ring-amber-200/60' : ''}`}
                 >
-                  <p className="leading-relaxed font-black">{notif.title}</p>
+                  <p className="leading-relaxed font-black">{unwrapProfileValue(notif.title)}</p>
                   <p className="leading-relaxed text-slate-500">{notif.text}</p>
                   <div className="flex items-center gap-1 text-[9px] text-slate-400 font-mono">
                     <Clock className="w-3 h-3 text-slate-400" />

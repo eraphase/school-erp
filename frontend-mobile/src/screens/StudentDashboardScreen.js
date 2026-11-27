@@ -100,7 +100,7 @@ function Header({ onMenu, onNotices, noticeCount }) {
 
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <Image source={logo} resizeMode="contain" style={{ width: 46, height: 46, marginRight: 8 }} />
-        <Text style={{ fontSize: 18, fontWeight: "900", color: "#102A83" }}>Marigold School ERP</Text>
+        <Text style={{ fontSize: 18, fontWeight: "900", color: "#102A83" }}>Era Phase ERP</Text>
       </View>
 
       <TouchableOpacity onPress={onNotices}>
@@ -334,7 +334,7 @@ function Drawer({ visible, onClose, openModule, user, selectStudent, logout }) {
         <View style={{ width: width * 0.78, backgroundColor: "#fff", paddingTop: 52, paddingHorizontal: 18, elevation: 20 }}>
           <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 26 }}>
             <Image source={logo} resizeMode="contain" style={{ width: 52, height: 52 }} />
-            <Text style={{ marginLeft: 10, fontSize: 17, fontWeight: "900", color: "#102A83" }}>Marigold School ERP</Text>
+            <Text style={{ marginLeft: 10, fontSize: 17, fontWeight: "900", color: "#102A83" }}>Era Phase ERP</Text>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>

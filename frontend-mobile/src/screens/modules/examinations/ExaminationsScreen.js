@@ -99,7 +99,7 @@ function resolveActiveStudent(user = {}) {
 // fetch that returns file bytes (apiRequest only decodes JSON/text).
 async function readAuthToken() {
   try {
-    const sessionStr = await AsyncStorage.getItem("mgps_erp_auth_session");
+    const sessionStr = await AsyncStorage.getItem("erp_phase_school_auth_session");
     if (!sessionStr) return null;
     const session = JSON.parse(sessionStr);
     return session?.token || null;

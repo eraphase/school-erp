@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import TeacherDocumentFile from '../models/TeacherDocumentFile.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { createNotification } from '../utils/notify.js';
 import {
@@ -19,7 +19,7 @@ const router = express.Router();
 // the previous asset instead of orphaning it.
 const cloudPublicId = (teacherId, docName) =>
   `${teacherId}__${String(docName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
-const TEACHER_DOC_FOLDER = 'mgps/teacher-documents';
+const TEACHER_DOC_FOLDER = 'Era Phase/teacher-documents';
 
 const TEACHER_DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 const REVIEW_STATUSES = ['approved', 'rejected', 'locked'];
@@ -32,8 +32,8 @@ const teacherDocumentUpload = multer({
   },
 });
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -117,7 +117,7 @@ const performUpload = async ({ request, response, teacherId, docName, byTeacher 
     }
   } else {
     storageFields = {
-      storage: 'mongo',
+      storage: 'postgres',
       publicId: '',
       resourceType: '',
       data: file.buffer,
@@ -150,7 +150,7 @@ const performUpload = async ({ request, response, teacherId, docName, byTeacher 
 // a teacher may upload only against their own teacherId (=== their username).
 router.post(
   '/',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk', 'teacher'),
   teacherDocumentUpload.single('file'),
   async (request, response) => {
@@ -175,7 +175,7 @@ router.post(
 // Teacher self-service upload: teacherId is taken from the caller's own username.
 router.post(
   '/me',
-  ensureMongo,
+  ensurePostgres,
   requireRole('teacher'),
   teacherDocumentUpload.single('file'),
   async (request, response) => {
@@ -188,7 +188,7 @@ router.post(
 // Metadata array of a teacher's documents (no Buffer). Admin/clerk only.
 router.get(
   '/',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const teacherId = normalizeTeacherId(request.query?.teacherId);
@@ -206,7 +206,7 @@ router.get(
 );
 
 // A teacher fetches one of their OWN documents' bytes (teacherId === username).
-router.get('/me/:docName', ensureMongo, requireRole('teacher'), async (request, response) => {
+router.get('/me/:docName', ensurePostgres, requireRole('teacher'), async (request, response) => {
   const teacherId = normalizeTeacherId(request.auth?.username);
   const docName = String(request.params.docName || '').trim();
 
@@ -243,7 +243,7 @@ router.get('/me/:docName', ensureMongo, requireRole('teacher'), async (request, 
 
 // Stream one document's bytes inline. Admin/clerk may fetch any; a teacher may
 // fetch only a document belonging to their own teacherId.
-router.get('/:teacherId/:docName', ensureMongo, async (request, response) => {
+router.get('/:teacherId/:docName', ensurePostgres, async (request, response) => {
   const role = request.auth?.role;
   const teacherId = normalizeTeacherId(request.params.teacherId);
   const docName = String(request.params.docName || '').trim();
@@ -292,7 +292,7 @@ router.get('/:teacherId/:docName', ensureMongo, async (request, response) => {
 // reviewed it and any note, then notify that teacher. Admin/clerk only.
 router.patch(
   '/:teacherId/:docName/status',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const teacherId = normalizeTeacherId(request.params.teacherId);
@@ -338,7 +338,7 @@ router.patch(
 
 router.delete(
   '/:teacherId/:docName',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const teacherId = normalizeTeacherId(request.params.teacherId);

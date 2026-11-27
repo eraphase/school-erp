@@ -13,7 +13,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { API_BASE_URL, getAuthToken } from '../../components/common/api';
 
 // ---------------------------------------------------------------------------
@@ -384,10 +384,10 @@ const DocumentPanel = ({ scope, id, name, subtitle, requiredDocs, onBack }) => {
 // Root component — navigation flow via local state
 // ===========================================================================
 const DocumentsManagement = () => {
-  const [teachers] = useMongoState('admin-teacher-management-list', []);
-  const [students] = useMongoState('admin-student-management-students', []);
-  const [requirements] = useMongoState('admin-document-requirements', { Student: [], Teacher: [] });
-  const [classesMaster] = useMongoState('admin-class-management-classes', []);
+  const [teachers] = useModuleState('admin-teacher-management-list', []);
+  const [students] = useModuleState('admin-student-management-students', []);
+  const [requirements] = useModuleState('admin-document-requirements', { Student: [], Teacher: [] });
+  const [classesMaster] = useModuleState('admin-class-management-classes', []);
 
   // view: 'home' | 'faculty' | 'classes' | 'classStudents' | 'panel'
   const [view, setView] = useState('home');

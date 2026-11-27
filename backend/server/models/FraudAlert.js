@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const fraudAlertSchema = new mongoose.Schema(
+const fraudAlertSchema = new postgres.Schema(
   {
     username: {
       type: String,
@@ -34,7 +34,7 @@ const fraudAlertSchema = new mongoose.Schema(
       default: '',
     },
     payload: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
   },
@@ -46,6 +46,6 @@ const fraudAlertSchema = new mongoose.Schema(
 fraudAlertSchema.index({ username: 1, createdAt: -1 });
 fraudAlertSchema.index({ reason: 1, createdAt: -1 });
 
-const FraudAlert = mongoose.models.FraudAlert || mongoose.model('FraudAlert', fraudAlertSchema);
+const FraudAlert = postgres.models.FraudAlert || postgres.model('FraudAlert', fraudAlertSchema);
 
 export default FraudAlert;

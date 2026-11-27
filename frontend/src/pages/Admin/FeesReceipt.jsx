@@ -52,7 +52,7 @@ const FeesReceipt = ({ setActivePage }) => {
           '',
           'Regards,',
           'Accounts Department',
-          'MGPS ERP Portal',
+          'Era Phase ERP Portal',
         ].join('\n'),
       });
       alert('Receipt sent via email.');

@@ -1,20 +1,15 @@
 {
   "expo": {
-    "name": "MGPS ERP Mobile",
-    "slug": "mgps-erp-mobile",
+    "name": "Era Phase ERP Mobile",
+    "slug": "erp-phase-school-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "mgpserp",
+    "scheme": "eraphaseerp",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/images/logo-icon.png",
-    "splash": {
-      "image": "./assets/images/logo.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#eef2ff"
-    },
     "owner": "parvchaturvediofficial",
-    "description": "Marigold Secondary School ERP Mobile Application",
-    "sdkVersion": "54.0.0",
+    "description": "Era Phase ERP Mobile Application",
+    "sdkVersion": "58.0.0",
     "platforms": [
       "ios",
       "android",
@@ -40,7 +35,7 @@
       }
     },
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "sdkVersion"
     },
     "updates": {
       "url": "https://u.expo.dev/bacdeda8-7b83-4529-84c2-18328c2eaf4d",
@@ -51,11 +46,26 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/mgps-noti-logo.png",
+          "icon": "./assets/images/era-phase-noti-logo.png",
           "color": "#E4002B"
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-font",
+      "expo-image",
+      "expo-router",
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/logo.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#eef2ff"
+        }
+      ],
+      "expo-status-bar",
+      "expo-web-browser"
     ]
   }
 }

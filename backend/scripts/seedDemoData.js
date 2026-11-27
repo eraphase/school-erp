@@ -1,9 +1,9 @@
-// Demo-data seeder for the MGPS ERP.
+// Demo-data seeder for the Era Phase ERP.
 //
 // Populates the *master-data* ModuleState namespaces (the same ones the Admin
 // web panel writes to) with a realistic school roster, then lets the existing
 // identity-sync pipeline provision the actual login accounts. Nothing is
-// hard-coded into the app — every record lands in MongoDB exactly as if it had
+// hard-coded into the app — every record lands in PostgreSQL exactly as if it had
 // been entered through the admin UI.
 //
 //   Roster:  2 admins · 1 clerk · 14 teachers · 285 students
@@ -15,9 +15,7 @@
 // users, so it is safe to run more than once.
 
 import '../server/utils/loadEnv.js';
-import mongoose from 'mongoose';
-
-import { connectMongo } from '../server/db.js';
+import { closePostgres, connectPostgres } from '../server/db.js';
 import ModuleState from '../server/models/ModuleState.js';
 import User from '../server/models/User.js';
 import { createPasswordHash, syncIdentityUsersFromState } from '../server/utils/identity.js';
@@ -143,7 +141,7 @@ function buildStudents() {
 
     for (let i = 0; i < count; i += 1) {
       admSeq += 1;
-      const admissionNumber = `MGPS-2026-${pad(admSeq)}`;
+      const admissionNumber = `EP-2026-${pad(admSeq)}`;
       const gender = rnd() < 0.5 ? 'Male' : 'Female';
       const first = gender === 'Male' ? pick(MALE_FIRST) : pick(FEMALE_FIRST);
       const surname = pick(SURNAMES);
@@ -279,7 +277,7 @@ function buildTeachers() {
     teachers.push({
       id: empId,
       name,
-      email: `${slug(first)}.${slug(surname)}@mgps.edu.in`,
+      email: `${slug(first)}.${slug(surname)}@example.com`,
       mobile: mobile(),
       gender,
       dob: dobFor(randInt(28, 55)),
@@ -322,7 +320,7 @@ function buildClerks() {
     {
       id: 'CLK-2026-101',
       name: `${first} ${surname}`,
-      email: `${slug(first)}.${slug(surname)}@mgps.edu.in`,
+      email: `${slug(first)}.${slug(surname)}@example.com`,
       mobile: mobile(),
       gender,
       dob: dobFor(randInt(26, 50)),
@@ -390,13 +388,13 @@ async function putState(namespace, value) {
 // Admins — created directly as User docs (mirrors POST /auth/users/admins).
 // ---------------------------------------------------------------------------
 const ADMINS = [
-  { username: 'ADM-PRINCIPAL', displayName: 'Dr. Rakesh Chaturvedi', designation: 'Principal', email: 'principal@mgps.edu.in', mobile: '9812345670' },
-  { username: 'ADM-DIRECTOR', displayName: 'Mrs. Sunita Vijayvargeeya', designation: 'Director', email: 'director@mgps.edu.in', mobile: '9812345671' },
+  { username: 'ADM-PRINCIPAL', displayName: 'Dr. Rakesh Chaturvedi', designation: 'Principal', email: 'principal@example.com', mobile: '9812345670' },
+  { username: 'ADM-DIRECTOR', displayName: 'Mrs. Sunita Vijayvargeeya', designation: 'Director', email: 'director@example.com', mobile: '9812345671' },
 ];
 
 async function upsertAdmins() {
   for (const a of ADMINS) {
-    const initialPassword = `${a.username}@MGPS`;
+    const initialPassword = `${a.username}@EraPhase`;
     const existing = await User.findOne({ username: a.username });
     await User.findOneAndUpdate(
       { username: a.username },
@@ -425,13 +423,9 @@ async function upsertAdmins() {
 // Main
 // ===========================================================================
 async function main() {
-  const connection = await connectMongo();
-  if (!connection || mongoose.connection.readyState !== 1) {
-    console.error('❌ Could not connect to MongoDB. Check MONGODB_URI in backend/.env');
-    process.exit(1);
-  }
+  await connectPostgres();
 
-  console.log('🔗 MongoDB connected. Generating demo roster…');
+  console.log('🔗 PostgreSQL connected. Generating demo roster…');
 
   const students = buildStudents();
   const teachers = buildTeachers();
@@ -473,7 +467,7 @@ async function main() {
   console.log('Sample login credentials are not written to the console.');
   console.log('================================================\n');
 
-  await mongoose.disconnect();
+  await closePostgres();
   console.log('✅ Done. Disconnected.');
   process.exit(0);
 }
@@ -481,7 +475,7 @@ async function main() {
 main().catch(async (error) => {
   console.error('❌ Seed failed:', error?.name || 'Unknown error');
   try {
-    await mongoose.disconnect();
+    await closePostgres();
   } catch {
     /* ignore */
   }

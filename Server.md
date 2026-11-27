@@ -1,4 +1,10 @@
-# MGPS ERP ko apne hamesha-on PC/server par chalana — zero se guide
+# Local Era Phase ERP setup — status
+
+> **This guide is archived.** It describes a public server/tunnel migration and still mentions
+> third-party hosting. The current supported setup runs the API, web app, and PostgreSQL locally.
+> Follow [README.md](./README.md) sections 13–15 instead. No Render/Vercel cutover is needed.
+
+# Archived: Era Phase ERP ko apne hamesha-on PC/server par chalana — zero se guide
 
 Yeh guide unke liye hai jinhone pehle server deploy nahi kiya. Har command ko
 `code` box se copy karke Ubuntu ke Terminal mein chalana hai. Kisi command ka
@@ -9,7 +15,7 @@ addresses aur database URLs chhupa dena.
 ## Is guide mein hum kya karenge
 
 - Ek **alag, hamesha-on PC** par Ubuntu Server install karenge.
-- Usi PC par MGPS ERP ka Node.js backend aur PostgreSQL database chalayenge.
+- Usi PC par Era Phase ERP ka Node.js backend aur PostgreSQL database chalayenge.
 - Website ko filhaal Vercel par hi rehne denge; use sirf naye backend ka address
   denge. Isse website ka frontend naye PC par shift nahi hoga.
 - Cloudflare Tunnel se secure HTTPS address banayenge. Router mein ports kholne
@@ -157,7 +163,7 @@ karwao.
 
 5. Server par Ubuntu Server install karne ke liye 8 GB ya usse bada USB drive.
 6. School domain/DNS account ka admin access. Is guide ke example mein API
-   address `api.mghub.marigoldschoolbehror.com` hai. Domain account tumhare
+   address `api.your-domain.example` hai. Domain account tumhare
    control mein na ho to domain owner/IT person ki madad lo.
 7. GitHub repository ka access, PostgreSQL server ka backup banane ki access,
    aur production environment variables/secrets ka access.
@@ -244,10 +250,10 @@ likho.
 Server PC par project clone karo:
 
 ```bash
-sudo mkdir -p /opt/mgps-erp
-sudo chown "$USER":"$USER" /opt/mgps-erp
-git clone https://github.com/parvchaturvedi-dev/Marigold-Secondary-School-ERP-System.git /opt/mgps-erp
-cd /opt/mgps-erp
+sudo mkdir -p /opt/erp-phase-school
+sudo chown "$USER":"$USER" /opt/erp-phase-school
+git clone https://github.com/your-github-org/erp-phase-school.git /opt/erp-phase-school
+cd /opt/erp-phase-school
 ```
 
 Agar GitHub kahe ki repository private hai ya access nahi hai, ruk jao. GitHub
@@ -261,8 +267,8 @@ npm ci
 ```
 
 Command bina error ke khatam hona chahiye. Is project mein backend ke liye
-`npm start` aur PostgreSQL configured hai; MongoDB import scripts ko bina
-soch-vichar production data par mat chalao.
+`npm start` aur PostgreSQL configured hai. Database setup commands ko live
+database par chalane se pehle unka purpose aur backup requirements verify karo.
 
 ## Step 4 — Naye PostgreSQL database mein live data copy karo
 
@@ -274,11 +280,10 @@ database** pehchano. App ka “External Database URL”/external connection stri
 sirf database URL hai; Render web service URL nahi. Dashboard ke labels badal
 sakte hain. Yaqeen na ho to technician ko Render dashboard dikhao.
 
-**Agar production ERP MongoDB par hai, ya PostgreSQL database kaunsa hai
-samajh nahi aata, to yahan ruk jao.** Neeche diye PostgreSQL backup commands ko
-MongoDB par na chalao. Is repository mein Mongo-to-PostgreSQL scripts hain,
-lekin woh alag migration process hai aur test/verification ke bina live data
-par chalana theek nahi.
+**Agar production PostgreSQL database kaunsa hai samajh nahi aata, to yahan ruk
+jao.** Live system par cutover se pehle database backup aur restore test
+technician ke saath verify karo. Is repository ka backend PostgreSQL hi use
+karta hai.
 
 ### 4A — Destination database banao
 
@@ -295,8 +300,8 @@ terminal mein type/paste karte waqt characters nazar nahi aayenge, yeh normal
 hai. `.env` mein baad mein daalne ke liye isi value ko safe rakho.
 
 ```bash
-sudo -u postgres createuser --pwprompt mgps_app
-sudo -u postgres createdb --owner=mgps_app mgps_erp
+sudo -u postgres createuser --pwprompt era_phase_app
+sudo -u postgres createdb --owner=era_phase_app erp_phase_school
 ```
 
 Database abhi khaali hai. Agle step mein production ka snapshot yahan restore
@@ -310,10 +315,10 @@ Ubuntu Terminal mein yeh chalao:
 ```bash
 read -rsp "Render PostgreSQL External Database URL (hidden input): " SOURCE_DATABASE_URL
 echo
-pg_dump --no-owner --no-acl --format=custom --dbname="$SOURCE_DATABASE_URL" --file="$HOME/mgps-erp-live.dump"
+pg_dump --no-owner --no-acl --format=custom --dbname="$SOURCE_DATABASE_URL" --file="$HOME/erp-phase-school-live.dump"
 unset SOURCE_DATABASE_URL
-chmod 600 "$HOME/mgps-erp-live.dump"
-ls -lh "$HOME/mgps-erp-live.dump"
+chmod 600 "$HOME/erp-phase-school-live.dump"
+ls -lh "$HOME/erp-phase-school-live.dump"
 ```
 
 Prompt aane par Render dashboard se External Database URL copy karke terminal
@@ -329,11 +334,11 @@ ho sakte hain.
 
 ### 4C — Backup ko naye database mein restore karo
 
-Pehle confirmation: source dump `mgps-erp-live.dump` bana, file ka size nazar aa
-raha hai, aur destination `mgps_erp` naya/khaali database hai. Phir:
+Pehle confirmation: source dump `erp-phase-school-live.dump` bana, file ka size nazar aa
+raha hai, aur destination `erp_phase_school` naya/khaali database hai. Phir:
 
 ```bash
-sudo -u postgres pg_restore --dbname=mgps_erp --no-owner --no-acl --role=mgps_app "$HOME/mgps-erp-live.dump"
+sudo -u postgres pg_restore --dbname=erp_phase_school --no-owner --no-acl --role=era_phase_app "$HOME/erp-phase-school-live.dump"
 ```
 
 Yeh restore **naye local database** mein hota hai. Agar `already exists`,
@@ -344,8 +349,8 @@ diagnose karwao.
 Basic table check:
 
 ```bash
-sudo -u postgres psql -d mgps_erp -c "SELECT count(*) AS tables FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
-sudo -u postgres psql -d mgps_erp -c "SELECT to_regclass('public.users') AS users_table, to_regclass('public.user_sessions') AS sessions_table, to_regclass('public.cloudinary_assets') AS files_table;"
+sudo -u postgres psql -d erp_phase_school -c "SELECT count(*) AS tables FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
+sudo -u postgres psql -d erp_phase_school -c "SELECT to_regclass('public.users') AS users_table, to_regclass('public.user_sessions') AS sessions_table, to_regclass('public.cloudinary_assets') AS files_table;"
 ```
 
 Project ko start karne ke liye is guide mein purane Render database par likhna
@@ -371,13 +376,13 @@ active rakho. Cloudinary account delete na karo. Optional
 File path:
 
 ```text
-/opt/mgps-erp/backend/.env
+/opt/erp-phase-school/backend/.env
 ```
 
 File editor kholne ke liye:
 
 ```bash
-nano /opt/mgps-erp/backend/.env
+nano /opt/erp-phase-school/backend/.env
 ```
 
 Neeche template paste karo aur har placeholder ko apni real setting se badlo.
@@ -386,18 +391,18 @@ Yeh **example template hai, ise jaisa-ka-taisa mat chalao**:
 ```dotenv
 NODE_ENV=production
 PORT=5000
-DATABASE_URL=postgresql://mgps_app:APNA_HEX_DATABASE_PASSWORD@127.0.0.1:5432/mgps_erp
+DATABASE_URL=postgresql://era_phase_app:APNA_HEX_DATABASE_PASSWORD@127.0.0.1:5432/erp_phase_school
 
-FRONTEND_URL=https://www.mghub.marigoldschoolbehror.com
-CLIENT_ORIGIN=https://www.mghub.marigoldschoolbehror.com
-CORS_ORIGINS=https://www.mghub.marigoldschoolbehror.com,https://mghub.marigoldschoolbehror.com
+FRONTEND_URL=https://www.your-domain.example
+CLIENT_ORIGIN=https://www.your-domain.example
+CORS_ORIGINS=https://www.your-domain.example,https://your-domain.example
 
 JWT_SECRET=PURANE_LIVE_SERVER_WALA_JWT_SECRET
 SESSION_SECRET=PURANE_LIVE_SERVER_WALA_SESSION_SECRET
 
 BREVO_API_KEY=PURANE_BREVO_API_KEY
 BREVO_SENDER_EMAIL=SCHOOL_SENDER_EMAIL
-BREVO_SENDER_NAME=MGPS ERP Portal
+BREVO_SENDER_NAME=Era Phase ERP Portal
 BREVO_OUTBOX_ENCRYPTION_KEY=PURANE_LIVE_SERVER_WALA_64_CHARACTER_HEX_KEY
 
 CLOUDINARY_URL=PURANA_CLOUDINARY_URL
@@ -409,7 +414,7 @@ HUGGINGFACE_API_TOKEN=PURANA_HUGGINGFACE_TOKEN
 
 Rules:
 
-- `APNA_HEX_DATABASE_PASSWORD` ko Step 4A mein `mgps_app` ke liye banaye
+- `APNA_HEX_DATABASE_PASSWORD` ko Step 4A mein `era_phase_app` ke liye banaye
   password se badlo. Password mein URL ke special characters (`@`, `/`, `:`,
   `#`, `%`) hon to connection URL mein percent-encode karna padta hai. Isi liye
   simple letters+numbers ka random hex password chunna aasaan hai.
@@ -430,8 +435,8 @@ Rules:
   dabao. File permissions private karo:
 
 ```bash
-sudo chown "$USER":"$USER" /opt/mgps-erp/backend/.env
-chmod 600 /opt/mgps-erp/backend/.env
+sudo chown "$USER":"$USER" /opt/erp-phase-school/backend/.env
+chmod 600 /opt/erp-phase-school/backend/.env
 ```
 
 `.env` ko GitHub par kabhi upload mat karo. Project `.gitignore` mein env files
@@ -440,11 +445,11 @@ ignore hoti hain, phir bhi Git status mein check karna zaroori hai.
 ## Step 6 — Pehli baar backend manually start karke test karo
 
 ```bash
-cd /opt/mgps-erp
+cd /opt/erp-phase-school
 npm start
 ```
 
-Terminal mein `PostgreSQL connected` aur `MGPS ERP API running on port 5000`
+Terminal mein `PostgreSQL connected` aur `Era Phase ERP API running on port 5000`
 nazar aana chahiye. Server PC par **doosra** Terminal kholo (`Ctrl + Alt + T`)
 aur health check karo:
 
@@ -465,24 +470,24 @@ mat karwao.
 Systemd service file banao:
 
 ```bash
-sudo nano /etc/systemd/system/mgps-erp.service
+sudo nano /etc/systemd/system/erp-phase-school.service
 ```
 
 Yeh paste karo:
 
 ```ini
 [Unit]
-Description=MGPS ERP backend
+Description=Era Phase ERP backend
 Wants=network-online.target
 After=network-online.target postgresql.service
 
 [Service]
 Type=simple
 User=REPLACE_WITH_UBUNTU_USERNAME
-WorkingDirectory=/opt/mgps-erp
+WorkingDirectory=/opt/erp-phase-school
 Environment=NODE_ENV=production
-EnvironmentFile=/opt/mgps-erp/backend/.env
-ExecStart=/usr/bin/node /opt/mgps-erp/backend/server/index.js
+EnvironmentFile=/opt/erp-phase-school/backend/.env
+ExecStart=/usr/bin/node /opt/erp-phase-school/backend/server/index.js
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -501,14 +506,14 @@ Service on karo:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now mgps-erp
-sudo systemctl status mgps-erp --no-pager
+sudo systemctl enable --now erp-phase-school
+sudo systemctl status erp-phase-school --no-pager
 ```
 
 Status `active (running)` hona chahiye. Logs dekhne ke liye:
 
 ```bash
-sudo journalctl -u mgps-erp -n 80 --no-pager
+sudo journalctl -u erp-phase-school -n 80 --no-pager
 ```
 
 `status` ya log mein error aaye to public address banane se pehle usse theek
@@ -528,7 +533,7 @@ badal sakta hai, isliye domain owner/IT person se karwao.
    sakta hai. Cloudflare mein records verify aur email/website test kiye bina
    nameservers switch mat karo. Doubt ho to domain administrator se madad lo.
 3. Cloudflare dashboard ke Zero Trust/Networks/Tunnels area mein naya named
-   Tunnel banao, naam `mgps-erp-server` rakho, aur **Ubuntu/Linux 64-bit**
+   Tunnel banao, naam `erp-phase-school-server` rakho, aur **Ubuntu/Linux 64-bit**
    connector instructions kholo. Dashboard jo official install command aur
    long token de, wahi follow karo—token ko kisi ke saath share mat karo.
 4. `cloudflared` ko Cloudflare ke dashboard mein diye Ubuntu instructions se
@@ -536,16 +541,16 @@ badal sakta hai, isliye domain owner/IT person se karwao.
    hota hai; token ke saath **sirf Cloudflare dashboard mein dikhaya command**
    chalao. Isse connector restart ke baad bhi chalu reh sakta hai.
 5. Tunnel ke “Published application route”/“Public hostname” mein:
-   - Hostname: `api.mghub.marigoldschoolbehror.com`
+   - Hostname: `api.your-domain.example`
    - Service type: `HTTP`
    - Service URL: `localhost:5000`
 6. Route save karke connector status `Healthy`/connected check karo.
    Cloudflare tunnel hostname HTTPS dega. Naya API address yeh hoga:
-   `https://api.mghub.marigoldschoolbehror.com/api`
+   `https://api.your-domain.example/api`
 7. Server par test karo:
 
 ```bash
-curl -i https://api.mghub.marigoldschoolbehror.com/api/health
+curl -i https://api.your-domain.example/api/health
 ```
 
 HTTP `200`, `"ok":true`, `"database":"connected"` expected hai. Agar domain
@@ -560,10 +565,10 @@ sakta. Is case mein DNS/admin access lo; Render ko abhi mat band karo.
 environment use karo. Isse normal school users abhi bhi purane production
 backend par rahenge.
 
-1. Vercel dashboard → MGPS ERP frontend project → **Settings → Environment
+1. Vercel dashboard → Era Phase ERP frontend project → **Settings → Environment
    Variables** kholo.
 2. `VITE_API_BASE_URL` naam aur value
-   `https://api.mghub.marigoldschoolbehror.com/api` rakho. **Preview** environment
+   `https://api.your-domain.example/api` rakho. **Preview** environment
    select karo, Production nahi.
 3. Save karo aur ek Preview deployment banao/redeploy karo. Uska preview URL
    kholo; test login aur records wahan try karo. Preview backend test DB ko use
@@ -589,13 +594,13 @@ hai: [frontend-mobile/src/api/apiClient.js](./frontend-mobile/src/api/apiClient.
 1. Production APK abhi build/distribute mat karo. Sirf preview test APK chahiye
    to Expo/EAS project ke **preview** environment mein
    `EXPO_PUBLIC_API_BASE_URL` ko
-   `https://api.mghub.marigoldschoolbehror.com/api` set karo.
+   `https://api.your-domain.example/api` set karo.
 2. Test phone ke liye preview APK banao. Repository ke mobile README mein jo
    tested preview build profile diya hai wahi use karo; project root se mobile
    folder mein jaana hota hai:
 
 ```bash
-cd /opt/mgps-erp/frontend-mobile
+cd /opt/erp-phase-school/frontend-mobile
 npx eas-cli build --platform android --profile preview
 ```
 
@@ -620,7 +625,7 @@ woh pehle backup mein nahi hoga.
    upar na likhe:
 
 ```bash
-mv "$HOME/mgps-erp-live.dump" "$HOME/mgps-erp-test.dump"
+mv "$HOME/erp-phase-school-live.dump" "$HOME/erp-phase-school-test.dump"
 ```
 
 Ab Step 4B ka `pg_dump` command dobara chala kar current production DB ka naya
@@ -633,44 +638,44 @@ backup ke baad purane Render DB mein extra writes nahi aayengi.
 4. Pehli test copy ko chhede bina ek **naya, khaali final database** banao:
 
 ```bash
-sudo -u postgres createdb --owner=mgps_app mgps_erp_final
-sudo -u postgres pg_restore --dbname=mgps_erp_final --no-owner --no-acl --role=mgps_app "$HOME/mgps-erp-live.dump"
+sudo -u postgres createdb --owner=era_phase_app erp_phase_school_final
+sudo -u postgres pg_restore --dbname=erp_phase_school_final --no-owner --no-acl --role=era_phase_app "$HOME/erp-phase-school-live.dump"
 ```
 
-Yahan `mgps-erp-live.dump` woh final backup hona chahiye jo abhi, users ke writes
+Yahan `erp-phase-school-live.dump` woh final backup hona chahiye jo abhi, users ke writes
 rokne ke baad banaya. Restore error aaye to cutover rok do.
 
 5. Backend ki `.env` file kholo:
 
 ```bash
-nano /opt/mgps-erp/backend/.env
+nano /opt/erp-phase-school/backend/.env
 ```
 
-`DATABASE_URL` ke aakhir mein `/mgps_erp` ko `/mgps_erp_final` se badlo. Baaki
+`DATABASE_URL` ke aakhir mein `/erp_phase_school` ko `/erp_phase_school_final` se badlo. Baaki
 purane secrets bilkul waise hi rakho. Save (`Ctrl + O`, Enter) karke exit
 (`Ctrl + X`) karo; file permission dobara private karo:
 
 ```bash
-chmod 600 /opt/mgps-erp/backend/.env
-sudo systemctl restart mgps-erp
-sudo systemctl status mgps-erp --no-pager
+chmod 600 /opt/erp-phase-school/backend/.env
+sudo systemctl restart erp-phase-school
+sudo systemctl status erp-phase-school --no-pager
 curl -i http://127.0.0.1:5000/api/health
 ```
 
 Health check mein `"database":"connected"` aana chahiye. Ab Vercel dashboard →
 frontend project → **Settings → Environment Variables** kholo. Production ke
 `VITE_API_BASE_URL` ko
-`https://api.mghub.marigoldschoolbehror.com/api` set karke save karo. Phir
+`https://api.your-domain.example/api` set karke save karo. Phir
 **Deployments** se production deployment redeploy karo. Website par login aur
 important records/files test accounts se check karo.
 
 Mobile ke liye EAS **production** environment mein
 `EXPO_PUBLIC_API_BASE_URL` ko
-`https://api.mghub.marigoldschoolbehror.com/api` set karke production APK build
+`https://api.your-domain.example/api` set karke production APK build
 karo:
 
 ```bash
-cd /opt/mgps-erp/frontend-mobile
+cd /opt/erp-phase-school/frontend-mobile
 npx eas-cli build --platform android --profile production
 ```
 
@@ -681,7 +686,7 @@ hoga. Sab zaroori mobile users ko naya APK install/update karne mein madad karo.
 
 6. Website aur mobile app dono ko naye server par test karne ke baad, aur
    users ko update instructions de kar, ERP dobara use karne do. Final database
-   theek chalne aur backups verify hone tak pehli local test DB `mgps_erp` aur
+   theek chalne aur backups verify hone tak pehli local test DB `erp_phase_school` aur
    purane Render PostgreSQL resources ko delete mat karo.
 
 **Rollback:** Agar final cutover par website/mobile kaam na kare aur naye server
@@ -701,9 +706,9 @@ banata hai. Off-site encrypted copy alag se zaroor chahiye.
 Backup script banao:
 
 ```bash
-sudo mkdir -p /var/backups/mgps-erp
-sudo chmod 700 /var/backups/mgps-erp
-sudo nano /usr/local/sbin/backup-mgps-erp
+sudo mkdir -p /var/backups/erp-phase-school
+sudo chmod 700 /var/backups/erp-phase-school
+sudo nano /usr/local/sbin/backup-erp-phase-school
 ```
 
 Yeh script paste karo:
@@ -712,22 +717,22 @@ Yeh script paste karo:
 #!/usr/bin/env bash
 set -euo pipefail
 
-backup_dir="/var/backups/mgps-erp"
-backup_file="$backup_dir/mgps-erp-$(date +%F-%H%M).dump"
+backup_dir="/var/backups/erp-phase-school"
+backup_file="$backup_dir/erp-phase-school-$(date +%F-%H%M).dump"
 
 install -d -m 700 "$backup_dir"
-sudo -u postgres pg_dump --format=custom --no-owner --no-acl mgps_erp_final > "$backup_file"
+sudo -u postgres pg_dump --format=custom --no-owner --no-acl erp_phase_school_final > "$backup_file"
 chmod 600 "$backup_file"
-find "$backup_dir" -maxdepth 1 -type f -name 'mgps-erp-*.dump' -mtime +14 -delete
+find "$backup_dir" -maxdepth 1 -type f -name 'erp-phase-school-*.dump' -mtime +14 -delete
 ```
 
 Nano mein `Ctrl + O`, Enter, `Ctrl + X` dabao. Ise executable banao aur turant
 test karo:
 
 ```bash
-sudo chmod 700 /usr/local/sbin/backup-mgps-erp
-sudo /usr/local/sbin/backup-mgps-erp
-sudo ls -lh /var/backups/mgps-erp
+sudo chmod 700 /usr/local/sbin/backup-erp-phase-school
+sudo /usr/local/sbin/backup-erp-phase-school
+sudo ls -lh /var/backups/erp-phase-school
 ```
 
 Zero-byte dump ya error acceptable nahi. Daily 2:15 AM par chalane ke liye:
@@ -740,14 +745,14 @@ Agar editor pooche to `nano` chuno. File ke bilkul end mein yeh ek line add
 karo, save (`Ctrl + O`, Enter) aur exit (`Ctrl + X`) karo:
 
 ```cron
-15 2 * * * /usr/local/sbin/backup-mgps-erp >> /var/log/mgps-erp-backup.log 2>&1
+15 2 * * * /usr/local/sbin/backup-erp-phase-school >> /var/log/erp-phase-school-backup.log 2>&1
 ```
 
 Har din backup log aur directory check karna hai:
 
 ```bash
-sudo tail -n 50 /var/log/mgps-erp-backup.log
-sudo ls -lh /var/backups/mgps-erp
+sudo tail -n 50 /var/log/erp-phase-school-backup.log
+sudo ls -lh /var/backups/erp-phase-school
 df -h
 ```
 
@@ -762,8 +767,8 @@ restore test teenon ka access restricted rakho.
 Backend startup test:
 
 ```bash
-sudo systemctl restart mgps-erp
-sudo systemctl status mgps-erp --no-pager
+sudo systemctl restart erp-phase-school
+sudo systemctl status erp-phase-school --no-pager
 curl -i http://127.0.0.1:5000/api/health
 ```
 
@@ -771,11 +776,11 @@ Services ko boot par enable kiya hai, dobara verify karo:
 
 ```bash
 sudo systemctl is-enabled postgresql
-sudo systemctl is-enabled mgps-erp
+sudo systemctl is-enabled erp-phase-school
 sudo systemctl status cloudflared --no-pager
 ```
 
-PostgreSQL aur `mgps-erp` ke liye `enabled` aana chahiye. Cloudflare connector
+PostgreSQL aur `erp-phase-school` ke liye `enabled` aana chahiye. Cloudflare connector
 ke liye service name install ke tareeqe ke hisaab se farq ho sakta hai. Agar
 `cloudflared` service milti hai lekin enabled nahi hai to:
 
@@ -796,14 +801,14 @@ PC wapas chalu hone ke baad login karke check karo:
 
 ```bash
 sudo systemctl status postgresql --no-pager
-sudo systemctl status mgps-erp --no-pager
+sudo systemctl status erp-phase-school --no-pager
 sudo systemctl status cloudflared --no-pager
-curl -i https://api.mghub.marigoldschoolbehror.com/api/health
+curl -i https://api.your-domain.example/api/health
 ```
 
 Server ko bilkul bijli se disconnect karke test karne ke bajaye pehle safe
 planned maintenance mein technician se BIOS/UEFI ki AC-loss setting aur UPS
-check karwao. PC boot ho to network, PostgreSQL, `mgps-erp` aur Cloudflare
+check karwao. PC boot ho to network, PostgreSQL, `erp-phase-school` aur Cloudflare
 connector sab running hone chahiye. Public health check mein
 `"database":"connected"` aana chahiye.
 
@@ -814,22 +819,22 @@ aur test mobile par phir login/files check karo.
 
 | Problem | Pehli check |
 |---|---|
-| `DATABASE_URL is not configured` | `/opt/mgps-erp/backend/.env` file maujood, readable aur service `EnvironmentFile` sahi hai? |
-| `password authentication failed` | `mgps_app` password aur `.env` URL match karte hain? Special characters URL-encoded hain? |
+| `DATABASE_URL is not configured` | `/opt/erp-phase-school/backend/.env` file maujood, readable aur service `EnvironmentFile` sahi hai? |
+| `password authentication failed` | `era_phase_app` password aur `.env` URL match karte hain? Special characters URL-encoded hain? |
 | `Required PostgreSQL tables are missing` | Sahi production DB ka **poora final backup** restore hua? `cloudinary_assets` aur ERP tables maujood hain? |
-| Backend `active (running)` nahi | `sudo journalctl -u mgps-erp -n 80 --no-pager` mein pehla error padho; `.env` secrets chat mein mat bhejo. |
+| Backend `active (running)` nahi | `sudo journalctl -u erp-phase-school -n 80 --no-pager` mein pehla error padho; `.env` secrets chat mein mat bhejo. |
 | Health endpoint local sahi, public fail | Cloudflare Tunnel connected hai? Public hostname/service `localhost:5000` hai? Domain/DNS complete hai? |
 | Browser mein CORS error | `.env` ke `CORS_ORIGINS` mein website ka exact `https://...` origin hai? Environment change ke baad service restart ki? |
 | Login works nahi / 401 | Vercel aur mobile sahi API use karte hain? Final DB mein users hain? JWT/session secrets purane live values hain? |
 | Photos/files missing | `cloudinary_assets` table backup mein tha? Legacy Cloudinary assets ke liye account/credentials active hain? |
-| PC reboot ke baad offline | PostgreSQL, `mgps-erp` systemd service aur Cloudflare connector sab enabled/running hain? |
+| PC reboot ke baad offline | PostgreSQL, `erp-phase-school` systemd service aur Cloudflare connector sab enabled/running hain? |
 | Website online, ghar/school se bahar offline | Home ISP internet/upload, router aur bijli live hain? Cloudflare Tunnel ka status Healthy hai? |
 
 Useful commands:
 
 ```bash
-sudo systemctl status mgps-erp --no-pager
-sudo journalctl -u mgps-erp -n 80 --no-pager
+sudo systemctl status erp-phase-school --no-pager
+sudo journalctl -u erp-phase-school -n 80 --no-pager
 sudo systemctl status postgresql --no-pager
 df -h
 curl -i http://127.0.0.1:5000/api/health

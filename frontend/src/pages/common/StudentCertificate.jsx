@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, FileCheck2, GraduationCap, Printer, Search } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { MASTER_NAMESPACES, normalizeStudentForDirectory } from '../../components/common/masterData';
 import schoolLogo from '../../assets/logo.png';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from '../../components/common/schoolBranding';
 import './StudentCertificatePrint.css';
 
 const today = () => {
@@ -51,57 +56,6 @@ const getStudentDetails = (student) => {
   };
 };
 
-const asDateInputValue = (value) => {
-  if (!value) return '';
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value).slice(0, 10) : parsed.toISOString().slice(0, 10);
-};
-
-const normalizePaathshalaStudent = (record) => {
-  const id =
-    record.SID ??
-    record.sid ??
-    record.StudentId ??
-    record.studentId ??
-    record['Adm No#'] ??
-    record.FormNo ??
-    record.SrNo ??
-    '';
-  const name = record.StuName || record["Student's Name"] || record.StudentName || '';
-  const classId = record.Class ?? record.class ?? '';
-  const sectionId = record.Section ?? record.section ?? '';
-  const rawProfile = {
-    studentName: name,
-    admissionNumber: record.FormNo || record.SrNo || id,
-    fatherName: record.FatherName || record["Father's Name"] || '',
-    motherName: record.mothername || record.MotherName || record["Mother's Name"] || '',
-    targetClass: classId ? `Class ID ${classId} (source class name unavailable)` : '',
-    section: sectionId ? `Section ID ${sectionId} (source section name unavailable)` : '',
-    rollNo: record.SrNo || '',
-    dob: asDateInputValue(record.Dob || record.DOB),
-    dateOfAdmission: asDateInputValue(record.AdminDate || record["Date Of Adm#"]),
-    permAddress: record.ParmanentAdd || record.Address || '',
-    tempAddress: record.CorrsAdd || '',
-    gender: record.Gender || record.Sex || '',
-  };
-  return {
-    id: `paathshala:${id}`,
-    sourceStudentId: String(id),
-    displayName: name || `Student ${id}`,
-    admissionNumber: rawProfile.admissionNumber,
-    fatherName: rawProfile.fatherName,
-    motherName: rawProfile.motherName,
-    className: rawProfile.targetClass,
-    section: rawProfile.section,
-    rollNo: rawProfile.rollNo,
-    dob: rawProfile.dob,
-    dateOfAdmission: rawProfile.dateOfAdmission,
-    address: rawProfile.permAddress || rawProfile.tempAddress,
-    gender: rawProfile.gender,
-    rawProfile,
-  };
-};
-
 const escapePrintText = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (character) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character])
@@ -120,7 +74,7 @@ const CertificateField = ({ label, value, onChange, type = 'text', placeholder =
   </label>
 );
 
-const CertificatePaper = ({ type, details, form }) => {
+const CertificatePaper = ({ type, details, form, schoolName, schoolLogo }) => {
   const studentName = escapePrintText(details.name || '________________');
   const admissionNumber = escapePrintText(details.admissionNumber || '________________');
   const fatherName = escapePrintText(details.fatherName || '________________');
@@ -142,17 +96,7 @@ const CertificatePaper = ({ type, details, form }) => {
         <header className="relative grid min-h-[32mm] grid-cols-[24mm_1fr_24mm] items-center border border-[#555] px-3 py-2 text-center">
           <img src={schoolLogo} alt="School logo" className="h-20 w-20 justify-self-center object-contain" />
           <div className="font-serif">
-            <h1 className="text-base font-black uppercase leading-tight sm:text-xl">
-              Marigold Public Secondary School, Behror, Kotputli-Behror
-            </h1>
-            <p className="text-sm font-black">BEHROR</p>
-            <p className="mt-1 text-[10px] font-semibold sm:text-xs">
-              Near Nagarpalika Board, Hamindpur Road, Behror
-            </p>
-            <p className="text-[10px] font-semibold sm:text-xs">Ph: 8107464600</p>
-            <p className="text-[10px] font-semibold sm:text-xs">
-              Email: marigoldvijay@gmail.com | Website: www.marigoldschoolbehror.com
-            </p>
+            <h1 className="text-base font-black uppercase leading-tight sm:text-xl">{schoolName}</h1>
           </div>
           <p className="self-start justify-self-end pt-1 text-right text-[8px] font-bold">
             Certificate No.: {escapePrintText(form.certificateNumber || '________')}
@@ -233,10 +177,7 @@ const CertificatePaper = ({ type, details, form }) => {
         <header className="grid grid-cols-[19mm_1fr_28mm] items-center gap-2 border-b-2 border-[#6b2638] pb-3 text-center">
           <img src={schoolLogo} alt="School logo" className="h-[17mm] w-[17mm] object-contain" />
           <div className="font-serif">
-            <h1 className="text-[15px] font-black uppercase leading-tight sm:text-xl">Marigold Public Secondary School</h1>
-            <p className="mt-0.5 text-[11px] font-black uppercase tracking-[0.18em] sm:text-xs">Behror, Kotputli-Behror</p>
-            <p className="mt-1 text-[8px] font-semibold sm:text-[10px]">Near Nagarpalika Board, Hamindpur Road, Behror</p>
-            <p className="text-[8px] font-semibold sm:text-[10px]">Ph: 8107464600 · marigoldvijay@gmail.com</p>
+            <h1 className="text-[15px] font-black uppercase leading-tight sm:text-xl">{schoolName}</h1>
           </div>
           <div className="self-start text-right text-[8px] font-bold leading-4">
             <p>Certificate No.</p>
@@ -285,13 +226,10 @@ const CertificatePaper = ({ type, details, form }) => {
 
 const StudentCertificate = ({ type }) => {
   const certificateRef = useRef(null);
-  const [students, , studentMeta] = useMongoState(MASTER_NAMESPACES.students, []);
-  const [paathshalaArchives, setPaathshalaArchives] = useState([]);
-  const [selectedArchiveId, setSelectedArchiveId] = useState('');
-  const [paathshalaHistory, setPaathshalaHistory] = useState(null);
-  const [archiveLoading, setArchiveLoading] = useState(false);
-  const [archiveError, setArchiveError] = useState('');
-  const [requestedStudentId, setRequestedStudentId] = useState('');
+  const [students, , studentMeta] = useModuleState(MASTER_NAMESPACES.students, []);
+  const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
+  const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [form, setForm] = useState({
@@ -303,98 +241,14 @@ const StudentCertificate = ({ type }) => {
     purpose: '',
   });
 
-  useEffect(() => {
-    let request = null;
-    try {
-      request = JSON.parse(
-        window.sessionStorage.getItem('mgps-paathshala-certificate-source') || 'null'
-      );
-      window.sessionStorage.removeItem('mgps-paathshala-certificate-source');
-    } catch (error) {
-      console.error('Unable to read the selected Paathshala certificate student:', error);
-    }
-    if (request?.studentId) setRequestedStudentId(String(request.studentId));
-
-    const archivesApi = window.mgpsDesktop?.archives;
-    if (!archivesApi) return undefined;
-    let isMounted = true;
-    const loadArchives = async () => {
-      setArchiveLoading(true);
-      setArchiveError('');
-      try {
-        const [allArchives, activeArchive] = await Promise.all([
-          archivesApi.list(),
-          archivesApi.getActive(),
-        ]);
-        if (!isMounted) return;
-        const archives = allArchives.filter(
-          (item) => item.kind === 'snapshot' && item.name.startsWith('Paathshala ')
-        );
-        setPaathshalaArchives(archives);
-        const preferredId = request?.archiveId || activeArchive?.id;
-        const initialArchive =
-          archives.find((item) => item.id === preferredId) || archives[0];
-        if (initialArchive) {
-          setSelectedArchiveId(initialArchive.id);
-          const history = await archivesApi.readCollection(
-            initialArchive.id,
-            'paathshala-history'
-          );
-          if (isMounted) setPaathshalaHistory(history);
-        }
-      } catch (error) {
-        if (isMounted) setArchiveError(error.message || 'Unable to load Paathshala student archives.');
-      } finally {
-        if (isMounted) setArchiveLoading(false);
-      }
-    };
-    loadArchives();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const selectPaathshalaArchive = async (archiveId) => {
-    setSelectedArchiveId(archiveId);
-    setPaathshalaHistory(null);
-    if (!archiveId) return;
-    setArchiveLoading(true);
-    setArchiveError('');
-    try {
-      const history = await window.mgpsDesktop.archives.readCollection(
-        archiveId,
-        'paathshala-history'
-      );
-      setPaathshalaHistory(history);
-    } catch (error) {
-      setArchiveError(error.message || 'Unable to load this session’s student records.');
-    } finally {
-      setArchiveLoading(false);
-    }
-  };
-
   const directory = useMemo(
     () => (Array.isArray(students) ? students : []).map(normalizeStudentForDirectory),
     [students]
   );
-  const historicalDirectory = useMemo(() => {
-    const table = Object.entries(paathshalaHistory?.tables || {}).find(
-      ([name]) => ['sadmission', 'c_sadmission'].includes(name.toLowerCase())
-    );
-    const rows = table?.[1] || [];
-    const unique = new Map();
-    rows.forEach((record) => {
-      const student = normalizePaathshalaStudent(record);
-      const key = student.sourceStudentId || student.id;
-      if (key && !unique.has(key)) unique.set(key, student);
-    });
-    return [...unique.values()];
-  }, [paathshalaHistory]);
-  const activeDirectory = selectedArchiveId ? historicalDirectory : directory;
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return activeDirectory;
-    return activeDirectory.filter((student) =>
+    if (!query) return directory;
+    return directory.filter((student) =>
       [
         student.displayName,
         student.admissionNumber,
@@ -406,9 +260,9 @@ const StudentCertificate = ({ type }) => {
         .toLowerCase()
         .includes(query)
     );
-  }, [activeDirectory, search]);
+  }, [directory, search]);
   const selectedStudent =
-    activeDirectory.find((student) => String(student.id) === selectedId) ||
+    directory.find((student) => String(student.id) === selectedId) ||
     filteredStudents[0] ||
     null;
   const details = getStudentDetails(selectedStudent);
@@ -476,42 +330,6 @@ const StudentCertificate = ({ type }) => {
     printWindow.document.write(`<!doctype html><html><head><base href="${document.baseURI}">${pageStyles}${printStyles}</head><body>${certificate.outerHTML}<script>window.addEventListener('load', async () => { if (document.fonts) await document.fonts.ready; window.focus(); window.print(); });</script></body></html>`);
     printWindow.document.close();
   };
-
-  useEffect(() => {
-    if (!selectedArchiveId || !selectedStudent || !paathshalaHistory) return;
-    const studentId = selectedStudent.sourceStudentId;
-    const matchingRows = (tableName) =>
-      (paathshalaHistory.tables?.[tableName] || []).filter(
-        (record) => String(record.Sid ?? record.sid ?? record.SID ?? '') === studentId
-      );
-    const latest = (records, dateFields) =>
-      records
-        .slice()
-        .sort((left, right) => {
-          const leftDate = dateFields.map((field) => left[field]).find(Boolean) || '';
-          const rightDate = dateFields.map((field) => right[field]).find(Boolean) || '';
-          return String(rightDate).localeCompare(String(leftDate));
-        })[0];
-    const tcRecord = latest(matchingRows('tccc'), ['TcDate', 'LeaveDate']);
-    const tcDetail = latest(matchingRows('tcDetail'), ['SDate', 'PDate']);
-    setForm((current) => ({
-      ...current,
-      leavingDate: asDateInputValue(tcRecord?.LeaveDate || tcRecord?.TcDate) || current.leavingDate,
-      reason: tcRecord?.CauseRemoval || current.reason,
-      conduct: tcDetail?.Conduct || current.conduct,
-    }));
-  }, [paathshalaHistory, selectedArchiveId, selectedStudent]);
-
-  useEffect(() => {
-    if (!requestedStudentId || !activeDirectory.length) return;
-    const requested = activeDirectory.find(
-      (student) => student.sourceStudentId === requestedStudentId
-    );
-    if (requested) {
-      setSelectedId(String(requested.id));
-      setRequestedStudentId('');
-    }
-  }, [activeDirectory, requestedStudentId]);
 
   useEffect(() => {
     if (selectedStudent && String(selectedStudent.id) !== selectedId) {
@@ -617,9 +435,8 @@ const StudentCertificate = ({ type }) => {
           <div>
             <h1 className="text-xl font-black">{title}</h1>
             <p className="mt-1 text-xs font-semibold text-slate-500">
-              Select a current or Paathshala history student, verify the details and print. Archived
-              student details are read-only; the certificate is not saved unless you save it from the
-              print dialog.
+              Select a student, verify the details and print. The certificate is not saved unless you
+              save it from the print dialog.
             </p>
           </div>
         </div>
@@ -628,28 +445,6 @@ const StudentCertificate = ({ type }) => {
       <div className="no-print grid gap-5 xl:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.2fr)]">
         <section className="glass-card rounded-3xl p-5">
           <h2 className="mb-4 text-sm font-black uppercase tracking-wider">Student</h2>
-          {window.mgpsDesktop?.isDesktop && paathshalaArchives.length > 0 && (
-            <label className="mb-3 block text-xs font-bold text-slate-600">
-              <span className="mb-1.5 block">Student data source</span>
-              <select
-                aria-label="Student data source"
-                className="w-full rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-sm font-semibold outline-none focus:border-indigo-400"
-                onChange={(event) => selectPaathshalaArchive(event.target.value)}
-                value={selectedArchiveId}
-              >
-                <option value="">Current ERP session</option>
-                {paathshalaArchives.map((archive) => (
-                  <option key={archive.id} value={archive.id}>{archive.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          {selectedArchiveId && paathshalaHistory && (
-            <p className="mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800">
-              Using archived Paathshala records: {paathshalaHistory.sourceSessionYear || 'Unlabelled session'}.
-              Verify every certificate field before printing.
-            </p>
-          )}
           <label className="relative mb-3 block">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -663,12 +458,10 @@ const StudentCertificate = ({ type }) => {
             value={selectedId}
             onChange={(event) => setSelectedId(event.target.value)}
             className="w-full rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-sm font-semibold outline-none focus:border-indigo-400"
-            disabled={archiveLoading || (!selectedArchiveId && studentMeta.isLoading)}
+            disabled={studentMeta.isLoading}
           >
             <option value="">
-              {archiveLoading || (!selectedArchiveId && studentMeta.isLoading)
-                ? 'Loading students…'
-                : 'Select a student'}
+              {studentMeta.isLoading ? 'Loading students…' : 'Select a student'}
             </option>
             {filteredStudents.map((student, index) => (
               <option key={`${student.id}-${index}`} value={String(student.id)}>
@@ -676,9 +469,8 @@ const StudentCertificate = ({ type }) => {
               </option>
             ))}
           </select>
-          {archiveError && <p role="alert" className="mt-3 text-xs font-semibold text-red-700">{archiveError}</p>}
-          {!selectedArchiveId && studentMeta.error && <p role="alert" className="mt-3 text-xs font-semibold text-red-700">{studentMeta.error}</p>}
-          {!archiveLoading && !activeDirectory.length && (
+          {studentMeta.error && <p role="alert" className="mt-3 text-xs font-semibold text-red-700">{studentMeta.error}</p>}
+          {!studentMeta.isLoading && !directory.length && (
             <p className="mt-3 text-xs font-semibold text-amber-700">No student records are available in this session.</p>
           )}
           {selectedStudent && (
@@ -724,7 +516,13 @@ const StudentCertificate = ({ type }) => {
 
       {selectedStudent ? (
         <div ref={certificateRef}>
-          <CertificatePaper type={type} details={details} form={form} />
+          <CertificatePaper
+            type={type}
+            details={details}
+            form={form}
+            schoolName={schoolName}
+            schoolLogo={currentSchoolLogo}
+          />
         </div>
       ) : (
         <div className="no-print glass-card rounded-3xl p-10 text-center text-sm font-semibold text-slate-500">

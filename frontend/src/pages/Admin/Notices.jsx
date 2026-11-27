@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Megaphone, Plus, Trash2, Calendar, Search, FileText, X, CheckSquare, Square } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 
 const Notices = () => {
@@ -9,7 +9,7 @@ const Notices = () => {
   const availableClasses = classNames;
 
   // Global Live State for Notice Board Circulars Pool
-  const [noticesList, setNoticesList] = useMongoState('admin-notices-list', []);
+  const [noticesList, setNoticesList] = useModuleState('admin-notices-list', []);
 
   // UI Interactive Tracker States
   const [showAddModal, setShowAddModal] = useState(false);

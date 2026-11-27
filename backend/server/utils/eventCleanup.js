@@ -1,7 +1,8 @@
 import Event from '../models/Event.js';
 import { deleteAsset, isFileStoredExternally } from './cloudinary.js';
 import { emitRealtimeEvent } from '../realtime.js';
-import { isMongoConnected } from '../db.js';
+import { getControlPostgresPool, getCurrentTenantId, isPostgresConnected } from '../db.js';
+import { withSchoolId } from './tenantContext.js';
 
 // ---------------------------------------------------------------------------
 // Automatic event retention.
@@ -41,7 +42,10 @@ export const eventEndKey = (event) => {
 // An event with a missing/malformed date is NEVER deleted — we would rather
 // keep a stray record than destroy one we could not date confidently.
 export const cleanupExpiredEvents = async () => {
-  if (!isMongoConnected()) return { deleted: 0, skipped: 0 };
+  if (!isPostgresConnected()) return { deleted: 0, skipped: 0 };
+  if (!getCurrentTenantId()) {
+    throw new Error('Event cleanup requires an active school database context.');
+  }
 
   const cutoff = new Date();
   cutoff.setHours(0, 0, 0, 0);
@@ -70,11 +74,29 @@ export const cleanupExpiredEvents = async () => {
   }
 
   if (deleted > 0) {
-    emitRealtimeEvent('mgps-erp-events-updated');
+    emitRealtimeEvent('era-phase-erp-events-updated');
     console.log(`[eventCleanup] removed ${deleted} expired event(s) (older than ${EVENT_RETENTION_DAYS} days).`);
   }
 
   return { deleted, skipped };
+};
+
+export const cleanupExpiredEventsForAllSchools = async () => {
+  if (!isPostgresConnected()) return { deleted: 0, skipped: 0 };
+
+  const result = await getControlPostgresPool().query(
+    `SELECT id
+     FROM public.era_schools
+     WHERE application_status = 'approved'
+     ORDER BY id`
+  );
+  const totals = { deleted: 0, skipped: 0 };
+  for (const { id } of result.rows) {
+    const schoolResult = await withSchoolId(id, cleanupExpiredEvents);
+    totals.deleted += schoolResult.deleted;
+    totals.skipped += schoolResult.skipped;
+  }
+  return totals;
 };
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -82,7 +104,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 // Run once at boot, then daily. Failures are logged, never fatal.
 export const scheduleEventCleanup = () => {
   const run = () => {
-    cleanupExpiredEvents().catch((error) => {
+    cleanupExpiredEventsForAllSchools().catch((error) => {
       console.error('[eventCleanup] failed:', { name: error?.name, code: error?.code });
     });
   };

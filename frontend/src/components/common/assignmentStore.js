@@ -2,8 +2,8 @@ import { getUserProfile } from './auth';
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 import { sortClassNames } from './masterData';
 
-export const ASSIGNMENT_STORAGE_KEY = 'mgps_erp_assignments';
-export const ASSIGNMENT_UPDATED_EVENT = 'mgps-erp-assignments-updated';
+export const ASSIGNMENT_STORAGE_KEY = 'erp_phase_school_assignments';
+export const ASSIGNMENT_UPDATED_EVENT = 'era-phase-erp-assignments-updated';
 
 const ASSIGNMENTS_API_URL = `${API_BASE_URL}/assignments`;
 

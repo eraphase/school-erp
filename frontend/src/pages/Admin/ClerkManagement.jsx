@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { UserCog, Plus, Trash2, Mail, Phone, FileText, Search, X, CheckCircle2, ShieldCheck, MoreVertical, Edit2, Eye } from 'lucide-react';
 import ClerkProfile from './ClerkProfile';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 const ClerkManagement = () => {
   // Global Live State for Registered Clerks Pool
-  const [clerksList, setClerksList] = useMongoState('admin-clerk-management-list', []);
+  const [clerksList, setClerksList] = useModuleState('admin-clerk-management-list', []);
 
   // UI Interactive Tracker States
   const [showAddModal, setShowAddModal] = useState(false);

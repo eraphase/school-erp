@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import AcademicCalendar from '../models/AcademicCalendar.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { requireRole } from '../middleware/auth.js';
 import { createNotification } from '../utils/notify.js';
@@ -24,12 +24,12 @@ const upload = multer({
 // Stable Cloudinary public_id derived from the calendar's file name so a
 // re-upload of the same file overwrites the previous asset instead of orphaning
 // it. Only one calendar is ever stored (POST deleteMany + create).
-const CALENDAR_FOLDER = 'mgps/academic-calendar';
+const CALENDAR_FOLDER = 'Era Phase/academic-calendar';
 const cloudPublicId = (name) =>
   `academic-calendar__${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -51,7 +51,7 @@ const toCalendarPayload = (calendar) => ({
   fileUrl: mediaUrlFor('calendar', calendar._id),
 });
 
-router.get('/latest', ensureMongo, async (_request, response) => {
+router.get('/latest', ensurePostgres, async (_request, response) => {
   const calendar = await AcademicCalendar.findOne().sort({ updatedAt: -1 });
 
   if (!calendar) {
@@ -62,7 +62,7 @@ router.get('/latest', ensureMongo, async (_request, response) => {
   response.json(toCalendarPayload(calendar));
 });
 
-router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('calendarPdf'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk'), upload.single('calendarPdf'), async (request, response) => {
   const file = request.file;
 
   if (!file) {
@@ -98,7 +98,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('cale
     }
   } else {
     storageFields = {
-      storage: 'mongo',
+      storage: 'postgres',
       publicId: '',
       resourceType: '',
       fileData: file.buffer,
@@ -127,7 +127,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('cale
     uploadedBy: request.body.uploadedBy || 'Admin',
   });
 
-  emitRealtimeEvent('mgps-academic-calendar-updated');
+  emitRealtimeEvent('era-phase-academic-calendar-updated');
 
   // Notify all students and all teachers that a new calendar is published. Non-blocking.
   createNotification({
@@ -150,7 +150,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('cale
   response.status(201).json(toCalendarPayload(calendar));
 });
 
-router.delete('/', ensureMongo, requireRole('admin', 'clerk'), async (_request, response) => {
+router.delete('/', ensurePostgres, requireRole('admin', 'clerk'), async (_request, response) => {
   // Remove any external-file assets alongside the PostgreSQL records.
   const previous = await AcademicCalendar.find({
     storage: { $in: ['cloudinary', 'postgres'] },
@@ -163,7 +163,7 @@ router.delete('/', ensureMongo, requireRole('admin', 'clerk'), async (_request, 
       await deleteAsset(old.publicId, old.resourceType || 'raw');
     }
   }
-  emitRealtimeEvent('mgps-academic-calendar-updated');
+  emitRealtimeEvent('era-phase-academic-calendar-updated');
   response.json({ message: 'Academic calendar PDF removed.' });
 });
 

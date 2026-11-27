@@ -96,7 +96,7 @@ export default function TeacherDashboardScreen() {
                 style={{ width: 46, height: 46, marginRight: 8 }}
               />
               <Text style={{ fontSize: 18, fontWeight: "900", color: colors.primaryDark }}>
-                Marigold School ERP
+                Era Phase ERP
               </Text>
             </View>
 
@@ -560,7 +560,7 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
                 color: "#102A83",
               }}
             >
-              Marigold Teacher ERP
+              Era Phase Teacher ERP
             </Text>
           </View>
 

@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { BriefcaseBusiness, Edit2, Plus, Search, Trash2, X } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 
 const EMPLOYEES_NAMESPACE = 'admin-employee-management-list';
 const DESIGNATIONS_NAMESPACE = 'admin-employee-designations';
 
-const EmployeeManagement = () => {
-  const [employees, setEmployees, employeeState] = useMongoState(EMPLOYEES_NAMESPACE, []);
-  const [designations, setDesignations, designationState] = useMongoState(DESIGNATIONS_NAMESPACE, []);
+const EmployeeManagement = ({ setActivePage, session }) => {
+  const [employees, setEmployees, employeeState] = useModuleState(EMPLOYEES_NAMESPACE, []);
+  const [designations, setDesignations, designationState] = useModuleState(DESIGNATIONS_NAMESPACE, []);
   const [search, setSearch] = useState('');
   const [designationDraft, setDesignationDraft] = useState('');
   const [editingEmployee, setEditingEmployee] = useState(null);
+  const isSystemAdmin = session?.role === 'admin';
 
   const filteredEmployees = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -95,29 +96,46 @@ const EmployeeManagement = () => {
       <section className="glass-card rounded-3xl p-5 space-y-4">
         <div>
           <h2 className="text-sm font-black">Designation Management</h2>
-          <p className="text-[11px] font-semibold text-slate-500 mt-1">Add the designations that appear in employee assignment.</p>
+          <p className="text-[11px] font-semibold text-slate-500 mt-1">
+            {isSystemAdmin
+              ? 'Add the designations that appear in employee assignment.'
+              : 'Administrators manage designations and their portal access.'}
+          </p>
         </div>
-        <form onSubmit={addDesignation} className="flex flex-col sm:flex-row gap-2">
-          <input
-            value={designationDraft}
-            onChange={(event) => setDesignationDraft(event.target.value)}
-            placeholder="Enter designation name"
-            maxLength={60}
-            required
-            className="flex-1 rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-xs font-bold outline-none focus:border-indigo-400"
-          />
-          <button className="btn-primary rounded-xl px-4 py-2.5 text-xs font-black flex items-center justify-center gap-2">
-            <Plus className="w-4 h-4" /> Add Designation
+        {isSystemAdmin && (
+          <button
+            type="button"
+            onClick={() => setActivePage?.('Roles Management')}
+            className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-black text-indigo-700 transition hover:bg-indigo-100"
+          >
+            Configure designation access
           </button>
-        </form>
+        )}
+        {isSystemAdmin && (
+          <form onSubmit={addDesignation} className="flex flex-col gap-2 sm:flex-row">
+            <input
+              value={designationDraft}
+              onChange={(event) => setDesignationDraft(event.target.value)}
+              placeholder="Enter designation name"
+              maxLength={60}
+              required
+              className="flex-1 rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-xs font-bold outline-none focus:border-indigo-400"
+            />
+            <button className="btn-primary flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black">
+              <Plus className="h-4 w-4" /> Add Designation
+            </button>
+          </form>
+        )}
         {designations.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {designations.map((designation) => (
               <span key={designation} className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1.5 text-[11px] font-bold text-indigo-800">
                 {designation}
-                <button type="button" aria-label={`Remove ${designation}`} onClick={() => removeDesignation(designation)}>
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                {isSystemAdmin && (
+                  <button type="button" aria-label={`Remove ${designation}`} onClick={() => removeDesignation(designation)}>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </span>
             ))}
           </div>
@@ -139,9 +157,11 @@ const EmployeeManagement = () => {
                 <button type="button" aria-label={`Edit ${employee.name}`} onClick={() => setEditingEmployee({ ...employee })} className="rounded-lg p-2 text-blue-700 hover:bg-blue-50">
                   <Edit2 className="w-4 h-4" />
                 </button>
-                <button type="button" aria-label={`Remove ${employee.name}`} onClick={() => removeEmployee(employee)} className="rounded-lg p-2 text-red-700 hover:bg-red-50">
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {session?.role !== 'employee' && (
+                  <button type="button" aria-label={`Remove ${employee.name}`} onClick={() => removeEmployee(employee)} className="rounded-lg p-2 text-red-700 hover:bg-red-50">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
             <div className="space-y-1 text-[11px] font-semibold text-slate-600">
@@ -195,7 +215,7 @@ const EmployeeManagement = () => {
                 ['gender', 'Gender', ['Male', 'Female', 'Other']],
                 ['maritalStatus', 'Marital Status', ['Single', 'Married', 'Divorced']],
                 ['category', 'Social Category', ['General', 'OBC', 'SC', 'ST']],
-                ['designation', 'Designation', designations],
+                ...(isSystemAdmin ? [['designation', 'Designation', designations]] : []),
               ].map(([name, label, options]) => (
                 <label key={name} className="space-y-1 text-[11px] font-bold text-slate-600">
                   <span>{label}</span>

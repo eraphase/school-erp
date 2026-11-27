@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import {
   currentMonthKey,
   nextMonthKey,
@@ -57,9 +57,9 @@ const StatusBadge = ({ status }) => {
 
 const Payroll = () => {
   const [activeTab, setActiveTab] = useState('teachers');
-  const [teachers, , teacherState] = useMongoState(NAMESPACE_BY_TAB.teachers, []);
-  const [clerks, , clerkState] = useMongoState(NAMESPACE_BY_TAB.clerks, []);
-  const [employees, , employeeState] = useMongoState(NAMESPACE_BY_TAB.employees, []);
+  const [teachers, , teacherState] = useModuleState(NAMESPACE_BY_TAB.teachers, []);
+  const [clerks, , clerkState] = useModuleState(NAMESPACE_BY_TAB.clerks, []);
+  const [employees, , employeeState] = useModuleState(NAMESPACE_BY_TAB.employees, []);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedId, setExpandedId] = useState('');
@@ -77,6 +77,7 @@ const Payroll = () => {
   const [payNote, setPayNote] = useState('');
   const [payMonth, setPayMonth] = useState('');
   const [salarySlip, setSalarySlip] = useState(null);
+  const [isSendingSalarySlip, setIsSendingSalarySlip] = useState(false);
 
   const list = activeTab === 'teachers' ? teachers : activeTab === 'clerks' ? clerks : employees;
   const listState = activeTab === 'teachers' ? teacherState : activeTab === 'clerks' ? clerkState : employeeState;
@@ -132,7 +133,7 @@ const Payroll = () => {
     });
     const savedList = Array.isArray(payload?.value) ? payload.value : nextList;
     window.dispatchEvent(
-      new CustomEvent(`mgps-erp-module-state:${namespace}`, { detail: savedList })
+      new CustomEvent(`era-phase-erp-module-state:${namespace}`, { detail: savedList })
     );
   };
 
@@ -199,6 +200,54 @@ const Payroll = () => {
     }).catch((error) => {
       console.warn('Failed to send salary payment notification', error);
     });
+  };
+
+  const emailSalarySlip = async () => {
+    if (!salarySlip || !payModalStaff) return;
+    const staffEmail = String(
+      payModalStaff.email ||
+      payModalStaff.emailAddress ||
+      payModalStaff.rawProfile?.email ||
+      payModalStaff.rawProfile?.emailAddress ||
+      ''
+    ).trim();
+    const recipient = staffEmail || window.prompt("Enter the staff member's email address:")?.trim();
+    if (!recipient) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      alert('Enter a valid staff email address.');
+      return;
+    }
+
+    setIsSendingSalarySlip(true);
+    try {
+      await apiFetch('/gmail/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          to: recipient,
+          subject: `Salary payment slip ${salarySlip.slipNo}`,
+          text: [
+            `Dear ${salarySlip.staffName},`,
+            '',
+            'Your salary payment has been recorded.',
+            `Staff ID: ${salarySlip.staffId}`,
+            `Month(s): ${salarySlip.month}`,
+            `Amount paid: ${formatCurrency(salarySlip.amount)}`,
+            `Payment mode: ${salarySlip.mode}`,
+            `Reference: ${salarySlip.slipNo}`,
+            ...(salarySlip.note ? [`Note: ${salarySlip.note}`] : []),
+            '',
+            'Regards,',
+            'Accounts Department',
+            'Era Phase ERP Portal',
+          ].join('\n'),
+        }),
+      });
+      alert(`Salary slip emailed to ${recipient}.`);
+    } catch (error) {
+      alert(`Salary slip email failed: ${error.message}`);
+    } finally {
+      setIsSendingSalarySlip(false);
+    }
   };
 
   const submitPayment = async (event) => {
@@ -681,16 +730,17 @@ const Payroll = () => {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl"
+                    className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Printer className="w-3.5 h-3.5" /> Print
                   </button>
                   <button
                     type="button"
-                    onClick={() => alert('Slip email dispatch not wired yet.')}
+                    onClick={emailSalarySlip}
+                    disabled={isSendingSalarySlip}
                     className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl"
                   >
-                    <Mail className="w-3.5 h-3.5 text-red-500" /> Email
+                    <Mail className="w-3.5 h-3.5 text-red-500" /> {isSendingSalarySlip ? 'Sending…' : 'Email'}
                   </button>
                 </div>
                 <button

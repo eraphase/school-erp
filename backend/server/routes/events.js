@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import Event from '../models/Event.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { requireRole } from '../middleware/auth.js';
 import { resolveDisplayName } from '../utils/nameLookup.js';
@@ -16,7 +16,7 @@ import { mediaUrlFor } from '../utils/mediaToken.js';
 
 // Stable Cloudinary public_id per event so a re-upload overwrites the previous
 // asset instead of orphaning it (one image per event → derived from the id).
-const EVENT_FOLDER = 'mgps/events';
+const EVENT_FOLDER = 'Era Phase/events';
 const cloudPublicId = (eventId) =>
   String(eventId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
@@ -28,8 +28,8 @@ const upload = multer({
   },
 });
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -137,19 +137,19 @@ const applyImageFields = async (event, file) => {
     event.resourceType = uploaded.resourceType;
     event.imageData = undefined;
   } else {
-    event.storage = 'mongo';
+    event.storage = 'postgres';
     event.publicId = '';
     event.resourceType = '';
     event.imageData = file.buffer;
   }
 };
 
-router.get('/', ensureMongo, async (_request, response) => {
+router.get('/', ensurePostgres, async (_request, response) => {
   const events = await Event.find().sort({ createdAt: -1 });
   response.json(await Promise.all(events.map(toEventPayload)));
 });
 
-router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('image'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk'), upload.single('image'), async (request, response) => {
   if (request.file && !String(request.file.mimetype || '').startsWith('image/')) {
     response.status(400).json({ message: 'Only image files are allowed.' });
     return;
@@ -168,7 +168,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('imag
   }
   await event.save();
 
-  emitRealtimeEvent('mgps-erp-events-updated');
+  emitRealtimeEvent('era-phase-erp-events-updated');
 
   // Broadcast the new event to all students (empty className = all classes).
   try {
@@ -187,7 +187,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), upload.single('imag
   response.status(201).json(await toEventPayload(event));
 });
 
-router.patch('/:id', ensureMongo, requireRole('admin', 'clerk'), upload.single('image'), async (request, response) => {
+router.patch('/:id', ensurePostgres, requireRole('admin', 'clerk'), upload.single('image'), async (request, response) => {
   if (request.file && !String(request.file.mimetype || '').startsWith('image/')) {
     response.status(400).json({ message: 'Only image files are allowed.' });
     return;
@@ -210,7 +210,7 @@ router.patch('/:id', ensureMongo, requireRole('admin', 'clerk'), upload.single('
     event.imageType = '';
     event.imageSize = 0;
     event.imageData = null;
-    event.storage = 'mongo';
+    event.storage = 'postgres';
     event.publicId = '';
     event.resourceType = '';
   }
@@ -223,21 +223,21 @@ router.patch('/:id', ensureMongo, requireRole('admin', 'clerk'), upload.single('
   }
   await event.save();
 
-  emitRealtimeEvent('mgps-erp-events-updated');
+  emitRealtimeEvent('era-phase-erp-events-updated');
   response.json(await toEventPayload(event));
 });
 
-router.delete('/:id', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.delete('/:id', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   const existing = await Event.findById(request.params.id).select('storage publicId resourceType');
   await Event.findByIdAndDelete(request.params.id);
   if (isFileStoredExternally(existing) && existing.publicId) {
     await deleteAsset(existing.publicId, existing.resourceType || 'raw');
   }
-  emitRealtimeEvent('mgps-erp-events-updated');
+  emitRealtimeEvent('era-phase-erp-events-updated');
   response.json({ message: 'Event removed.' });
 });
 
-router.patch('/:id/participate', ensureMongo, async (request, response) => {
+router.patch('/:id/participate', ensurePostgres, async (request, response) => {
   // Force participant identity from the authenticated session — students cannot
   // register someone else nor spoof another admission number.
   if (request.auth.role === 'student') {
@@ -277,7 +277,7 @@ router.patch('/:id/participate', ensureMongo, async (request, response) => {
   });
   await event.save();
 
-  emitRealtimeEvent('mgps-erp-events-updated');
+  emitRealtimeEvent('era-phase-erp-events-updated');
   response.json(await toEventPayload(event));
 });
 

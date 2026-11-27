@@ -29,7 +29,7 @@ export function connectRealtime(token) {
   }
 
   socket = io(SOCKET_ORIGIN, {
-    // Allow polling fallback — Render may block plain ws upgrades.
+    // Keep polling as a fallback if a local network blocks WebSocket upgrades.
     transports: ["polling", "websocket"],
     auth: { token },
     reconnection: true,

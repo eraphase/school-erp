@@ -5,11 +5,18 @@ import {
   Bus,
   CalendarClock,
   CheckCircle2,
+  CreditCard,
   Download,
   ReceiptText,
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { useModuleState } from '../../components/common/moduleState';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from '../../components/common/schoolBranding';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
 
 const formatCurrency = (amount = 0) =>
@@ -27,13 +34,41 @@ const emptyTransport = {
   driver: '—',
 };
 
+let razorpayScriptPromise;
+const loadRazorpay = () => {
+  if (window.Razorpay) return Promise.resolve();
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        reject(new Error('Razorpay checkout could not be loaded. Check your connection and try again.'));
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
+};
+
 const Fees = ({ session }) => {
   const student = getPortalStudent(session);
   const admissionNumber = normalizeAdmission(student.admissionNumber);
+  const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [record, setRecord] = useState(null);
+  const [gateway, setGateway] = useState(null);
+  const [gatewayError, setGatewayError] = useState('');
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentMessage, setPaymentMessage] = useState('');
+  const [paymentAmountByClass, setPaymentAmountByClass] = useState({});
+  const [isPaying, setIsPaying] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -46,9 +81,7 @@ const Fees = ({ session }) => {
         if (!alive) return;
         const students = Array.isArray(data?.students) ? data.students : [];
         const match =
-          students.find((entry) => normalizeAdmission(entry.admissionNumber) === admissionNumber) ||
-          students[0] ||
-          null;
+          students.find((entry) => normalizeAdmission(entry.admissionNumber) === admissionNumber) || null;
         setRecord(match);
       } catch (err) {
         if (!alive) return;
@@ -63,7 +96,97 @@ const Fees = ({ session }) => {
     return () => {
       alive = false;
     };
-  }, [admissionNumber]);
+  }, [admissionNumber, refreshToken]);
+
+  useEffect(() => {
+    let alive = true;
+    apiFetch('/payments/razorpay/config')
+      .then((config) => {
+        if (alive) setGateway(config);
+      })
+      .catch((caught) => {
+        if (alive) setGatewayError(caught?.message || 'Unable to check online payment availability.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const payClassFee = async (entry) => {
+    setPaymentError('');
+    setPaymentMessage('');
+    const amount = Number(paymentAmountByClass[entry.className] ?? entry.pending);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(entry.pending)) {
+      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(entry.pending)} for ${entry.className}.`);
+      return;
+    }
+    setIsPaying(true);
+    let orderId = '';
+    try {
+      if (!gateway?.configured) throw new Error('Online fee payments are not configured. Please contact the accounts office.');
+      const order = await apiFetch('/payments/razorpay/orders', {
+        method: 'POST',
+        body: JSON.stringify({ admissionNumber, className: entry.className, amount }),
+      });
+      orderId = order.orderId;
+      await loadRazorpay();
+      const checkout = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: schoolName,
+        description: `School fee · ${order.className}`,
+        order_id: order.orderId,
+        prefill: {
+          name: student.displayName || order.studentName,
+          email: student.email || '',
+          contact: student.guardianPhone || student.phone || '',
+        },
+        notes: { admission_number: order.admissionNumber, class_name: order.className },
+        method: { upi: true },
+        theme: { color: '#4338ca' },
+        handler: async (paymentResponse) => {
+          try {
+            const verification = await apiFetch('/payments/razorpay/verify', {
+              method: 'POST',
+              body: JSON.stringify(paymentResponse),
+            });
+            setPaymentMessage(`${verification.message} Receipt: ${verification.receiptNo}.`);
+            setPaymentAmountByClass((current) => {
+              const next = { ...current };
+              delete next[entry.className];
+              return next;
+            });
+            setRefreshToken((value) => value + 1);
+          } catch (caught) {
+            setPaymentError(caught?.message || 'Payment verification failed. Keep the payment ID and contact the accounts office.');
+          } finally {
+            setIsPaying(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setIsPaying(false),
+        },
+      });
+      checkout.on('payment.failed', async (failure) => {
+        let message = failure?.error?.description || 'Razorpay reports that the payment failed. No fee receipt was created.';
+        try {
+          await apiFetch('/payments/razorpay/failed', {
+            method: 'POST',
+            body: JSON.stringify({ orderId }),
+          });
+        } catch (caught) {
+          message = `${message} Unable to record the failed attempt: ${caught.message}`;
+        }
+        setPaymentError(message);
+        setIsPaying(false);
+      });
+      checkout.open();
+    } catch (caught) {
+      setPaymentError(caught?.message || 'Unable to start the fee payment.');
+      setIsPaying(false);
+    }
+  };
 
   const totals = record?.totals || emptyTotals;
   const classLedger = Array.isArray(record?.classLedger) ? record.classLedger : [];
@@ -121,13 +244,25 @@ const Fees = ({ session }) => {
       )}
 
       {!loading && !error && !hasRecord && (
-        <section className="glass-card rounded-3xl p-6 text-center">
-          <p className="text-sm font-bold text-slate-500">No fee record on file yet.</p>
+        <section className="glass-card rounded-3xl p-5">
+          <h3 className="text-sm font-black flex items-center gap-2">
+            <CreditCard className="h-4 w-4" /> Pay school fees online
+          </h3>
+          <p className="mt-2 text-xs font-semibold text-slate-500">
+            No fee record is on file yet. Contact the accounts office to add your fee balance before making an online payment.
+          </p>
         </section>
       )}
 
       {!loading && !error && hasRecord && (
       <>
+      {(paymentError || paymentMessage || gatewayError) && (
+        <section role={paymentError || gatewayError ? 'alert' : 'status'} className={`rounded-2xl border p-4 text-sm font-semibold ${
+          paymentError || gatewayError ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        }`}>
+          {paymentError || gatewayError || paymentMessage}
+        </section>
+      )}
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 stagger">
         <FeeMetric label="Assigned" value={formatCurrency(totals.assigned)} icon={ReceiptText} />
         <FeeMetric label="Concession" value={formatCurrency(concession)} icon={BadgeCheck} />
@@ -139,6 +274,62 @@ const Fees = ({ session }) => {
           tone={totals.pending ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-emerald-50 text-emerald-700 border-emerald-100'}
         />
       </section>
+
+        <section className="glass-card rounded-3xl p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-black flex items-center gap-2"><CreditCard className="h-4 w-4" />Pay school fees online</h3>
+            <p className="mt-1 text-xs font-semibold text-slate-500">
+              Choose your amount, then pay using Razorpay UPI app or QR when available. A receipt is added after the school server confirms payment.
+            </p>
+          </div>
+          {totals.pending <= 0 ? (
+            <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+              No pending fee balance is available for online payment.
+            </p>
+          ) : !gateway ? (
+            <p className="rounded-xl bg-slate-100 p-3 text-xs font-semibold text-slate-600">
+              Checking online payment availability…
+            </p>
+          ) : !gateway.configured ? (
+            <p className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">Online payment is not configured yet. Please contact the accounts office to pay manually.</p>
+          ) : (
+            <div className="space-y-3">
+              {classLedger.filter((entry) => Number(entry.pending) > 0).map((entry) => (
+                <div key={entry.className} className="flex flex-col gap-3 rounded-2xl border border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-black">{entry.className}</p>
+                    <p className="mt-1 text-xs font-semibold text-slate-500">Balance: {formatCurrency(entry.pending)}</p>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <label className="block space-y-1 text-[10px] font-bold text-slate-500">
+                      <span>Amount (INR)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max={entry.pending}
+                        step="0.01"
+                        value={paymentAmountByClass[entry.className] ?? entry.pending}
+                        onChange={(event) => setPaymentAmountByClass((current) => ({
+                          ...current,
+                          [entry.className]: event.target.value,
+                        }))}
+                        className="w-36 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold text-slate-900"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isPaying}
+                      onClick={() => payClassFee(entry)}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <CreditCard className="h-4 w-4" />{isPaying ? 'Processing…' : 'Pay now'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-8 glass-card rounded-3xl p-5">

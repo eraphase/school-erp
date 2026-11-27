@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const examinationStateSchema = new mongoose.Schema(
+const examinationStateSchema = new postgres.Schema(
   {
     state: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       required: true,
       default: {
         exams: [],
@@ -35,7 +35,7 @@ const examinationStateSchema = new mongoose.Schema(
 );
 
 const ExaminationState =
-  mongoose.models.ExaminationState ||
-  mongoose.model('ExaminationState', examinationStateSchema);
+  postgres.models.ExaminationState ||
+  postgres.model('ExaminationState', examinationStateSchema);
 
 export default ExaminationState;

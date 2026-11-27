@@ -12,7 +12,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { getStoredSession } from '../../components/common/auth';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { getSessionTeacherProfile } from '../../components/common/portalProfiles';
 import { API_BASE_URL, getAuthToken } from '../../components/common/api';
 
@@ -146,8 +146,8 @@ const resolveTeacher = (teacherContext, teachersDb, session) => {
 
 const TeacherProfile = ({ teacherContext, onBack }) => {
   const session = getStoredSession();
-  const [teachersDb] = useMongoState('admin-teacher-management-list', []);
-  const [roleDocuments] = useMongoState('admin-document-requirements', { Teacher: [] });
+  const [teachersDb] = useModuleState('admin-teacher-management-list', []);
+  const [roleDocuments] = useModuleState('admin-document-requirements', { Teacher: [] });
   const [documentStatuses, setDocumentStatuses] = useState({});
   const [documentMessage, setDocumentMessage] = useState('');
 

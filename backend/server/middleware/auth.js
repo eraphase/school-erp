@@ -1,5 +1,6 @@
 import { verifyAuthToken } from '../utils/authToken.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
+import { withSchoolId } from '../utils/tenantContext.js';
 import User from '../models/User.js';
 
 const normalizeStudent = (student = {}, index = 0) => ({
@@ -68,18 +69,41 @@ const toAuthContext = (user, baseAuth = {}) => {
   return auth;
 };
 
-const hydrateAuthFromDatabase = async (auth) => {
-  if (!auth?.username || !isMongoConnected()) return auth;
-
+const hydrateAuthFromDatabase = async (auth, school) => {
+  if (!auth?.username || !school || !isPostgresConnected()) return null;
+  if (auth.schoolCode && auth.schoolCode !== school.school_code) return null;
   const user = await User.findOne({ username: auth.username })
     .select('username role displayName profile isActive')
     .lean();
   if (!user || !user.isActive || user.role !== auth.role) return null;
 
-  return toAuthContext(user, auth);
+  return toAuthContext(user, {
+    ...auth,
+    tenantId: school.id,
+    schoolId: school.id,
+    schoolCode: school.school_code,
+  });
+};
+
+const handleTenantAuthError = (response, error) => {
+  console.error('[auth:tenant-hydration]', {
+    name: error.name,
+    code: error.code,
+    statusCode: error.statusCode,
+  });
+  if (error.statusCode) {
+    response.status(error.statusCode).json({ message: error.message });
+    return;
+  }
+  response.status(503).json({ message: 'School data service is temporarily unavailable.' });
 };
 
 export const requireAuth = async (request, response, next) => {
+  if (request.auth?.username && request.auth?.role) {
+    next();
+    return;
+  }
+
   const header = request.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
 
@@ -90,27 +114,38 @@ export const requireAuth = async (request, response, next) => {
       return;
     }
     try {
-      request.auth = await hydrateAuthFromDatabase(auth);
-      if (!request.auth) {
-        response.status(401).json({ message: 'Authentication is required.' });
-        return;
-      }
-      next();
-      return;
-    } catch {
-      response.status(401).json({ message: 'Authentication is required.' });
+      const schoolId = auth.tenantId || auth.schoolId;
+      await withSchoolId(schoolId, async (school) => {
+        request.auth = await hydrateAuthFromDatabase(auth, school);
+        if (!request.auth) {
+          response.status(401).json({ message: 'Authentication is required.' });
+          return;
+        }
+        next();
+      });
+    } catch (error) {
+      handleTenantAuthError(response, error);
       return;
     }
+    return;
   }
 
   const sessionAuth = request.session?.auth;
   if (sessionAuth?.username && sessionAuth?.role) {
-    request.auth = await hydrateAuthFromDatabase(sessionAuth);
-    if (!request.auth) {
-      response.status(401).json({ message: 'Authentication is required.' });
+    try {
+      const schoolId = sessionAuth.tenantId || sessionAuth.schoolId;
+      await withSchoolId(schoolId, async (school) => {
+        request.auth = await hydrateAuthFromDatabase(sessionAuth, school);
+        if (!request.auth) {
+          response.status(401).json({ message: 'Authentication is required.' });
+          return;
+        }
+        next();
+      });
+    } catch (error) {
+      handleTenantAuthError(response, error);
       return;
     }
-    next();
     return;
   }
 
@@ -127,21 +162,56 @@ export const optionalAuth = async (request, response, next) => {
       response.status(401).json({ message: 'Authentication is required.' });
       return;
     }
-    request.auth = await hydrateAuthFromDatabase(auth);
-    next();
+    const schoolId = auth.tenantId || auth.schoolId;
+    try {
+      await withSchoolId(schoolId, async (school) => {
+        request.auth = await hydrateAuthFromDatabase(auth, school);
+        if (!request.auth) {
+          response.status(401).json({ message: 'Authentication is required.' });
+          return;
+        }
+        next();
+      });
+    } catch (error) {
+      handleTenantAuthError(response, error);
+    }
     return;
   }
 
   const sessionAuth = request.session?.auth;
   if (sessionAuth?.username && sessionAuth?.role) {
-    request.auth = await hydrateAuthFromDatabase(sessionAuth);
+    const schoolId = sessionAuth.tenantId || sessionAuth.schoolId;
+    try {
+      await withSchoolId(schoolId, async (school) => {
+        request.auth = await hydrateAuthFromDatabase(sessionAuth, school);
+        if (!request.auth) {
+          response.status(401).json({ message: 'Authentication is required.' });
+          return;
+        }
+        next();
+      });
+    } catch (error) {
+      handleTenantAuthError(response, error);
+    }
+    return;
   }
 
   next();
 };
 
 export const requireRole = (...roles) => (request, response, next) => {
-  if (!roles.includes(request.auth?.role)) {
+  const isGrantedEmployee =
+    request.auth?.role === 'employee' &&
+    roles.includes('admin') &&
+    (
+      request.designationPermission === 'admin' ||
+      (
+        request.designationPermission === 'read' &&
+        ['GET', 'HEAD'].includes(request.method)
+      )
+    );
+
+  if (!roles.includes(request.auth?.role) && !isGrantedEmployee) {
     response.status(403).json({ message: 'You do not have permission to perform this action.' });
     return;
   }

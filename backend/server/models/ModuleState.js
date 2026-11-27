@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const moduleStateSchema = new mongoose.Schema(
+const moduleStateSchema = new postgres.Schema(
   {
     namespace: {
       type: String,
@@ -9,7 +9,7 @@ const moduleStateSchema = new mongoose.Schema(
       trim: true,
     },
     value: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: null,
     },
   },
@@ -19,6 +19,6 @@ const moduleStateSchema = new mongoose.Schema(
 );
 
 const ModuleState =
-  mongoose.models.ModuleState || mongoose.model('ModuleState', moduleStateSchema);
+  postgres.models.ModuleState || postgres.model('ModuleState', moduleStateSchema);
 
 export default ModuleState;

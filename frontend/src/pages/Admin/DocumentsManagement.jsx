@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FolderGit, PlusCircle, Trash2, FileText, ArrowLeft } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 
 const DocumentsManagement = () => {
   // Core master categories
@@ -11,7 +11,7 @@ const DocumentsManagement = () => {
   
   // Dynamic Master Document Mapping Matrix State
   const emptyRoleDocuments = { Admin: [], Clerk: [], Teacher: [], Employee: [], Student: [] };
-  const [roleDocuments, setRoleDocuments] = useMongoState('admin-document-requirements', emptyRoleDocuments);
+  const [roleDocuments, setRoleDocuments] = useModuleState('admin-document-requirements', emptyRoleDocuments);
 
   const [newDocName, setNewDocName] = useState('');
 

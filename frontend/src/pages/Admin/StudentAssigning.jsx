@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
 import { UserPlus, Upload } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 
 const StudentAssigning = () => {
   const { classNames: activeClasses } = useMasterData();
   
   // Dynamic Document Checklists pulled from Admin Documents Matrix
-  const [roleDocuments] = useMongoState('admin-document-requirements', { Student: [] });
+  const [roleDocuments] = useModuleState('admin-document-requirements', { Student: [] });
   const dynamicAdminDocs = roleDocuments.Student || [];
-  const [studentsDb, setStudentsDb] = useMongoState('admin-student-management-students', []);
+  const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
   // Also read the alumni-pending bucket so a passed-out student's admission
   // number is treated as "already used" and can't be silently re-assigned.
-  const [alumniPending] = useMongoState('admin-finance-alumni-pending', []);
+  const [alumniPending] = useModuleState('admin-finance-alumni-pending', []);
 
   // Comprehensive Form State Bucket
   const [studentForm, setStudentForm] = useState({
@@ -202,7 +202,7 @@ const StudentAssigning = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-semibold">
             <div className="flex flex-col gap-1.5">
               <label className="text-slate-500">Student Full Name <span className="text-red-500">*</span></label>
-              <input type="text" name="studentName" required placeholder="e.g. Parv Choudhary" value={studentForm.studentName} onChange={handleInputChange} className="w-full p-3 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl" />
+              <input type="text" name="studentName" required placeholder="e.g. Student Name" value={studentForm.studentName} onChange={handleInputChange} className="w-full p-3 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl" />
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -305,7 +305,7 @@ const StudentAssigning = () => {
                 type="text" 
                 name="admissionNumber" 
                 required 
-                placeholder="Enter Manually (e.g. MGPS-2026-041)" 
+                placeholder="Enter Manually (e.g. era-phase-2026-041)"
                 value={studentForm.admissionNumber} 
                 onChange={handleInputChange} 
                 className="w-full p-3 bg-white/70 border-2 border-indigo-400 rounded-xl outline-none font-mono font-bold tracking-wide uppercase focus:ring-4 focus:ring-indigo-100 transition-all" 

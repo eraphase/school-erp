@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const voteSchema = new mongoose.Schema(
+const voteSchema = new postgres.Schema(
   {
     username: {
       type: String,
@@ -25,7 +25,7 @@ const voteSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const applicationSchema = new mongoose.Schema(
+const applicationSchema = new postgres.Schema(
   {
     title: {
       type: String,
@@ -151,6 +151,6 @@ const applicationSchema = new mongoose.Schema(
 );
 
 const Application =
-  mongoose.models.Application || mongoose.model('Application', applicationSchema);
+  postgres.models.Application || postgres.model('Application', applicationSchema);
 
 export default Application;

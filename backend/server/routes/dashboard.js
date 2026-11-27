@@ -5,7 +5,7 @@ import ModuleState from '../models/ModuleState.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import VaultItem from '../models/VaultItem.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 
 const router = express.Router();
 
@@ -13,8 +13,8 @@ const STUDENTS_NAMESPACE = 'admin-student-management-students';
 const TEACHERS_NAMESPACE = 'admin-teacher-management-list';
 const CLERKS_NAMESPACE = 'admin-clerk-management-list';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -193,11 +193,23 @@ const buildStaffSummary = async (auth) => {
   };
 };
 
-router.get('/summary', ensureMongo, async (request, response) => {
+router.get('/summary', ensurePostgres, async (request, response) => {
   const auth = request.auth || {};
 
   if (auth.role === 'student') {
-    response.json(await buildStudentSummary(auth));
+    const requestedAdmission = String(request.query.admissionNumber || '').trim().toUpperCase();
+    const profiles = Array.isArray(auth.studentProfiles) ? auth.studentProfiles : [];
+    const activeStudent = requestedAdmission
+      ? profiles.find((student) =>
+          String(student?.admissionNumber || student?.id || '').trim().toUpperCase() === requestedAdmission
+        )
+      : auth.activeStudent;
+    if (requestedAdmission && !activeStudent) {
+      response.status(403).json({ message: 'You do not have access to this student profile.' });
+      return;
+    }
+
+    response.json(await buildStudentSummary({ ...auth, activeStudent: activeStudent || profiles[0] || null }));
     return;
   }
 

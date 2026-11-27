@@ -25,7 +25,7 @@ const router = express.Router();
 const GEMINI_URL = (model) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-const SYSTEM_INSTRUCTION = `You are IRIS, the AI assistant for Marigold Secondary School's (MGPS) ERP portal.
+const SYSTEM_INSTRUCTION = `You are IRIS, the AI assistant for Era Phase's (Era Phase) ERP portal.
 You do two things for the office/admin staff:
   (1) Explain HOW to do things in the portal, and
   (2) Answer questions about real school data (students, classes, fees, attendance, marks, staff).
@@ -233,7 +233,7 @@ async function buildLiveSnapshotBlock() {
     return `
 
 ===================== LIVE ERP DATABASE SNAPSHOT (GROUND TRUTH — read just now) =====================
-These are the EXACT current values from the MGPS ERP database. Use ONLY these for count / "how many" /
+These are the EXACT current values from the Era Phase ERP database. Use ONLY these for count / "how many" /
 list questions, and the names below when asked to name a teacher, clerk, class or subject. This is a
 SUMMARY: for a specific STUDENT's details call find_student; for a specific teacher/clerk call
 find_staff; for a class's fee totals call class_finance. Never refuse a question that a tool can

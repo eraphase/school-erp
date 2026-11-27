@@ -5,7 +5,7 @@ import BiometricProfile from '../models/BiometricProfile.js';
 import FraudAlert from '../models/FraudAlert.js';
 import ModuleState from '../models/ModuleState.js';
 import User from '../models/User.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { createNotification } from '../utils/notify.js';
@@ -15,10 +15,10 @@ const STUDENTS_NAMESPACE = 'admin-student-management-students';
 const TEACHERS_NAMESPACE = 'admin-teacher-management-list';
 const CLERKS_NAMESPACE = 'admin-clerk-management-list';
 const DEFAULT_ATTENDANCE_TIMEZONE = 'Asia/Kolkata';
-const eventName = 'mgps-erp-attendance:updated';
+const eventName = 'era-phase-erp-attendance:updated';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -395,7 +395,7 @@ const getPeriodRange = (period = 'monthly', timezone = DEFAULT_ATTENDANCE_TIMEZO
   return start.toISOString().slice(0, 10);
 };
 
-router.use(ensureMongo);
+router.use(ensurePostgres);
 
 router.get('/settings', requireRole('admin', 'clerk', 'teacher', 'employee'), async (_request, response) => {
   response.json(await getSettings());
@@ -882,6 +882,19 @@ router.post('/students/batch', requireRole('admin', 'clerk', 'teacher'), async (
   const logs = await AttendanceLog.find({ attendanceDate, className, entityType: 'student' }).lean();
   emitRealtimeEvent(eventName, { type: 'student-batch', attendanceDate, className });
   response.json({ message: `Saved ${writes.length} attendance records.`, count: writes.length, logs });
+});
+
+router.get('/export/:entityType', requireRole('admin'), async (request, response) => {
+  const entityType = clean(request.params.entityType).toLowerCase();
+  if (!['student', 'teacher'].includes(entityType)) {
+    response.status(400).json({ message: 'Attendance exports are available for students and teachers only.' });
+    return;
+  }
+
+  const records = await AttendanceLog.find({ entityType })
+    .sort({ attendanceDate: 1, scannedAt: 1 })
+    .lean();
+  response.json({ records });
 });
 
 router.get('/logs', requireRole('admin', 'clerk', 'teacher', 'student'), async (request, response) => {

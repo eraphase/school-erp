@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from './api';
 
-export const ATTENDANCE_UPDATED_EVENT = 'mgps-erp-attendance:updated';
+export const ATTENDANCE_UPDATED_EVENT = 'era-phase-erp-attendance:updated';
 
 const normalizeParams = (params = {}) => {
   const query = new URLSearchParams();

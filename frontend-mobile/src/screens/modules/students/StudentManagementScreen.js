@@ -320,7 +320,7 @@ export default function StudentManagementScreen() {
         <Card>
           <SectionTitle>Student Details</SectionTitle>
           <TextField label="Student Name *" value={form.studentName} onChangeText={(v) => updateForm("studentName", v)} placeholder="Full name" />
-          <TextField label="Admission Number *" value={form.admissionNumber} onChangeText={(v) => updateForm("admissionNumber", v)} placeholder="e.g. MGPS-2026-001" autoCapitalize="characters" editable={!editingId} />
+          <TextField label="Admission Number *" value={form.admissionNumber} onChangeText={(v) => updateForm("admissionNumber", v)} placeholder="e.g. era-phase-2026-001" autoCapitalize="characters" editable={!editingId} />
           {classNames.length ? (
             <Select label="Class *" value={form.targetClass} onChange={(v) => updateForm("targetClass", v)} options={classNames} placeholder="Select class" />
           ) : (

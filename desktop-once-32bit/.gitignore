@@ -1,0 +1,10 @@
+node_modules/
+release/
+runtime/
+installers/*.exe
+installers/*.download
+installers/*.zip
+installers/runtime-node/
+installers/runtime-postgresql/
+installers/extracting/
+installers/vc-layout/

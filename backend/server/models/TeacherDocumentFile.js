@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Binary storage for a single teacher (faculty) document (e.g. degree
 // certificate, ID proof). Mirrors StudentDocumentFile but keyed by teacherId
@@ -6,7 +6,7 @@ import mongoose from 'mongoose';
 // (teacherId, docName) pair gets its own file so nothing base64-heavy lands in a
 // shared ModuleState blob. A re-upload for the same (teacherId, docName) replaces
 // the previous file.
-const teacherDocumentFileSchema = new mongoose.Schema(
+const teacherDocumentFileSchema = new postgres.Schema(
   {
     teacherId: {
       type: String,
@@ -33,11 +33,10 @@ const teacherDocumentFileSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
-    // 'mongo' is the legacy inline Buffer value; new files use PostgreSQL storage.
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     // External-file reference used by PostgreSQL storage and legacy Cloudinary assets.
     publicId: {
@@ -50,7 +49,7 @@ const teacherDocumentFileSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Legacy inline bytes (set when storage === 'mongo'). Optional now that files
+    // Legacy inline bytes. Optional now that files
     // can be offloaded to Cloudinary.
     data: {
       type: Buffer,
@@ -95,7 +94,7 @@ const teacherDocumentFileSchema = new mongoose.Schema(
 teacherDocumentFileSchema.index({ teacherId: 1, docName: 1 }, { unique: true });
 
 const TeacherDocumentFile =
-  mongoose.models.TeacherDocumentFile ||
-  mongoose.model('TeacherDocumentFile', teacherDocumentFileSchema);
+  postgres.models.TeacherDocumentFile ||
+  postgres.model('TeacherDocumentFile', teacherDocumentFileSchema);
 
 export default TeacherDocumentFile;

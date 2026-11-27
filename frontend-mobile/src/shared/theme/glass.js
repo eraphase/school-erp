@@ -1,4 +1,4 @@
-// MGHUB Glass Design System — mobile tokens (mirrors web design language)
+// Era Phase Glass Design System — mobile tokens (mirrors web design language)
 export const gradients = {
   // Full-screen aurora backdrop (indigo-50 → sky-50 → purple-50)
   aurora: ["#eef2ff", "#f0f9ff", "#faf5ff"],

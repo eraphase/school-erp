@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const attendanceSettingSchema = new mongoose.Schema(
+const attendanceSettingSchema = new postgres.Schema(
   {
     key: {
       type: String,
@@ -104,7 +104,7 @@ const attendanceSettingSchema = new mongoose.Schema(
 );
 
 const AttendanceSetting =
-  mongoose.models.AttendanceSetting ||
-  mongoose.model('AttendanceSetting', attendanceSettingSchema);
+  postgres.models.AttendanceSetting ||
+  postgres.model('AttendanceSetting', attendanceSettingSchema);
 
 export default AttendanceSetting;

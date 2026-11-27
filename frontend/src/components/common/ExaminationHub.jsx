@@ -35,7 +35,13 @@ import {
   X,
 } from 'lucide-react';
 import { printReportCard, printReportCardsForClass } from './reportCard';
-import { printAdmitCard, printAdmitCardsForClass } from './admitCard';
+import { printAdmitCardsForClass } from './admitCard';
+import { useModuleState } from './moduleState';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from './schoolBranding';
 import BoardExaminationDesk from './BoardExaminationDesk';
 import {
   EXAMINATION_UPDATED_EVENT,
@@ -86,6 +92,7 @@ import {
 import { sendGmailMessages } from './gmail';
 import { useMasterData } from './masterData';
 import { API_BASE_URL, getAuthToken } from './api';
+import { getActiveStudentProfile } from './portalProfiles';
 
 // Paper content is authored in a contentEditable editor and stored as raw HTML in
 // shared module state, so it must be sanitized before it is rendered back with
@@ -262,7 +269,7 @@ const classNames = (...items) => items.filter(Boolean).join(' ');
 const getReportOptionKey = (option) => `${option?.examId || ''}__${option?.className || ''}`;
 
 const buildPaperTemplate = (examName, className, subject, type) => `
-  <h1 style="text-align:center;margin:0;">Marigold Public School</h1>
+  <h1 style="text-align:center;margin:0;">Era Phase Public School</h1>
   <p style="text-align:center;margin:4px 0 16px;"><strong>${examName} Examination</strong></p>
   <table style="width:100%;border-collapse:collapse;margin-bottom:18px;">
     <tbody>
@@ -311,99 +318,33 @@ const getInitials = (name = '') =>
     .join('')
     .toUpperCase() || 'ST';
 
-const buildAdmitCardHtml = (exam, className, students, scheduleRows) =>
-  students
-    .map(
-      (student) => `
-        <div class="page">
-          <div style="display:flex;justify-content:space-between;gap:18px;border-bottom:2px solid #111;padding-bottom:14px;margin-bottom:16px;">
-            <div>
-              <h1>Marigold Public School</h1>
-              <p class="muted">${getExamLabel(exam)} Admit Card | ${exam?.academicYear || '2026-27'}</p>
-              <h2>${student.displayName}</h2>
-              <p>Class ${className} - Section ${student.section || 'A'} | Roll No. ${student.rollNo}</p>
-            </div>
-            <div class="photo">${getInitials(student.displayName)}</div>
-          </div>
-          <table>
-            <tbody>
-              <tr><th>Admission No.</th><td>${student.admissionNumber}</td><th>Father</th><td>${student.fatherName}</td></tr>
-              <tr><th>Mother</th><td>${student.motherName}</td><th>Mobile</th><td>${student.guardianPhone}</td></tr>
-              <tr><th>Address</th><td colspan="3">${student.address}</td></tr>
-            </tbody>
-          </table>
-          <h3 style="margin-top:18px;">Exam Schedule</h3>
-          <table>
-            <thead><tr><th>Subject</th><th>Date</th><th>Time</th></tr></thead>
-            <tbody>
-              ${scheduleRows
-                .map(
-                  (row) =>
-                    `<tr><td>${row.subject}</td><td>${formatExamDate(row.date)}</td><td>${row.startTime || '-'} to ${row.endTime || '-'}</td></tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-          <div style="display:flex;justify-content:space-between;margin-top:48px;">
-            <p>Student Signature</p>
-            <p>Controller of Examination</p>
-          </div>
-        </div>
-      `
-    )
-    .join('');
-
-const buildReportCardHtml = (state, exam, students) =>
-  students
-    .map((student) => {
-      const rows = getReportRowsForStudent(state, student, exam?.id);
-      const total = rows.reduce((sum, row) => sum + Number(row.marks || 0), 0);
-      const maxTotal = rows.reduce((sum, row) => sum + Number(row.maxMarks || 0), 0);
-      const percentage = maxTotal ? Math.round((total / maxTotal) * 100) : 0;
-
-      return `
-        <div class="page">
-          <h1>Marigold Public School</h1>
-          <p class="muted">${getExamLabel(exam)} Report Card | ${exam?.academicYear || '2026-27'}</p>
-          <table>
-            <tbody>
-              <tr><th>Name</th><td>${student.displayName}</td><th>Admission No.</th><td>${student.admissionNumber}</td></tr>
-              <tr><th>Class</th><td>${student.className}-${student.section || 'A'}</td><th>Roll No.</th><td>${student.rollNo}</td></tr>
-              <tr><th>Father</th><td>${student.fatherName}</td><th>Mother</th><td>${student.motherName}</td></tr>
-            </tbody>
-          </table>
-          <h3 style="margin-top:18px;">Subject Performance</h3>
-          <table>
-            <thead><tr><th>Subject</th><th>Marks</th><th>Grade</th><th>Remark</th></tr></thead>
-            <tbody>
-              ${rows
-                .map(
-                  (row) =>
-                    `<tr><td>${row.subject}</td><td>${row.marks}/${row.maxMarks}</td><td>${row.grade}</td><td>${row.remark}</td></tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-          <h2 style="margin-top:18px;">Overall: ${percentage}%</h2>
-          <p>${percentage >= 75 ? 'Strong result. Keep revision regular.' : 'Needs focused study in low-scoring subjects.'}</p>
-          <div style="display:flex;justify-content:space-between;margin-top:48px;">
-            <p>Class Teacher</p>
-            <p>Principal</p>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-
 const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', setActivePage }) => {
   const masterData = useMasterData();
+  const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const schoolInfo = {
+    name: schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME,
+    logoDataUrl: schoolBranding?.logoDataUrl || '',
+  };
   const {
     classNames: masterClassNames,
     students: masterStudents,
     teachers: masterTeachers,
     subjectsByClass: masterSubjectsByClass,
   } = masterData;
-  const [state, setState] = useState(() => readExaminationState());
+  const activeStudentProfile = role === 'student' ? getActiveStudentProfile(session) : null;
+  const studentAdmissionNumber = activeStudentProfile?.admissionNumber || '';
+  const [state, setState] = useState(() => role === 'employee' || role === 'student'
+    ? {
+        exams: [],
+        papers: [],
+        schedules: [],
+        marks: [],
+        deliveries: [],
+        boardClasses: [],
+        boardResults: [],
+        gradeScale: DEFAULT_GRADE_SCALE,
+      }
+    : readExaminationState());
   const [localSection, setLocalSection] = useState(getDefaultSection(role));
   const [paperToEdit, setPaperToEdit] = useState(null);
   // Top-level desk: 'school' (regular exams for every class) vs 'board' (board
@@ -424,7 +365,7 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
   useEffect(() => {
     let isActive = true;
     const refreshState = () => {
-      fetchExaminationState().then((latestState) => {
+      fetchExaminationState({ admissionNumber: studentAdmissionNumber }).then((latestState) => {
         if (isActive) setState(latestState);
       });
     };
@@ -433,11 +374,11 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
       isActive = false;
       window.removeEventListener(EXAMINATION_UPDATED_EVENT, refreshState);
     };
-  }, []);
+  }, [studentAdmissionNumber]);
 
   useEffect(() => {
-    fetchExaminationState().then(setState);
-  }, []);
+    fetchExaminationState({ admissionNumber: studentAdmissionNumber }).then(setState);
+  }, [studentAdmissionNumber]);
 
   useEffect(() => {
     configureExaminationMasterData({
@@ -466,7 +407,7 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
   };
 
   if (role === 'student') {
-    return <StudentExamView state={state} session={session} />;
+    return <StudentExamView state={state} session={session} schoolInfo={schoolInfo} />;
   }
 
   return (
@@ -588,7 +529,13 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
       )}
       {activeSection === 'paper-selected' && <PaperSelectedSection state={state} />}
       {activeSection === 'report-card-management' && (
-        <ReportCardManagementSection state={state} role={role} actor={actor} onRefresh={refreshWith} />
+        <ReportCardManagementSection
+          state={state}
+          role={role}
+          actor={actor}
+          onRefresh={refreshWith}
+          schoolInfo={schoolInfo}
+        />
       )}
       {activeSection === 'marks-management' && (
         <MarksManagementSection
@@ -597,6 +544,7 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
           role={role}
           session={session}
           onRefresh={refreshWith}
+          schoolInfo={schoolInfo}
         />
       )}
       </>
@@ -1575,7 +1523,7 @@ const PaperSelectedSection = ({ state }) => {
   );
 };
 
-const ReportCardManagementSection = ({ state, role, onRefresh }) => {
+const ReportCardManagementSection = ({ state, role, onRefresh, schoolInfo }) => {
   const [examId, setExamId] = useState(state.exams[0]?.id || '');
   const [className, setClassName] = useState('Class 9');
   const [scheduleRows, setScheduleRows] = useState([]);
@@ -1660,7 +1608,7 @@ const ReportCardManagementSection = ({ state, role, onRefresh }) => {
       students,
       exam: selectedExam,
       schedule: scheduleRows,
-      schoolInfo: { academicYear: selectedExam?.academicYear },
+      schoolInfo: { ...schoolInfo, academicYear: selectedExam?.academicYear },
     });
   };
 
@@ -1876,7 +1824,7 @@ const ReportCardManagementSection = ({ state, role, onRefresh }) => {
   );
 };
 
-const MarksManagementSection = ({ state, actor, role, session, onRefresh }) => {
+const MarksManagementSection = ({ state, actor, role, session, onRefresh, schoolInfo }) => {
   const teacherAssignments = useMemo(() => getTeacherExamAssignments(session), [session]);
   const [examId, setExamId] = useState(state.exams[0]?.id || '');
   const [className, setClassName] = useState(
@@ -2002,7 +1950,7 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh }) => {
       marks: state.marks,
       className,
       gradeScale: state.gradeScale || DEFAULT_GRADE_SCALE,
-      schoolInfo: { academicYear: selectedExam?.academicYear },
+      schoolInfo: { ...schoolInfo, academicYear: selectedExam?.academicYear },
     });
   };
 
@@ -2026,7 +1974,7 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh }) => {
     }),
     'Regards,',
     'Examination Department',
-    'MGPS ERP Portal',
+    'Era Phase ERP Portal',
   ].join('\n');
 
   const buildReportMessages = (students) => {
@@ -2432,8 +2380,8 @@ const BoardResultsSection = ({ state, role, studentClassName, onRefresh }) => {
   );
 };
 
-const StudentExamView = ({ state, session }) => {
-  const activeStudent = session?.activeStudent || session?.studentProfiles?.[0] || {
+const StudentExamView = ({ state, session, schoolInfo }) => {
+  const activeStudent = getActiveStudentProfile(session) || {
     displayName: session?.displayName || 'Student',
     className: '',
     section: '',
@@ -2517,7 +2465,7 @@ const StudentExamView = ({ state, session }) => {
       students: rosterContainsStudent
         ? reportRoster
         : [...reportRoster, { ...student, className: selectedOption.className }],
-      schoolInfo: { academicYear: selectedExam?.academicYear },
+      schoolInfo: { ...schoolInfo, academicYear: selectedExam?.academicYear },
     });
   };
 
@@ -2539,7 +2487,7 @@ const StudentExamView = ({ state, session }) => {
       const blob = await response.blob();
       window.open(URL.createObjectURL(blob), '_blank');
     } catch (error) {
-      alert('Could not open your board result. Please try again.');
+      alert(`Could not open your board result. ${error?.message || 'Please try again.'}`);
     }
   };
 

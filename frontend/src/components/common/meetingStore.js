@@ -2,52 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 import { getTeacherAllowedClasses } from './assignmentStore';
 import { getClassName, sortClassNames, useMasterData } from './masterData';
+import { getActiveStudentProfile } from './portalProfiles';
 
-export const MEETINGS_UPDATED_EVENT = 'mgps-erp-meetings-updated';
+export const MEETINGS_UPDATED_EVENT = 'era-phase-erp-meetings-updated';
 const MEETINGS_API_URL = `${API_BASE_URL}/meetings`;
-
-const fallbackStudents = [
-  {
-    id: 'STD-301',
-    displayName: 'Parv Choudhary',
-    admissionNumber: 'MGPS-2026-301',
-    className: 'Class 9',
-    section: 'A',
-    rollNo: 11,
-  },
-  {
-    id: 'STD-302',
-    displayName: 'Ananya Sharma',
-    admissionNumber: 'MGPS-2026-302',
-    className: 'Class 9',
-    section: 'A',
-    rollNo: 14,
-  },
-  {
-    id: 'STD-303',
-    displayName: 'Kabir Malhotra',
-    admissionNumber: 'MGPS-2026-303',
-    className: 'Class 9',
-    section: 'B',
-    rollNo: 18,
-  },
-  {
-    id: 'STD-501',
-    displayName: 'Meera Singh',
-    admissionNumber: 'MGPS-2026-501',
-    className: 'Class 6',
-    section: 'B',
-    rollNo: 6,
-  },
-  {
-    id: 'STD-701',
-    displayName: 'Aarav Sharma',
-    admissionNumber: 'MGPS-2026-701',
-    className: 'Class 8',
-    section: 'A',
-    rollNo: 8,
-  },
-];
 
 export const normalizeMeetingClass = (className = '') => String(className || '').trim();
 
@@ -60,13 +18,13 @@ export const createJitsiRoomName = ({ title, className, hostUsername }) => {
     .replace(/^-|-$/g, '')
     .slice(0, 72);
 
-  return `mgps-erp-${slug || Date.now()}`;
+  return `era-phase-erp-${slug || Date.now()}`;
 };
 
 export const getMeetingIdentity = (session = {}) => ({
   role: session.role || '',
   username: session.username || '',
-  displayName: session.displayName || session.accountDisplayName || session.username || 'MGPS User',
+  displayName: session.displayName || session.accountDisplayName || session.username || 'Era Phase User',
 });
 
 export const getMeetingClassesForRole = (session = {}, classNames = []) => {
@@ -122,15 +80,14 @@ export const useMeetingDirectory = () => {
   const masterData = useMasterData();
 
   const students = useMemo(() => {
-    const source = masterData.students.length ? masterData.students : fallbackStudents;
-    return source.map((student, index) => ({
+    return masterData.students.map((student) => ({
       ...student,
-      id: student.id || student.admissionNumber || `student-${index + 1}`,
-      displayName: student.displayName || student.name || `Student ${index + 1}`,
-      admissionNumber: student.admissionNumber || student.id || '',
+      id: student.id || student.admissionNumber || '',
+      displayName: student.displayName || student.name || '',
+      admissionNumber: student.admissionNumber || '',
       className: student.className || student.class || '',
       section: student.section || '',
-      rollNo: student.rollNo || index + 1,
+      rollNo: student.rollNo || '',
     }));
   }, [masterData.students]);
 
@@ -140,13 +97,7 @@ export const useMeetingDirectory = () => {
 
   const staff = useMemo(() => {
     if (masterData.teachers.length) return masterData.teachers;
-
-    return [
-      { id: 'TCH-501', name: 'Dr. Ramesh Verma', role: 'Teacher' },
-      { id: 'TCH-502', name: 'Mrs. Sunita Sharma', role: 'Teacher' },
-      { id: 'CLK-201', name: 'Amit Sharma', role: 'Clerk' },
-      { id: 'ADM-101', name: 'Principal Office', role: 'Admin' },
-    ];
+    return [];
   }, [masterData.teachers]);
 
   return {
@@ -165,7 +116,7 @@ export const getStudentsForMeeting = (meeting = {}, students = [], classNames = 
 };
 
 const getMeetingQuery = (session = {}) => {
-  const activeStudent = session.activeStudent || session.studentProfiles?.[0] || {};
+  const activeStudent = getActiveStudentProfile(session) || {};
   const params = new URLSearchParams({
     role: session.role || '',
     username: session.username || '',

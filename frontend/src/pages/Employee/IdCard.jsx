@@ -13,7 +13,7 @@ const EmployeeIdCard = ({ session = {} }) => {
       </section>
       <article className="glass-card overflow-hidden rounded-3xl border border-white/80">
         <div className="bg-gradient-to-r from-indigo-600 to-teal-500 p-5 text-white">
-          <p className="text-[10px] font-black uppercase tracking-[0.2em]">Marigold Secondary School</p>
+          <p className="text-[10px] font-black uppercase tracking-[0.2em]">Era Phase</p>
           <p className="mt-1 text-xs font-bold text-white/80">Employee Identification</p>
         </div>
         <div className="space-y-3 p-6">

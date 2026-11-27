@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 await import('../server/utils/loadEnv.js');
+const { requireLocalDatabaseUrl } = await import('../server/utils/localDatabaseUrl.js');
 const [{ v2: cloudinary }, { isCloudinaryConfigured }] = await Promise.all([
   import('cloudinary'),
   import('../server/utils/cloudinary.js'),
@@ -141,13 +142,10 @@ const saveAsset = async (client, asset, file) => {
 
 const run = async () => {
   if (!isCloudinaryConfigured()) throw new Error('Cloudinary is not configured.');
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not configured.');
-  if (!['postgres:', 'postgresql:'].includes(new URL(process.env.DATABASE_URL).protocol)) {
-    throw new Error('DATABASE_URL must use PostgreSQL.');
-  }
+  const databaseUrl = requireLocalDatabaseUrl();
 
   const client = new pg.Client({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: databaseUrl,
     connectionTimeoutMillis: 10000,
   });
   await client.connect();

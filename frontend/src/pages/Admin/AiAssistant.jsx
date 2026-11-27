@@ -6,7 +6,7 @@ import {
   Wallet, Megaphone, BatteryCharging,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import {
   getClassOrder,
   collectStudentPayment,
@@ -26,7 +26,7 @@ const IrisSphere = lazy(() => import('../../components/iris/IrisSphere'));
 // Best-effort read of the logged-in user for the assistant persona.
 const readAuthUser = () => {
   try {
-    const s = JSON.parse(localStorage.getItem('mgps_erp_auth_session') || '{}');
+    const s = JSON.parse(localStorage.getItem('erp_phase_school_auth_session') || '{}');
     return {
       userName: s?.user?.displayName || s?.user?.name || s?.displayName || s?.username || '',
       role: s?.user?.role || s?.role || 'admin',
@@ -41,7 +41,7 @@ const glassPanel = 'bg-zinc-950/40 backdrop-blur-xl border border-white/5 rounde
 const WELCOME_MESSAGE = {
   role: 'model',
   content:
-    "Hello! I'm your MGPS assistant. I can collect a student fee payment or broadcast a notice for you. Just tell me what you need — for example, \"Collect 5000 fees from admission MGPS-101\" or \"Send a notice about the annual sports day\".",
+    "Hello! I'm your Era Phase assistant. I can collect a student fee payment or broadcast a notice for you. Just tell me what you need — for example, \"Collect 5000 fees from admission EP-101\" or \"Send a notice about the annual sports day\".",
 };
 
 const AiAssistant = () => {
@@ -60,9 +60,9 @@ const AiAssistant = () => {
   const [net, setNet] = useState({ ping: 0, rate: 0, tx: 0, rx: 0 });
 
   // ---- Live master data (same namespaces the finance & notice pages use) --
-  const [students, setStudents] = useMongoState('admin-student-management-students', []);
-  const [classPreferences] = useMongoState('admin-class-preferences', []);
-  const [, setNoticesList] = useMongoState('admin-notices-list', []);
+  const [students, setStudents] = useModuleState('admin-student-management-students', []);
+  const [classPreferences] = useModuleState('admin-class-preferences', []);
+  const [, setNoticesList] = useModuleState('admin-notices-list', []);
 
   const scrollRef = useRef(null);
 
@@ -403,7 +403,7 @@ const AiAssistant = () => {
         </div>
 
         {/* ===== BODY GRID ===== */}
-        <div className="flex-1 overflow-hidden relative bg-[radial-gradient(circle_at_center,var(--tw-gradient-stops))] from-zinc-900/50 via-black to-black">
+        <div className="flex-1 overflow-hidden relative bg-[#09090b]">
           <div className="flex-1 p-4 grid grid-cols-12 gap-4 h-full overflow-hidden relative w-full">
 
             {/* ---- LEFT: telemetry ---- */}

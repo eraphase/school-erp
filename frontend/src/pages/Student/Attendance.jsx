@@ -1,30 +1,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { fetchAttendanceLogs } from '../../components/common/attendanceStore';
-import { getClassLabel, getPortalStudent, getStudentMetrics } from './studentPortalData';
+import { getClassLabel, getPortalStudent } from './studentPortalData';
 
 const today = new Date();
 const keyFromDate = (date) => date.toISOString().slice(0, 10);
 const monthLabel = (date) => date.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
 const statusForLog = (log) => {
-  if (!log) return 'holiday';
+  if (!log) return 'unmarked';
   if (log.status === 'absent') return 'absent';
   return 'present';
 };
 
 const Attendance = ({ session }) => {
   const student = getPortalStudent(session);
-  const fallbackMetrics = getStudentMetrics(student);
   const [liveLogs, setLiveLogs] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
   const [range, setRange] = useState({
     from: new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10),
     to: keyFromDate(today),
   });
 
   useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+    setError('');
     fetchAttendanceLogs({ entityType: 'student', entityId: student.admissionNumber || student.id, period: 'yearly' })
-      .then((payload) => setLiveLogs(payload.logs || []))
-      .catch(() => setLiveLogs([]));
+      .then((payload) => {
+        if (active) setLiveLogs(Array.isArray(payload.logs) ? payload.logs : []);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setLiveLogs([]);
+        setError(caught?.message || 'Unable to load attendance records.');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [student.admissionNumber, student.id]);
 
   const logsByDate = useMemo(
@@ -52,18 +68,14 @@ const Attendance = ({ session }) => {
   }, [logsByDate]);
 
   const currentMonthLogs = liveLogs.filter((log) => log.attendanceDate >= range.from && log.attendanceDate <= range.to);
-  const metrics = liveLogs.length
-    ? {
-        workingDays: currentMonthLogs.length,
-        presentDays: currentMonthLogs.filter((log) => log.status !== 'absent').length,
-        absentDays: currentMonthLogs.filter((log) => log.status === 'absent').length,
-      }
-    : {
-        workingDays: fallbackMetrics.workingDays,
-        presentDays: fallbackMetrics.presentDays,
-        absentDays: Math.max(0, fallbackMetrics.workingDays - fallbackMetrics.presentDays),
-      };
-  const attendance = Math.round((metrics.presentDays / Math.max(1, metrics.workingDays)) * 100);
+  const metrics = {
+    workingDays: currentMonthLogs.length,
+    presentDays: currentMonthLogs.filter((log) => log.status !== 'absent').length,
+    absentDays: currentMonthLogs.filter((log) => log.status === 'absent').length,
+  };
+  const attendance = metrics.workingDays
+    ? `${Math.round((metrics.presentDays / metrics.workingDays) * 100)}%`
+    : '—';
   const rangedLogs = liveLogs
     .filter((log) => log.attendanceDate >= range.from && log.attendanceDate <= range.to)
     .sort((a, b) => a.attendanceDate.localeCompare(b.attendanceDate));
@@ -85,12 +97,18 @@ const Attendance = ({ session }) => {
           <Summary label="Days Absent" value={metrics.absentDays} icon={XCircle} tone="text-rose-700 bg-rose-50 border-rose-100" />
           <Summary
             label="Attendance"
-            value={`${attendance}%`}
-            icon={attendance >= 75 ? CheckCircle2 : AlertTriangle}
-            tone={attendance >= 75 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-rose-700 bg-rose-50 border-rose-100'}
+            value={attendance}
+            icon={attendance === '—' || Number.parseInt(attendance, 10) >= 75 ? CheckCircle2 : AlertTriangle}
+            tone={attendance === '—' || Number.parseInt(attendance, 10) >= 75 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-rose-700 bg-rose-50 border-rose-100'}
           />
         </div>
       </section>
+
+      {error && (
+        <section role="alert" className="glass-card rounded-2xl border border-rose-200 p-4 text-sm font-semibold text-rose-700">
+          {error}
+        </section>
+      )}
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-7 glass-card rounded-3xl p-5">
@@ -133,7 +151,9 @@ const Attendance = ({ session }) => {
             </div>
           </div>
           <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-            {rangedLogs.map((log) => (
+            {isLoading ? (
+              <p className="py-10 text-center text-xs font-semibold text-slate-500">Loading attendance records…</p>
+            ) : rangedLogs.map((log) => (
               <div key={log._id || log.attendanceDate} className="rounded-2xl glass-soft p-3 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-black">{log.attendanceDate}</p>

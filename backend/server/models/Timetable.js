@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const timetableSchema = new mongoose.Schema(
+const timetableSchema = new postgres.Schema(
   {
     name: {
       type: String,
@@ -42,7 +42,7 @@ const timetableSchema = new mongoose.Schema(
       default: [],
     },
     cells: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     createdBy: {
@@ -64,6 +64,6 @@ const timetableSchema = new mongoose.Schema(
 timetableSchema.index({ mode: 1, fromDate: 1, toDate: 1, updatedAt: -1 });
 
 const Timetable =
-  mongoose.models.Timetable || mongoose.model('Timetable', timetableSchema);
+  postgres.models.Timetable || postgres.model('Timetable', timetableSchema);
 
 export default Timetable;

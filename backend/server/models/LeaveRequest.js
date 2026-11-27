@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const leaveRequestSchema = new mongoose.Schema(
+const leaveRequestSchema = new postgres.Schema(
   {
     title: {
       type: String,
@@ -101,6 +101,6 @@ const leaveRequestSchema = new mongoose.Schema(
 );
 
 const LeaveRequest =
-  mongoose.models.LeaveRequest || mongoose.model('LeaveRequest', leaveRequestSchema);
+  postgres.models.LeaveRequest || postgres.model('LeaveRequest', leaveRequestSchema);
 
 export default LeaveRequest;

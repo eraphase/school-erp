@@ -23,7 +23,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '../../components/common/api';
 import { useAttendanceOverview } from '../../components/common/attendanceStore';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { LEAVE_STATUS } from '../../components/common/leaveRequestStore';
 import { getClerkProfile } from './clerkPortalData';
 
@@ -48,10 +48,10 @@ const Dashboard = ({ session, setActivePage }) => {
   const { overview, isLoading: attendanceLoading, error: attendanceError } = useAttendanceOverview({});
 
   // Real headcounts straight from the shared module-state collections.
-  const [students, , studentsMeta] = useMongoState('admin-student-management-students', []);
-  const [teachers, , teachersMeta] = useMongoState('admin-teacher-management-list', []);
-  const [clerks] = useMongoState('admin-clerk-management-list', []);
-  const [requirements] = useMongoState('admin-document-requirements', { Student: [], Teacher: [] });
+  const [students, , studentsMeta] = useModuleState('admin-student-management-students', []);
+  const [teachers, , teachersMeta] = useModuleState('admin-teacher-management-list', []);
+  const [clerks] = useModuleState('admin-clerk-management-list', []);
+  const [requirements] = useModuleState('admin-document-requirements', { Student: [], Teacher: [] });
 
   // Real staff summary (notices unread, vault records) from the dashboard summary endpoint.
   const [summary, setSummary] = useState(null);

@@ -13,7 +13,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { apiFetch } from './api';
-import { useMongoState } from './mongoState';
+import { useModuleState } from './moduleState';
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -92,9 +92,9 @@ const normaliseStaff = (list, fallbackRole) =>
 /* ================================================================ component */
 
 const StaffAttendanceReport = () => {
-  const [teachers] = useMongoState('admin-teacher-management-list', []);
-  const [clerks] = useMongoState('admin-clerk-management-list', []);
-  const [employees] = useMongoState('admin-employee-management-list', []);
+  const [teachers] = useModuleState('admin-teacher-management-list', []);
+  const [clerks] = useModuleState('admin-clerk-management-list', []);
+  const [employees] = useModuleState('admin-employee-management-list', []);
 
   const [search, setSearch] = useState('');
   const [selectedStaff, setSelectedStaff] = useState(null); // { entityId, displayName, role }

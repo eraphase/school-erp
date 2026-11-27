@@ -33,7 +33,7 @@ export default function AboutScreen() {
           </LinearGradient>
 
           <Text style={[styles.appName, { color: palette.ink }]}>
-            MGPS ERP — Marigold Secondary School
+            Era Phase ERP
           </Text>
           <Text style={[styles.desc, { color: palette.inkSoft }]}>
             A unified school management portal connecting administrators, clerks,
@@ -46,7 +46,7 @@ export default function AboutScreen() {
         <View style={styles.inner}>
           <Ionicons name="person-circle-outline" size={30} color={colors.primary} />
           <Text style={[styles.devLabel, { color: palette.inkSoft }]}>Developed by</Text>
-          <Text style={[styles.devName, { color: palette.ink }]}>Parv Chaturvedi</Text>
+          <Text style={[styles.devName, { color: palette.ink }]}>Era Phase</Text>
         </View>
       </GlassCard>
 
@@ -65,7 +65,7 @@ export default function AboutScreen() {
       </GlassCard>
 
       <Text style={[styles.copyright, { color: palette.inkFaint }]}>
-        © 2026 Parv Chaturvedi
+        © 2026 Era Phase
       </Text>
     </ScrollView>
   );

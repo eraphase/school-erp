@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { BookOpen, Plus, Trash2, Layers, CheckCircle2, BookmarkPlus, X, Pencil, Save } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 
 const SubjectManagement = () => {
   const { classNames } = useMasterData();
   // Master Subject Pool (The Institution's Global Subject Registry)
-  const [globalSubjects, setGlobalSubjects] = useMongoState('admin-subjects-global', []);
+  const [globalSubjects, setGlobalSubjects] = useModuleState('admin-subjects-global', []);
 
   // Classwise Subject Assignment Configuration Matrix State
-  const [classSubjectMapping, setClassSubjectMapping] = useMongoState('admin-subjects-class-mapping', []);
-  const [, setTeachers] = useMongoState('admin-teacher-management-list', []);
+  const [classSubjectMapping, setClassSubjectMapping] = useModuleState('admin-subjects-class-mapping', []);
+  const [, setTeachers] = useModuleState('admin-teacher-management-list', []);
 
   // UI Interactive Form States
   const [newSubject, setNewSubject] = useState({ name: '', code: '' });

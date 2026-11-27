@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, User, CheckCircle, BookOpen, Users, Square, CheckSquare, Trash2, GraduationCap } from 'lucide-react';
 import StudentProfile from './StudentProfile'; // Profile preview screen navigation target
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { studentHasPending } from '../../components/common/financeData';
 import {
   readExaminationState,
@@ -20,11 +20,11 @@ const ClassDetail = ({ classContext, onBack }) => {
   const [activeStudentProfile, setActiveStudentProfile] = useState(null);
 
   // Faculty Records Pool
-  const [allTeachers] = useMongoState('admin-teacher-management-list', []);
-  const [, setClasses] = useMongoState('admin-class-management-classes', []);
+  const [allTeachers] = useModuleState('admin-teacher-management-list', []);
+  const [, setClasses] = useModuleState('admin-class-management-classes', []);
 
-  const [globalSubjects] = useMongoState('admin-subjects-global', []);
-  const [classSubjectMappings, setClassSubjectMappings] = useMongoState('admin-subjects-class-mapping', []);
+  const [globalSubjects] = useModuleState('admin-subjects-global', []);
+  const [classSubjectMappings, setClassSubjectMappings] = useModuleState('admin-subjects-class-mapping', []);
   const availableSubjects = globalSubjects.map((subject) => subject.name).filter(Boolean);
   const classSubjectMapping = classSubjectMappings.find((item) => item.className === classContext.name);
   const persistedSubjectNames = useMemo(
@@ -90,9 +90,9 @@ const ClassDetail = ({ classContext, onBack }) => {
   };
 
   // Live Student Roster state containing the new retention flag rule
-  const [allStudents, setAllStudents] = useMongoState('admin-student-management-students', []);
+  const [allStudents, setAllStudents] = useModuleState('admin-student-management-students', []);
   // Alumni / left-student bucket that still retains a fee ledger for pending dues tracking
-  const [, setAlumniPending] = useMongoState('admin-finance-alumni-pending', []);
+  const [, setAlumniPending] = useModuleState('admin-finance-alumni-pending', []);
   const studentsList = allStudents.filter(
     (student) => student.class === classContext.name || student.className === classContext.name
   );

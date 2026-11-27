@@ -5,7 +5,7 @@ import {
   startBrevoOutboxWorker as startOutboxWorker,
 } from './brevoOutbox.js';
 
-const DEFAULT_FROM_NAME = 'MGPS ERP Portal';
+const DEFAULT_FROM_NAME = 'Era Phase ERP Portal';
 const DEFAULT_MAX_CONNECTIONS = 3;
 const BREVO_API_BASE_URL = 'https://api.brevo.com/v3';
 const BREVO_API_TIMEOUT_MS = 20_000;
@@ -163,6 +163,7 @@ export const getMailConfig = () => {
     senderName,
     maxConnections: parsePositiveInteger(firstEnv('BREVO_MAX_CONNECTIONS'), DEFAULT_MAX_CONNECTIONS),
     hasOutboxEncryptionKey: /^[a-f\d]{64}$/i.test(outboxEncryptionKey),
+    isDirectReady: Boolean(apiKey && senderEmail),
     isReady: Boolean(apiKey && senderEmail && /^[a-f\d]{64}$/i.test(outboxEncryptionKey)),
   };
 };
@@ -211,12 +212,46 @@ export const createMailTransporter = async (mailConfig = getMailConfig()) => {
   };
 };
 
+export const sendEmailDirect = async (message, mailConfig = getMailConfig()) => {
+  if (!mailConfig.isDirectReady) {
+    throw Object.assign(
+      new Error('Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.'),
+      { directEmail: true }
+    );
+  }
+
+  if (!isEmailAddress(mailConfig.senderEmail)) {
+    throw Object.assign(new Error('Sender email must be a valid email address.'), { directEmail: true });
+  }
+
+  const payload = createBrevoPayload({
+    senderEmail: mailConfig.senderEmail,
+    senderName: mailConfig.senderName,
+    to: message.to,
+    subject: String(message.subject || '').trim(),
+    text: message.text ? String(message.text) : undefined,
+    html: message.html ? String(message.html) : undefined,
+  });
+
+  return sendBrevoRequest(mailConfig, payload);
+};
+
 export const closeMailTransporter = (_transporter) => {};
 
 export const buildMailErrorPayload = (error) => {
   logSmtpError(error, { phase: 'dispatch' });
 
   const detail = error?.message || 'Unknown Brevo API error.';
+
+  if (error?.directEmail && /not configured/i.test(detail)) {
+    return {
+      status: 503,
+      body: {
+        message: 'Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.',
+        detail,
+      },
+    };
+  }
 
   if (error?.outboxQueued) {
     return {

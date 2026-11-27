@@ -12,10 +12,10 @@ import {
 const details = [
   { label: 'Version', value: '1.0.0', icon: Info },
   { label: 'Release Date', value: '05 July 2026', icon: Calendar },
-  { label: 'Developer', value: 'Parv Chaturvedi', icon: User },
+  { label: 'Company', value: 'Era Phase', icon: User },
   {
     label: 'Platform',
-    value: 'React · Node/Express · MongoDB · React Native/Expo',
+    value: 'React · Node/Express · PostgreSQL · React Native/Expo',
     icon: Layers,
   },
 ];
@@ -37,28 +37,28 @@ const About = () => {
               About Us
             </div>
             <h1 className="text-2xl font-black tracking-tight text-slate-800">
-              MGPS ERP — Marigold Secondary School
+              Era Phase ERP
             </h1>
             <p className="mt-3 text-slate-500 text-sm leading-relaxed max-w-2xl">
-              A unified school management platform that connects admins, clerks,
+              A unified school management platform by Era Phase that connects admins, clerks,
               teachers, and students. From admissions, attendance, examinations,
-              and finance to timetables, notices, and digital documents — MGPS ERP
-              brings the entire school onto a single, modern portal.
+              and finance to timetables, notices, and digital documents — the platform
+              brings school operations into one modern portal.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Developer highlight */}
+      {/* Company highlight */}
       <div className="glass-card rounded-3xl border border-white/60 shadow-sm p-6 flex items-center gap-4">
         <div className="w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br from-violet-500/15 to-indigo-500/15 border border-white/70 flex items-center justify-center">
           <Code className="w-6 h-6 text-indigo-500" strokeWidth={2} />
         </div>
         <div>
           <p className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">
-            Developed by
+            Company
           </p>
-          <p className="text-xl font-black text-slate-800">Parv Chaturvedi</p>
+          <p className="text-xl font-black text-slate-800">Era Phase</p>
         </div>
       </div>
 
@@ -86,10 +86,10 @@ const About = () => {
 
       {/* Footer */}
       <div className="flex items-center justify-center gap-1.5 text-[13px] text-slate-400 pt-2">
-        <span>© 2026 Parv Chaturvedi</span>
+        <span>© 2026 Era Phase</span>
         <span className="text-slate-300">·</span>
         <span className="inline-flex items-center gap-1">
-          Built with <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" /> for Marigold
+          Built by <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" /> Era Phase
         </span>
       </div>
     </div>

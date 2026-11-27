@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import { EJSON } from 'bson';
+import postgres from './modelRegistry.js';
 
-const { EJSON } = mongoose.mongo.BSON;
 const comparisonOperators = new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$exists']);
 
 const getPath = (value, path) =>
@@ -180,7 +180,7 @@ const sqlValue = (value, sqlType) => {
     if (value?._bsontype === 'Binary' && value.buffer) {
       return Buffer.from(value.buffer).subarray(0, value.position);
     }
-    throw new Error('Cannot encode this MongoDB binary value as PostgreSQL BYTEA.');
+    throw new Error('Cannot encode this binary value as PostgreSQL BYTEA.');
   }
   return value;
 };
@@ -323,7 +323,7 @@ const selectRows = async (model, client, filter, forUpdate = false) => {
 
 const saveDocument = async (model, document, { insertOnly = false, client = model.pgPool } = {}) => {
   const value = document instanceof model ? document.toObject({ depopulate: true, flattenMaps: true }) : clone(document);
-  if (!value._id) value._id = new mongoose.Types.ObjectId();
+  if (!value._id) value._id = new postgres.Types.ObjectId();
   if (model.schema.options.timestamps) {
     const now = new Date();
     value.createdAt ||= now;
@@ -487,8 +487,8 @@ const evaluateCondition = (condition, document) => {
 };
 
 export const configurePostgresModels = (pool) => {
-  for (const name of mongoose.modelNames()) {
-    const model = mongoose.model(name);
+  for (const name of postgres.modelNames()) {
+    const model = postgres.model(name);
     model.pgPool = pool;
     model.pgTable = quote(model.collection.collectionName);
     model.pgColumns = getModelColumns(model);
@@ -548,4 +548,4 @@ export const configurePostgresModels = (pool) => {
   }
 };
 
-export const isPostgresConfigured = () => mongoose.modelNames().length > 0;
+export const isPostgresConfigured = () => postgres.modelNames().length > 0;

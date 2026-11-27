@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const attendanceEntrySchema = new mongoose.Schema(
+const attendanceEntrySchema = new postgres.Schema(
   {
     studentId: {
       type: String,
@@ -36,7 +36,7 @@ const attendanceEntrySchema = new mongoose.Schema(
   { _id: false }
 );
 
-const meetingSchema = new mongoose.Schema(
+const meetingSchema = new postgres.Schema(
   {
     title: {
       type: String,
@@ -108,6 +108,6 @@ const meetingSchema = new mongoose.Schema(
   }
 );
 
-const Meeting = mongoose.models.Meeting || mongoose.model('Meeting', meetingSchema);
+const Meeting = postgres.models.Meeting || postgres.model('Meeting', meetingSchema);
 
 export default Meeting;

@@ -1,7 +1,7 @@
 import express from 'express';
 import AiReceipt from '../models/AiReceipt.js';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -9,8 +9,8 @@ const router = express.Router();
 const STUDENTS_NAMESPACE = 'admin-student-management-students';
 const CLASS_PREFERENCES_NAMESPACE = 'admin-class-preferences';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -20,8 +20,23 @@ const ensureMongo = (_request, response, next) => {
   next();
 };
 
+const unwrapStoredValue = (value) => {
+  let normalized = value;
+  while (
+    normalized &&
+    typeof normalized === 'object' &&
+    !Array.isArray(normalized) &&
+    Object.keys(normalized).length === 1 &&
+    Object.prototype.hasOwnProperty.call(normalized, 'value')
+  ) {
+    normalized = normalized.value;
+  }
+  return normalized;
+};
+
 // Mirror of frontend/src/components/common/financeData.js parseAmount.
 const parseAmount = (value) => {
+  value = unwrapStoredValue(value);
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   const amount = Number(String(value || '').replace(/[^0-9.-]/g, ''));
   return Number.isFinite(amount) ? amount : 0;
@@ -36,7 +51,8 @@ const getFirstAmount = (source, keys) => {
   return 0;
 };
 
-const normalizeAdmission = (value = '') => String(value || '').trim().toUpperCase();
+const normalizeAdmission = (value = '') =>
+  String(unwrapStoredValue(value) || '').trim().toUpperCase();
 
 const escapeRegExp = (value = '') => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -44,10 +60,10 @@ const getRecordField = (record = {}, keys = []) => {
   const raw = record.rawProfile || {};
   for (const key of keys) {
     if (record?.[key] !== undefined && record?.[key] !== null && record?.[key] !== '') {
-      return record[key];
+      return unwrapStoredValue(record[key]);
     }
     if (raw?.[key] !== undefined && raw?.[key] !== null && raw?.[key] !== '') {
-      return raw[key];
+      return unwrapStoredValue(raw[key]);
     }
   }
   return '';
@@ -58,7 +74,7 @@ const getRecordAdmission = (record = {}) =>
     record.admissionNumber || record.id || record.rawProfile?.admissionNumber || ''
   );
 
-const normalizeClassName = (value = '') => String(value || '').trim();
+const normalizeClassName = (value = '') => String(unwrapStoredValue(value) || '').trim();
 
 // Mirror of frontend getClassOrder: value is array of strings or { name/className/class }.
 const getClassOrder = (classPreferences = []) => {
@@ -328,7 +344,7 @@ const loadClassRankIndex = async () => {
   return buildClassRankIndex(getClassOrder(record?.value));
 };
 
-router.get('/me', ensureMongo, requireRole('student'), async (request, response) => {
+router.get('/me', ensurePostgres, requireRole('student'), async (request, response) => {
   const profiles = Array.isArray(request.auth?.studentProfiles) ? request.auth.studentProfiles : [];
   const admissionNumbers = [
     ...new Set(
@@ -369,7 +385,7 @@ router.get('/me', ensureMongo, requireRole('student'), async (request, response)
 
 router.get(
   '/student/:admissionNumber',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk', 'teacher'),
   async (request, response) => {
     const admissionNumber = normalizeAdmission(request.params.admissionNumber);

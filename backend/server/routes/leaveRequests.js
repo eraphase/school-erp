@@ -1,6 +1,6 @@
 import express from 'express';
 import LeaveRequest from '../models/LeaveRequest.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { createNotification } from '../utils/notify.js';
 import { requireRole } from '../middleware/auth.js';
@@ -17,8 +17,8 @@ const LEAVE_STATUS = {
   rejectedByTeacher: 'rejected_by_teacher',
 };
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -78,7 +78,7 @@ const toLeavePayload = (request) => ({
   updatedAt: request.updatedAt?.toISOString(),
 });
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const { role, username, identityId, identityName, className } = request.query;
   const query = {};
 
@@ -109,7 +109,7 @@ router.get('/', ensureMongo, async (request, response) => {
   response.json(requests.map(toLeavePayload));
 });
 
-router.post('/', ensureMongo, async (request, response) => {
+router.post('/', ensurePostgres, async (request, response) => {
   const payload = request.body;
   // Force applicant identity from the authenticated session so a user cannot
   // spoof another username or escalate their role to reroute the approval flow.
@@ -140,7 +140,7 @@ router.post('/', ensureMongo, async (request, response) => {
     classTeacherName: isStudent ? payload.classTeacherName || '' : '',
   });
 
-  emitRealtimeEvent('mgps-erp-leave-requests-updated');
+  emitRealtimeEvent('era-phase-erp-leave-requests-updated');
 
   // Notify the approver about the new leave request (best-effort, non-blocking).
   try {
@@ -168,7 +168,7 @@ router.post('/', ensureMongo, async (request, response) => {
   response.status(201).json(toLeavePayload(leaveRequest));
 });
 
-router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.patch('/:id/admin-action', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   // Never trust adminUsername from body — take it from the authenticated session.
   request.body.adminUsername = request.auth.username;
   const leaveRequest = await LeaveRequest.findById(request.params.id);
@@ -184,7 +184,7 @@ router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), as
   leaveRequest.adminActionAt = new Date();
   await leaveRequest.save();
 
-  emitRealtimeEvent('mgps-erp-leave-requests-updated');
+  emitRealtimeEvent('era-phase-erp-leave-requests-updated');
 
   // Notify the requester that their leave request status changed (best-effort).
   try {
@@ -196,7 +196,7 @@ router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), as
   response.json(toLeavePayload(leaveRequest));
 });
 
-router.patch('/:id/teacher-action', ensureMongo, requireRole('teacher', 'admin', 'clerk'), async (request, response) => {
+router.patch('/:id/teacher-action', ensurePostgres, requireRole('teacher', 'admin', 'clerk'), async (request, response) => {
   request.body.teacherUsername = request.auth.username;
   const leaveRequest = await LeaveRequest.findById(request.params.id);
 
@@ -225,7 +225,7 @@ router.patch('/:id/teacher-action', ensureMongo, requireRole('teacher', 'admin',
   leaveRequest.teacherActionAt = new Date();
   await leaveRequest.save();
 
-  emitRealtimeEvent('mgps-erp-leave-requests-updated');
+  emitRealtimeEvent('era-phase-erp-leave-requests-updated');
 
   if (request.body.action === 'forward') {
     // Forwarded to admin — notify admin that a request needs review (best-effort).

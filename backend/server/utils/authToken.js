@@ -27,11 +27,16 @@ const base64UrlDecode = (value) =>
 const sign = (payload) =>
   createHmac('sha256', SECRET).update(payload).digest('base64url');
 
-export const createAuthToken = (user) => {
+export const createAuthToken = (user, school = {}) => {
+  if (!school.id || !school.school_code) {
+    throw new Error('School identity is required to create an authenticated session.');
+  }
   const payload = base64UrlEncode({
     sub: user._id.toString(),
     username: user.username,
     role: user.role,
+    tenantId: school.id,
+    schoolCode: school.school_code,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   });
@@ -54,7 +59,13 @@ export const verifyAuthToken = (token = '') => {
     }
 
     const decoded = base64UrlDecode(payload);
-    if (!decoded?.username || !decoded?.role || Number(decoded.exp) < Date.now()) {
+    if (
+      !decoded?.username ||
+      !decoded?.role ||
+      !decoded?.tenantId ||
+      !decoded?.schoolCode ||
+      Number(decoded.exp) < Date.now()
+    ) {
       return null;
     }
 

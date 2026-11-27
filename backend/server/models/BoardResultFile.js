@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Binary storage for board result PDFs. The metadata (id, className, examTitle,
 // publishedAt, uploader) lives inside ExaminationState.state.boardResults[]; this
 // collection holds only the PDF buffer keyed by that metadata record's id.
-const boardResultFileSchema = new mongoose.Schema(
+const boardResultFileSchema = new postgres.Schema(
   {
     resultId: {
       type: String,
@@ -28,8 +28,8 @@ const boardResultFileSchema = new mongoose.Schema(
     },
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     publicId: {
       type: String,
@@ -56,7 +56,7 @@ const boardResultFileSchema = new mongoose.Schema(
 );
 
 const BoardResultFile =
-  mongoose.models.BoardResultFile ||
-  mongoose.model('BoardResultFile', boardResultFileSchema);
+  postgres.models.BoardResultFile ||
+  postgres.model('BoardResultFile', boardResultFileSchema);
 
 export default BoardResultFile;

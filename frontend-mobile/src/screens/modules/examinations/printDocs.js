@@ -236,9 +236,9 @@ export function computeReportRows({ student, exams, marks, className }) {
 // Report-card markup
 // ---------------------------------------------------------------------------
 
-/** Default school identity (Marigold) — used when schoolInfo fields are missing. */
+/** Default school identity (Era Phase) — used when schoolInfo fields are missing. */
 const DEFAULT_REPORT_SCHOOL_INFO = {
-  name: 'MARIGOLD PUBLIC SECONDARY SCHOOL, BEHROR, KOTPUTLI-BEHROR',
+  name: 'Era Phase PUBLIC SECONDARY SCHOOL, BEHROR, KOTPUTLI-BEHROR',
   line1: '(Recognized by Govt. of Rajasthan / Affiliated to RBSE Board)',
   line2: 'NEAR NAGARPALIKA BOARD, HAMINDPUR ROAD BEHROR',
   semisCode: '',
@@ -606,9 +606,9 @@ export async function printReportCardsForClass({
 // SECTION 2 — ADMIT CARD  (ported from admitCard.js)
 // ===========================================================================
 
-// Marigold defaults used whenever the caller omits schoolInfo fields.
+// Era Phase defaults used whenever the caller omits schoolInfo fields.
 const DEFAULT_ADMIT_SCHOOL_INFO = {
-  name: 'MARIGOLD PUBLIC SECONDARY SCHOOL, BEHROR',
+  name: 'Era Phase PUBLIC SECONDARY SCHOOL, BEHROR',
   line1: '(Recognized by Govt. of Rajasthan / Affiliated to RBSE Board)',
   line2: '',
   regNo: '',

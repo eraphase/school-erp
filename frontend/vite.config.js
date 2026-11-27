@@ -20,7 +20,10 @@ const chunkNameFor = (id) => {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const devApiTarget = env.VITE_DEV_API_TARGET || 'http://127.0.0.1:5000';
+  const configuredApiTarget = process.env.VITE_DEV_API_TARGET || env.VITE_DEV_API_TARGET;
+  const devApiTarget = configuredApiTarget && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(configuredApiTarget)
+    ? configuredApiTarget
+    : 'http://127.0.0.1:5001';
 
   return {
     plugins: [react(), tailwindcss()],
@@ -37,6 +40,10 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/api': devApiTarget,
+        '/socket.io': {
+          target: devApiTarget,
+          ws: true,
+        },
       },
     },
     build: {

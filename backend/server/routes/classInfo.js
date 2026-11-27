@@ -1,6 +1,6 @@
 import express from 'express';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 
 const router = express.Router();
 
@@ -8,8 +8,8 @@ const STUDENTS_NAMESPACE = 'admin-student-management-students';
 const CLASS_SUBJECTS_NAMESPACE = 'admin-subjects-class-mapping';
 const TEACHERS_NAMESPACE = 'admin-teacher-management-list';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -82,7 +82,7 @@ const buildSubjects = (className, classSubjects, teachers) => {
   });
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const { role } = request.auth || {};
   const requestedClassName = String(request.query.className || '').trim();
 
@@ -93,7 +93,16 @@ router.get('/', ensureMongo, async (request, response) => {
     const profiles = Array.isArray(request.auth?.studentProfiles)
       ? request.auth.studentProfiles
       : [];
-    const activeProfile = request.auth?.activeStudent || profiles[0] || null;
+    const requestedAdmission = String(request.query.admissionNumber || '').trim().toUpperCase();
+    const activeProfile = requestedAdmission
+      ? profiles.find((profile) =>
+          String(profile?.admissionNumber || profile?.id || '').trim().toUpperCase() === requestedAdmission
+        )
+      : request.auth?.activeStudent || profiles[0] || null;
+    if (requestedAdmission && !activeProfile) {
+      response.status(403).json({ message: 'You do not have access to this student profile.' });
+      return;
+    }
     className = activeProfile?.className || '';
 
     if (!className) {

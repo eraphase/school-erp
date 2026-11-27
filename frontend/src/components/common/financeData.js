@@ -386,7 +386,7 @@ export const buildFeeAssignmentNoticeMessage = (assignment = {}) => {
   const text = [
     `Dear ${assignment.fatherName || 'Parent/Guardian'},`,
     '',
-    'This is an official fee assignment notice from Marigold Secondary School, Behror.',
+    'This is an official fee assignment notice from Era Phase ERP.',
     '',
     `Student: ${studentLine}`,
     `Class: ${assignment.className || '-'}`,
@@ -400,7 +400,7 @@ export const buildFeeAssignmentNoticeMessage = (assignment = {}) => {
     '',
     'Regards,',
     'Accounts Department',
-    'Marigold Secondary School, Behror',
+    'Era Phase ERP',
   ].filter(Boolean).join('\n');
 
   return {
@@ -409,7 +409,7 @@ export const buildFeeAssignmentNoticeMessage = (assignment = {}) => {
     text,
     html: `
       <div style="font-family:Arial,sans-serif;color:#111827;line-height:1.5">
-        <h2 style="margin:0 0 8px">Marigold Secondary School, Behror</h2>
+        <h2 style="margin:0 0 8px">Era Phase ERP</h2>
         <p style="margin:0 0 16px">Official fee assignment notice</p>
         <table style="border-collapse:collapse;width:100%;max-width:560px">
           <tr><td style="padding:8px;border:1px solid #e5e7eb"><strong>Student</strong></td><td style="padding:8px;border:1px solid #e5e7eb">${safeStudentLine}</td></tr>
@@ -421,7 +421,7 @@ export const buildFeeAssignmentNoticeMessage = (assignment = {}) => {
         </table>
         ${assignment.note ? `<p style="margin-top:14px"><strong>Accounts note:</strong> ${safeNote}</p>` : ''}
         <p style="margin-top:16px">Please keep this message for your records. For any clarification, contact the school accounts office.</p>
-        <p style="margin-top:20px">Regards,<br/>Accounts Department<br/>Marigold Secondary School, Behror</p>
+        <p style="margin-top:20px">Regards,<br/>Accounts Department<br/>Era Phase ERP</p>
       </div>
     `,
   };

@@ -64,7 +64,7 @@ const IdCard = () => {
     records[0] ||
     null;
 
-  const fileBase = `mgps-${role}-${classFilter === 'all' ? 'all' : classFilter.toLowerCase().replace(/\s+/g, '-')}-id-cards`;
+  const fileBase = `era-phase-${role}-${classFilter === 'all' ? 'all' : classFilter.toLowerCase().replace(/\s+/g, '-')}-id-cards`;
 
   return (
     <div className="space-y-6 p-6 font-sans text-slate-900">

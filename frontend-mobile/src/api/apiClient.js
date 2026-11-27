@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 
-const DEFAULT_API_BASE_URL = "https://marigold-secondary-school-erp-system.onrender.com/api";
+const DEFAULT_API_BASE_URL = "http://127.0.0.1:5001/api";
 
 function normalizeApiBaseUrl(value) {
   const rawValue = String(value || DEFAULT_API_BASE_URL).trim().replace(/\/+$/, "");
@@ -8,7 +9,39 @@ function normalizeApiBaseUrl(value) {
   return rawValue.endsWith("/api") ? rawValue : `${rawValue}/api`;
 }
 
-export const API_BASE_URL = normalizeApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
+function isLocalApiUrl(value) {
+  try {
+    const hostname = new URL(value).hostname.replace(/^\[|\]$/g, "");
+    return (
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname.startsWith("127.") ||
+      hostname.startsWith("10.") ||
+      hostname.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getLocalApiBaseUrl() {
+  const configuredUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (configuredUrl && isLocalApiUrl(configuredUrl)) {
+    return normalizeApiBaseUrl(configuredUrl);
+  }
+
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    Constants.manifest2?.extra?.expoClient?.hostUri ||
+    Constants.manifest?.debuggerHost;
+  const host = String(hostUri || "").split(":")[0];
+  const expoHostUrl = host ? `http://${host}:5001/api` : DEFAULT_API_BASE_URL;
+
+  return normalizeApiBaseUrl(isLocalApiUrl(expoHostUrl) ? expoHostUrl : DEFAULT_API_BASE_URL);
+}
+
+export const API_BASE_URL = getLocalApiBaseUrl();
 
 // Origin without the trailing /api — media paths already include it.
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
@@ -29,7 +62,7 @@ export function setUnauthorizedHandler(handler) {
 export async function apiRequest(endpoint, options = {}) {
   let token = null;
   try {
-    const sessionStr = await AsyncStorage.getItem("mgps_erp_auth_session");
+    const sessionStr = await AsyncStorage.getItem("erp_phase_school_auth_session");
     if (sessionStr) {
       const session = JSON.parse(sessionStr);
       token = session.token;
@@ -69,7 +102,7 @@ export async function apiRequest(endpoint, options = {}) {
   // showing an "Authentication required" error.
   if (response.status === 401) {
     try {
-      await AsyncStorage.removeItem("mgps_erp_auth_session");
+      await AsyncStorage.removeItem("erp_phase_school_auth_session");
     } catch {
       /* noop */
     }

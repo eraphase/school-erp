@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const notificationSchema = new mongoose.Schema(
+const notificationSchema = new postgres.Schema(
   {
     recipientRole: {
       type: String,
@@ -43,7 +43,7 @@ const notificationSchema = new mongoose.Schema(
       default: '',
     },
     meetingId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: postgres.Schema.Types.ObjectId,
       ref: 'Meeting',
       default: null,
     },
@@ -81,6 +81,6 @@ notificationSchema.index({ recipientRole: 1, recipientStudentId: 1, createdAt: -
 notificationSchema.index({ recipientRole: 1, recipientClassName: 1, createdAt: -1 });
 
 const Notification =
-  mongoose.models.Notification || mongoose.model('Notification', notificationSchema);
+  postgres.models.Notification || postgres.model('Notification', notificationSchema);
 
 export default Notification;

@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const THEME_KEY = "mgps_erp_theme_mode";
+const THEME_KEY = "erp_phase_school_theme_mode";
 const ThemeContext = createContext(null);
 
 const PALETTES = {

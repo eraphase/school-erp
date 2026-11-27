@@ -1,17 +1,17 @@
 import express from 'express';
 import Meeting from '../models/Meeting.js';
 import Notification from '../models/Notification.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { NOTIFICATIONS_UPDATED_EVENT } from './notifications.js';
 import { notifyMany } from '../utils/notify.js';
 import { requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
-const MEETINGS_UPDATED_EVENT = 'mgps-erp-meetings-updated';
+const MEETINGS_UPDATED_EVENT = 'era-phase-erp-meetings-updated';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -140,7 +140,7 @@ const canCreateMeeting = ({ actorRole, actorUsername, targetClasses, allottedCla
   return targetClasses.every((className) => allottedClasses.includes(className)) && actorUsername;
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const role = request.query.role || request.auth?.role || '';
   const username = request.query.username || request.auth?.username || '';
   // Fall back to the authenticated identity so clients that omit these params
@@ -166,7 +166,7 @@ router.get('/', ensureMongo, async (request, response) => {
   );
 });
 
-router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
   const targetClasses = Array.isArray(request.body.targetClasses) ? request.body.targetClasses : [];
   const actorRole = request.auth?.role;
   const actorUsername = request.auth?.username;
@@ -212,7 +212,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (r
   response.status(201).json(toMeetingPayload(meeting));
 });
 
-router.patch('/:id/attendance', ensureMongo, async (request, response) => {
+router.patch('/:id/attendance', ensurePostgres, async (request, response) => {
   // Prevent students from marking someone else's meeting attendance.
   if (request.auth.role === 'student') {
     const own = request.auth.activeStudent?.admissionNumber || request.auth.username;
@@ -263,7 +263,7 @@ router.patch('/:id/attendance', ensureMongo, async (request, response) => {
   response.json(toMeetingPayload(meeting));
 });
 
-router.patch('/:id/end', ensureMongo, async (request, response) => {
+router.patch('/:id/end', ensurePostgres, async (request, response) => {
   const meeting = await Meeting.findById(request.params.id);
 
   if (!meeting) {

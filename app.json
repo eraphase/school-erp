@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "MGPS ERP Mobile",
-    "slug": "mgps-erp-mobile",
+    "name": "Era Phase ERP Mobile",
+    "slug": "erp-phase-school-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "mgpserp",
+    "scheme": "eraphaseerp",
     "userInterfaceStyle": "automatic",
     "owner": "parvchaturvediofficial",
-    "description": "Marigold Secondary School ERP Mobile Application",
+    "description": "Era Phase ERP Mobile Application",
     "sdkVersion": "54.0.0",
     "platforms": [
       "ios",

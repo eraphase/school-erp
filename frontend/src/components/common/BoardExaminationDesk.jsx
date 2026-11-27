@@ -116,8 +116,7 @@ const Lock3D = () => (
         borderRadius: '999px 999px 0 0',
         border: '13px solid transparent',
         borderBottom: 'none',
-        background:
-          'linear-gradient(180deg, #cbd5e1, #94a3b8) padding-box, linear-gradient(90deg, #e2e8f0, #64748b, #cbd5e1) border-box',
+        background: '#aeb7c4',
         backgroundClip: 'padding-box, border-box',
         boxShadow: 'inset 2px 0 3px rgba(255,255,255,0.6), inset -3px 0 4px rgba(0,0,0,0.25)',
       }}
@@ -132,7 +131,7 @@ const Lock3D = () => (
         width: 116,
         height: 92,
         borderRadius: 20,
-        background: 'linear-gradient(145deg, #a78bfa 0%, #8b5cf6 45%, #6d28d9 100%)',
+        background: '#7c3aed',
         boxShadow:
           '0 18px 30px rgba(76,29,149,0.45), inset 3px 3px 6px rgba(255,255,255,0.35), inset -4px -6px 10px rgba(0,0,0,0.28)',
       }}
@@ -147,7 +146,7 @@ const Lock3D = () => (
           width: 18,
           height: 18,
           borderRadius: '999px',
-          background: 'radial-gradient(circle at 40% 35%, #1e1b4b, #0f0a2e)',
+          background: '#0f0a2e',
           boxShadow: 'inset 1px 1px 2px rgba(0,0,0,0.7)',
         }}
       />
@@ -159,7 +158,7 @@ const Lock3D = () => (
           transform: 'translateX(-50%)',
           width: 10,
           height: 24,
-          background: 'linear-gradient(180deg, #1e1b4b, #0f0a2e)',
+          background: '#0f0a2e',
           borderRadius: '0 0 4px 4px',
         }}
       />

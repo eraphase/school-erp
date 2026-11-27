@@ -1,4 +1,4 @@
-# MGPS ERP Mobile releases
+# Era Phase ERP Mobile releases
 
 ## Install once
 

@@ -3,8 +3,10 @@ import { createHash } from 'crypto';
 import Event from '../models/Event.js';
 import Assignment from '../models/Assignment.js';
 import AcademicCalendar from '../models/AcademicCalendar.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { verifyMediaToken } from '../utils/mediaToken.js';
+import { withSchoolId } from '../utils/tenantContext.js';
+import { runWithAcademicSession } from '../utils/academicSessionContext.js';
 import {
   fetchAssetBuffer,
   isFileStoredExternally,
@@ -31,8 +33,8 @@ const router = express.Router();
 // A day in the browser cache; the token itself expires on the same horizon.
 const CACHE_SECONDS = 24 * 60 * 60;
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({ message: 'Data service is not connected.' });
     return;
   }
@@ -58,7 +60,7 @@ const sendFile = (request, response, { buffer, mimeType, fileName, disposition =
 };
 
 // Resolve the bytes of a record whose file is either offloaded to Cloudinary
-// (fetched once, then memoised) or still inline in Mongo (legacy).
+// (fetched once, then memoised) or still inline in the record (legacy).
 const resolveBytes = async (record, { bufferField }) => {
   if (isFileStoredExternally(record) && record.publicId) {
     return fetchAssetBuffer(record.publicId, record.resourceType || resourceTypeForMime(record.mimeType));
@@ -67,16 +69,27 @@ const resolveBytes = async (record, { bufferField }) => {
   return inline && inline.length ? inline : null;
 };
 
-const guard = (kind) => (request, response, next) => {
-  if (!verifyMediaToken(kind, request.params.id, request.query.t)) {
+const guard = (kind) => async (request, response, next) => {
+  const token = verifyMediaToken(kind, request.params.id, request.query.t);
+  if (!token) {
     response.status(403).json({ message: 'This media link is invalid or has expired.' });
     return;
   }
-  next();
+  try {
+    await runWithAcademicSession(token.academicSessionId || null, () =>
+      withSchoolId(token.tenantId, () => next())
+    );
+  } catch (error) {
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  }
 };
 
 // --- Event poster -----------------------------------------------------------
-router.get('/event/:id', ensureMongo, guard('event'), async (request, response) => {
+router.get('/event/:id', ensurePostgres, guard('event'), async (request, response) => {
   const event = await Event.findById(request.params.id).select(
     'imageData imageName imageType storage publicId resourceType'
   );
@@ -102,7 +115,7 @@ router.get('/event/:id', ensureMongo, guard('event'), async (request, response) 
 });
 
 // --- Assignment attachment --------------------------------------------------
-router.get('/assignment/:id', ensureMongo, guard('assignment'), async (request, response) => {
+router.get('/assignment/:id', ensurePostgres, guard('assignment'), async (request, response) => {
   const assignment = await Assignment.findById(request.params.id).select('attachment');
   const attachment = assignment?.attachment;
   if (!attachment) {
@@ -127,7 +140,7 @@ router.get('/assignment/:id', ensureMongo, guard('assignment'), async (request, 
 });
 
 // --- Academic calendar file -------------------------------------------------
-router.get('/calendar/:id', ensureMongo, guard('calendar'), async (request, response) => {
+router.get('/calendar/:id', ensurePostgres, guard('calendar'), async (request, response) => {
   const calendar = await AcademicCalendar.findById(request.params.id);
   if (!calendar) {
     response.status(404).json({ message: 'Calendar file not found.' });

@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const academicCalendarSchema = new mongoose.Schema(
+const academicCalendarSchema = new postgres.Schema(
   {
     name: {
       type: String,
@@ -16,11 +16,10 @@ const academicCalendarSchema = new mongoose.Schema(
       required: true,
       default: 'application/pdf',
     },
-    // 'mongo' is the legacy inline Buffer value; new files use PostgreSQL storage.
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     // External-file reference used by PostgreSQL storage and legacy Cloudinary assets.
     publicId: {
@@ -33,7 +32,7 @@ const academicCalendarSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Legacy inline bytes (set when storage === 'mongo'). Optional now that files
+    // Legacy inline bytes. Optional now that files
     // can be offloaded to Cloudinary.
     fileData: {
       type: Buffer,
@@ -50,7 +49,7 @@ const academicCalendarSchema = new mongoose.Schema(
 );
 
 const AcademicCalendar =
-  mongoose.models.AcademicCalendar ||
-  mongoose.model('AcademicCalendar', academicCalendarSchema);
+  postgres.models.AcademicCalendar ||
+  postgres.model('AcademicCalendar', academicCalendarSchema);
 
 export default AcademicCalendar;

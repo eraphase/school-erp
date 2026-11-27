@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -24,9 +24,18 @@ import ClerkLayout from './layouts/ClerkLayout';
 import StudentLayout from './layouts/StudentLayout';
 import TeacherLayout from './layouts/TeacherLayout';
 import EmployeeLayout from './layouts/EmployeeLayout';
+import {
+  ADMIN_DESKTOP_HIDDEN_PAGES,
+  adminMenuItems,
+} from './components/common/adminMenuItems';
 import Login from './pages/Auth/Login';
 import AuroraBackground from './components/common/AuroraBackground';
 import { portalRoutes } from './routes/portalRoutes';
+import {
+  IS_DESKTOP_BUILD,
+  IS_DESKTOP_ONCE_BUILD,
+  IS_SUBSCRIPTION_DESKTOP_BUILD,
+} from './components/common/runtimeMode';
 
 const portalLayouts = {
   admin: AdminLayout,
@@ -52,21 +61,6 @@ const buildPageRoutes = (pages) =>
 function ProtectedPortal({ allowedRole, session, onLogout, onStudentChange, onPasswordChanged }) {
   if (!session) return <Navigate to="/login" replace />;
   if (session.role !== allowedRole) return <Navigate to={getDashboardPath(session.role)} replace />;
-  if (window.mgpsDesktop?.isDesktop && session.role !== 'clerk') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-6">
-        <div className="max-w-md rounded-3xl bg-white p-8 text-center shadow-xl">
-          <h1 className="text-xl font-black text-slate-900">Clerk desktop app</h1>
-          <p className="mt-3 text-sm font-semibold text-slate-600">
-            This Windows application is restricted to Clerk accounts. Use the web app for other roles.
-          </p>
-          <button onClick={onLogout} className="mt-6 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white">
-            Sign out
-          </button>
-        </div>
-      </div>
-    );
-  }
   if (session.mustChangePassword) {
     return <PasswordChangeGate session={session} onPasswordChanged={onPasswordChanged} onLogout={onLogout} />;
   }
@@ -194,128 +188,151 @@ function LoginRoute({ session, onLoginSuccess }) {
   return <Login onLoginSuccess={onLoginSuccess} />;
 }
 
-function DesktopUpdateNotice() {
-  const [update, setUpdate] = useState(null);
-
-  useEffect(() => {
-    const updater = window.mgpsDesktop?.updates;
-    if (!updater) return undefined;
-    return updater.onStatus(setUpdate);
-  }, []);
-
-  useEffect(() => {
-    if (update?.status !== 'downloaded') return undefined;
-    const installTimer = setTimeout(() => {
-      window.mgpsDesktop.updates.install().catch((error) => {
-        setUpdate({ status: 'error', message: error.message });
-      });
-    }, 1000);
-    return () => clearTimeout(installTimer);
-  }, [update]);
-
-  if (!update) return null;
-
-  const downloadUpdate = async () => {
-    setUpdate({ ...update, status: 'downloading', percent: 0 });
-    try {
-      await window.mgpsDesktop.updates.download();
-    } catch (error) {
-      setUpdate({ status: 'error', message: error.message });
-    }
-  };
-
-  const checkForUpdates = async () => {
-    setUpdate({ status: 'checking' });
-    try {
-      await window.mgpsDesktop.updates.check();
-    } catch (error) {
-      setUpdate({ status: 'error', message: error.message });
-    }
-  };
-
-  const isUpdateAvailable = update.status === 'available';
-  const isDownloading = update.status === 'downloading';
-  const isDownloaded = update.status === 'downloaded';
-  const isError = update.status === 'error';
-  const isUpToDate = update.status === 'up-to-date';
-  const isChecking = update.status === 'checking';
-
-  return (
-    <aside
-      aria-live="polite"
-      className="fixed bottom-5 right-5 z-[100] w-[min(24rem,calc(100vw-2.5rem))] rounded-2xl border border-indigo-200 bg-white p-5 shadow-2xl"
-      role={isError ? 'alert' : 'status'}
-    >
-      {!isDownloading && !isDownloaded && (
-        <button
-          aria-label="Dismiss update message"
-          className="absolute right-3 top-3 text-lg font-bold text-slate-400 hover:text-slate-700"
-          onClick={() => setUpdate(null)}
-          type="button"
-        >
-          ×
-        </button>
-      )}
-      <h2 className="pr-6 text-sm font-black text-slate-900">
-        {isUpdateAvailable && `MGPS ERP update ${update.version} is ready`}
-        {isChecking && 'Checking for MGPS ERP updates'}
-        {isDownloading && 'Downloading MGPS ERP update'}
-        {isDownloaded && 'Installing update'}
-        {isError && 'Update could not be completed'}
-        {isUpToDate && 'MGPS ERP is up to date'}
-      </h2>
-      <p className="mt-2 text-xs font-semibold text-slate-600">
-        {isUpdateAvailable && 'Download the latest version now. Your local session archives are kept on this computer.'}
-        {isChecking && 'Looking for a newer version…'}
-        {isDownloading && `${update.percent || 0}% downloaded. You can keep using the app.`}
-        {isDownloaded && `Version ${update.version} is ready. The app will restart to finish installing.`}
-        {isError && update.message}
-        {isUpToDate && `You are using the latest version${update.version ? ` (${update.version})` : ''}.`}
-      </p>
-      {isDownloading && (
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-indigo-100">
-          <div
-            className="h-full rounded-full bg-indigo-600 transition-all"
-            style={{ width: `${Math.max(0, Math.min(100, update.percent || 0))}%` }}
-          />
-        </div>
-      )}
-      <div className="mt-4 flex justify-end gap-2">
-        {isUpdateAvailable && (
-          <button className="btn-primary rounded-xl px-4 py-2 text-xs font-black" onClick={downloadUpdate} type="button">
-            Update now
-          </button>
-        )}
-        {(isError || isUpToDate) && (
-          <button className="btn-secondary rounded-xl px-4 py-2 text-xs font-black" onClick={checkForUpdates} type="button">
-            Check again
-          </button>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 function PortalShell({ role, session, onLogout, onStudentChange }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [activeDesktopSession, setActiveDesktopSession] = useState(null);
-  const { pages, defaultPage } = portalRoutes[role];
+  const [roleAccess, setRoleAccess] = useState({
+    status: role === 'employee' ? 'loading' : 'loaded',
+    permissions: {},
+    error: '',
+  });
+  const [roleAccessRetry, setRoleAccessRetry] = useState(0);
+  const { pages: rolePages, defaultPage } = portalRoutes[role];
+  const pages = role === 'admin' && IS_DESKTOP_BUILD
+    ? Object.fromEntries(
+        Object.entries(rolePages).filter(([pageName]) => !ADMIN_DESKTOP_HIDDEN_PAGES.has(pageName))
+      )
+    : rolePages;
   const Layout = portalLayouts[role];
   const pageRoutes = buildPageRoutes(pages);
   const currentPath = location.pathname.split('/').filter(Boolean)[1];
   const matchedRoute = pageRoutes.find((page) => page.path === currentPath);
   const activePage = matchedRoute?.name || defaultPage;
   const ActivePage = pages[activePage] || pages[defaultPage];
+  const adminPageNames = new Set(adminMenuItems.flatMap((item) => [
+    item.name,
+    ...(item.subItems || []).map((subItem) => subItem.name),
+  ]));
+  const protectedEmployeePages = new Set([
+    'Admin Management',
+    'Roles Management',
+    'Users Management',
+    'Employee Assignment Management',
+    'Settings',
+  ]);
+  const employeeSpecificPages = new Set([
+    'Attendance',
+    'Notices',
+    'Payroll',
+    'Manual Payroll',
+    'Id Card',
+    'Academic Calender',
+  ]);
+  const employeePageAccess = (pageName) => {
+    const parentByPage = {
+      'Class Management': 'Class Desk',
+      'Class Preferences': 'Class Desk',
+      'Section Management': 'Class Desk',
+      'Stream Management': 'Class Desk',
+      'Stock Dashboard': 'Stock Management',
+      'Stock Item Register': 'Stock Management',
+      'Stock Categories': 'Stock Management',
+      'Stock Suppliers': 'Stock Management',
+      'Stock Inward': 'Stock Management',
+      'Stock Issue': 'Stock Management',
+      'Stock Ledger': 'Stock Management',
+      'Library Dashboard': 'Library Management',
+      'Book Catalogue': 'Library Management',
+      'Library Members': 'Library Management',
+      'Issue & Return': 'Library Management',
+      'Circulation Ledger': 'Library Management',
+      'Fine Management': 'Library Management',
+      'Library Settings': 'Library Management',
+      'Hostel Dashboard': 'Hostel Management',
+      'Hostel Register': 'Hostel Management',
+      'Room Management': 'Hostel Management',
+      'Hostel Residents': 'Hostel Management',
+      'Room Allocation': 'Hostel Management',
+      'Hostel Attendance': 'Hostel Management',
+      'Hostel Ledger': 'Hostel Management',
+      'Finance Dashboard': 'Finance and Payroll Module',
+      'Manual Finance': 'Finance and Payroll Module',
+      'Manual Payroll': 'Finance and Payroll Module',
+      'Online Fee Payments': 'Finance and Payroll Module',
+      'Payment Transactions': 'Finance and Payroll Module',
+      'Clerk Management': 'Clerk Desk',
+      'Exam Creation': 'Examination Desk',
+      'Paper Creation': 'Examination Desk',
+      'Paper Analysis': 'Examination Desk',
+      'Paper Selected': 'Examination Desk',
+      'Report Card Management': 'Examination Desk',
+      'Marks Management': 'Examination Desk',
+      'Teacher Management': 'Faculty Desk',
+      'Teacher Assignment': 'Faculty Desk',
+      'Employee Management': 'Employee Desk',
+      'Employee Assignment Management': 'Employee Desk',
+      'Student Management': 'Student Desk',
+      'Student Assigning': 'Student Desk',
+      'Sibling Assigning': 'Student Desk',
+    };
+    const permissions = roleAccess.permissions;
+    const legacyPageByName = {
+      'Finance Dashboard': 'Finance',
+      'Manual Finance': 'Finance',
+      'Manual Payroll': 'Payroll',
+    };
+    return permissions[pageName]
+      || permissions[parentByPage[pageName]]
+      || permissions[legacyPageByName[pageName]]
+      || 'none';
+  };
+  const employeeRoutes = pageRoutes.filter((page) =>
+    adminPageNames.has(page.name) &&
+    !protectedEmployeePages.has(page.name) &&
+    employeePageAccess(page.name) !== 'none'
+  );
+  const defaultEmployeeRoute = employeeRoutes[0];
+  const isEmployeePageAllowed = role !== 'employee' || (
+    roleAccess.status === 'loaded' &&
+    matchedRoute &&
+    employeeRoutes.some((page) => page.name === matchedRoute.name)
+  );
+
+  useLayoutEffect(() => {
+    if (role === 'employee') {
+      window.eraPhaseActiveEmployeePage = activePage;
+      return () => {
+        delete window.eraPhaseActiveEmployeePage;
+      };
+    }
+    return undefined;
+  }, [activePage, role]);
 
   useEffect(() => {
-    const desktopArchives = window.mgpsDesktop?.archives;
-    if (!desktopArchives) return undefined;
-    desktopArchives.getActive().then(setActiveDesktopSession).catch((error) => {
-      console.error('Unable to load active desktop session:', error);
-    });
-    return desktopArchives.onActiveChanged(setActiveDesktopSession);
-  }, []);
+    if (role !== 'employee') return undefined;
+    let isMounted = true;
+    setRoleAccess({ status: 'loading', permissions: {}, error: '' });
+
+    apiFetch('/auth/role-access')
+      .then((payload) => {
+        if (isMounted) {
+          setRoleAccess({
+            status: 'loaded',
+            permissions: payload.permissions || {},
+            error: '',
+          });
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setRoleAccess({ status: 'error', permissions: {}, error: error.message });
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [role, roleAccessRetry]);
 
   const handlePageChange = (pageName) => {
     const nextRoute = pageRoutes.find((page) => page.name === pageName);
@@ -323,48 +340,181 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   };
 
   useEffect(() => {
+    if (role === 'employee') {
+      if (roleAccess.status !== 'loaded' || !defaultEmployeeRoute) return;
+      const currentEmployeeRoute = employeeRoutes.find((page) => page.path === currentPath);
+      if (!currentEmployeeRoute) {
+        navigate(`/${role}/${defaultEmployeeRoute.path}`, { replace: true });
+      }
+      return;
+    }
     if (!matchedRoute) {
       navigate(`/${role}/${slugify(defaultPage)}`, { replace: true });
     }
-  }, [defaultPage, matchedRoute, navigate, role]);
+  }, [currentPath, defaultEmployeeRoute, defaultPage, employeeRoutes, matchedRoute, navigate, role, roleAccess.status]);
 
-  return (
-    <>
-      {activeDesktopSession && (
-        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-bold text-amber-950">
-          {activeDesktopSession.kind === 'snapshot' ? 'Read-only archived session' : 'Local archive mode'}: {activeDesktopSession.name}.
-          {activeDesktopSession.kind === 'snapshot'
-            ? ' Data is loaded from this computer; edits are disabled.'
-            : ' Module data is stored on this computer; cloud API features are blocked to protect the current session.'}
-        </div>
-      )}
-      <Layout
-        session={session}
-        onLogout={onLogout}
-        onPageChange={handlePageChange}
-        onStudentChange={onStudentChange}
-        currentActive={activePage}
-      >
-        <Suspense fallback={<div className="p-6 text-xs font-semibold text-[#555555]">Loading...</div>}>
+  let employeePageContent;
+  if (role === 'employee' && roleAccess.status === 'loading') {
+    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading designation access...</div>;
+  } else if (role === 'employee' && roleAccess.status === 'error') {
+    employeePageContent = (
+      <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
+        <p className="text-sm font-black text-red-800">Unable to load your designation permissions.</p>
+        <p className="mt-1 text-xs font-semibold text-red-700">{roleAccess.error}</p>
+        <button type="button" onClick={() => setRoleAccessRetry((value) => value + 1)} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">Try again</button>
+      </div>
+    );
+  } else if (role === 'employee' && !defaultEmployeeRoute) {
+    employeePageContent = (
+      <div className="glass-card rounded-2xl border border-amber-200 p-6">
+        <h1 className="text-sm font-black text-slate-900">No portal modules assigned</h1>
+        <p className="mt-2 text-xs font-semibold text-slate-600">Your designation has no module access yet. Ask an administrator to assign permissions in Roles Management.</p>
+      </div>
+    );
+  } else if (role === 'employee' && !isEmployeePageAllowed) {
+    employeePageContent = <div role="status" className="p-6 text-xs font-semibold text-slate-500">Opening your first permitted module...</div>;
+  } else {
+    const pageAccess = role === 'employee' ? employeePageAccess(activePage) : 'admin';
+    const pageRole = role === 'employee' && !employeeSpecificPages.has(activePage) ? 'admin' : role;
+    employeePageContent = (
+      <>
+        {role === 'employee' && pageAccess === 'read' && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[11px] font-bold text-amber-900">
+            Read-only access · Changes are disabled for this module.
+          </div>
+        )}
+        <fieldset disabled={role === 'employee' && pageAccess === 'read'} className="min-w-0 border-0 p-0">
           <ActivePage
             setActivePage={handlePageChange}
             session={session}
-            role={role}
+            role={pageRole}
             activePage={activePage}
           />
+        </fieldset>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Layout
+        session={session}
+        onLogout={IS_DESKTOP_ONCE_BUILD ? undefined : onLogout}
+        onPageChange={handlePageChange}
+        onStudentChange={onStudentChange}
+        currentActive={activePage}
+        rolePermissions={roleAccess.permissions}
+      >
+        <Suspense fallback={<div className="p-6 text-xs font-semibold text-[#555555]">Loading...</div>}>
+          {employeePageContent}
         </Suspense>
       </Layout>
     </>
   );
 }
 
+const DESKTOP_LICENSE_LOCK_MESSAGE = 'Session time out. Contact the administration of Era Phase.';
+
+function DesktopLicenseLock({ status, error, checking, onCheck }) {
+  return (
+    <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
+      <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white p-8 text-center shadow-2xl sm:p-10">
+        <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-amber-50 text-amber-700" aria-hidden="true">
+          <span className="text-2xl font-black">!</span>
+        </div>
+        <p className="text-[10px] font-black uppercase tracking-[.18em] text-slate-400">Era Phase desktop access</p>
+        <h1 className="mt-3 text-2xl font-black tracking-tight text-slate-900">
+          {status?.registered ? 'Desktop access is inactive' : 'Checking desktop licence'}
+        </h1>
+        <p role="status" className="mt-3 text-sm font-bold text-slate-700">
+          {status?.registered ? DESKTOP_LICENSE_LOCK_MESSAGE : 'The desktop licence service could not be checked.'}
+        </p>
+        {status?.reason && (
+          <p className="mt-2 text-xs font-semibold text-slate-500">
+            {status.reason === 'expired' ? 'This installation’s saved licence has expired.' :
+              status.reason === 'disabled' ? 'This installation is awaiting activation or renewal.' :
+                status.reason === 'clock_changed' ? 'The computer clock changed. Connect to the internet to verify the licence.' :
+                  status.reason === 'invalid_state' || status.reason === 'invalid_licence'
+                    ? 'The saved licence could not be verified. Contact Era Phase administration.'
+                    : ''}
+          </p>
+        )}
+        {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-semibold text-rose-800">{error}</p>}
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={checking}
+          className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-slate-900 px-5 text-xs font-black text-white hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"
+        >
+          {checking ? 'Checking activation…' : 'Check activation'}
+        </button>
+        <p className="mt-4 text-[10px] leading-relaxed text-slate-400">
+          An internet connection is required to register or refresh activation. A valid saved licence continues to work offline until its expiry.
+        </p>
+      </section>
+    </main>
+  );
+}
+
 function AppRoutes() {
   const navigate = useNavigate();
+  const isLicensedDesktopBuild = IS_SUBSCRIPTION_DESKTOP_BUILD;
   const [session, setSession] = useState(() => getStoredSession());
+  const [desktopLicense, setDesktopLicense] = useState(null);
+  const [licenseChecking, setLicenseChecking] = useState(false);
+  const [licenseError, setLicenseError] = useState('');
+  const [onceSessionLoading, setOnceSessionLoading] = useState(IS_DESKTOP_ONCE_BUILD);
+  const [onceSessionError, setOnceSessionError] = useState('');
+  const [onceSessionRetry, setOnceSessionRetry] = useState(0);
+  const onceSessionRequest = useRef(null);
 
-  useRealtimeBridge();
+  useRealtimeBridge(!isLicensedDesktopBuild || desktopLicense?.allowed === true);
+
+  const checkDesktopLicense = useCallback(async () => {
+    if (!isLicensedDesktopBuild) return;
+    setLicenseChecking(true);
+    try {
+      const cached = await apiFetch('/desktop/status');
+      setDesktopLicense(cached);
+      if (cached.registered) {
+        try {
+          await apiFetch('/desktop/refresh', { method: 'POST' });
+        } catch {
+          // A valid cached licence remains usable through temporary internet outages.
+        }
+        const latest = await apiFetch('/desktop/status');
+        setDesktopLicense(latest);
+      }
+      setLicenseError('');
+    } catch (error) {
+      setLicenseError(error.message || 'Desktop licence status could not be loaded.');
+      setDesktopLicense((current) => current?.allowed ? current : null);
+    } finally {
+      setLicenseChecking(false);
+    }
+  }, [isLicensedDesktopBuild]);
 
   useEffect(() => {
+    if (!isLicensedDesktopBuild) return undefined;
+    void checkDesktopLicense();
+    const timer = window.setInterval(() => { void checkDesktopLicense(); }, 30000);
+    const handleLicenseUpdate = () => { void checkDesktopLicense(); };
+    window.addEventListener('era-phase-desktop-license-updated', handleLicenseUpdate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('era-phase-desktop-license-updated', handleLicenseUpdate);
+    };
+  }, [checkDesktopLicense, isLicensedDesktopBuild]);
+
+  useEffect(() => {
+    if (!isLicensedDesktopBuild || !desktopLicense || desktopLicense.registered) return;
+    clearSession();
+    setSession(null);
+  }, [desktopLicense, isLicensedDesktopBuild]);
+
+  useEffect(() => {
+    if (IS_DESKTOP_ONCE_BUILD) return undefined;
+    if (isLicensedDesktopBuild && !desktopLicense?.allowed) return undefined;
     let isActive = true;
 
     fetchCurrentSession().then((serverSession) => {
@@ -381,7 +531,41 @@ function AppRoutes() {
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [desktopLicense?.allowed, isLicensedDesktopBuild]);
+
+  useEffect(() => {
+    if (!IS_DESKTOP_ONCE_BUILD) return undefined;
+    let isActive = true;
+    setOnceSessionLoading(true);
+    setOnceSessionError('');
+
+    if (!onceSessionRequest.current) {
+      onceSessionRequest.current = (async () => {
+        const serverSession = await fetchCurrentSession()
+          || await apiFetch('/auth/desktop-once-session', { method: 'POST' });
+        return saveSession(serverSession);
+      })();
+    }
+
+    onceSessionRequest.current
+      .then((nextSession) => {
+        if (!isActive) return;
+        if (!nextSession) throw new Error('The local administrator session could not be created.');
+        setSession(nextSession);
+      })
+      .catch((error) => {
+        onceSessionRequest.current = null;
+        if (!isActive) return;
+        clearSession();
+        setSession(null);
+        setOnceSessionError(error.message || 'Could not open the local ERP session.');
+      })
+      .finally(() => {
+        if (isActive) setOnceSessionLoading(false);
+      });
+
+    return () => { isActive = false; };
+  }, [onceSessionRetry]);
 
   useEffect(() => {
     const handleSessionUpdate = (event) => {
@@ -389,6 +573,10 @@ function AppRoutes() {
         setSession(event.detail);
       } else {
         setSession(null);
+        if (IS_DESKTOP_ONCE_BUILD) {
+          onceSessionRequest.current = null;
+          setOnceSessionRetry((value) => value + 1);
+        }
       }
     };
 
@@ -404,6 +592,7 @@ function AppRoutes() {
   };
 
   const handleLogout = async () => {
+    if (IS_DESKTOP_ONCE_BUILD) return;
     await logoutSession();
     clearSession();
     setSession(null);
@@ -425,10 +614,50 @@ function AppRoutes() {
 
   const homePath = session ? getDashboardPath(session.role) : '/login';
 
+  if (isLicensedDesktopBuild && (!desktopLicense || (desktopLicense.registered && !desktopLicense.allowed))) {
+    return (
+      <DesktopLicenseLock
+        status={desktopLicense}
+        error={licenseError}
+        checking={licenseChecking}
+        onCheck={() => { void checkDesktopLicense(); }}
+      />
+    );
+  }
+
+  if (IS_DESKTOP_ONCE_BUILD && (onceSessionLoading || !session)) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
+        <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white p-8 text-center shadow-2xl">
+          <h1 className="text-xl font-black text-slate-900">
+            {onceSessionLoading ? 'Opening Era Phase ERP' : 'Local ERP could not start'}
+          </h1>
+          {onceSessionLoading
+            ? <p role="status" className="mt-3 text-sm text-slate-600">Connecting to your local PostgreSQL database…</p>
+            : <>
+                <p role="alert" className="mt-3 text-sm text-rose-700">{onceSessionError}</p>
+                <button
+                  type="button"
+                  onClick={() => setOnceSessionRetry((value) => value + 1)}
+                  className="mt-5 rounded-xl bg-slate-900 px-5 py-3 text-xs font-black text-white"
+                >
+                  Retry
+                </button>
+              </>}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/" element={<Navigate to={homePath} replace />} />
-      <Route path="/login" element={<LoginRoute session={session} onLoginSuccess={handleLoginSuccess} />} />
+      <Route
+        path="/login"
+        element={IS_DESKTOP_ONCE_BUILD
+          ? <Navigate to={homePath} replace />
+          : <LoginRoute session={session} onLoginSuccess={handleLoginSuccess} />}
+      />
       <Route
         path="/admin/*"
         element={<ProtectedPortal allowedRole="admin" session={session} onLogout={handleLogout} onStudentChange={handleStudentChange} onPasswordChanged={handlePasswordChanged} />}
@@ -458,7 +687,6 @@ export default function App() {
   return (
     <BrowserRouter>
       <AppRoutes />
-      <DesktopUpdateNotice />
     </BrowserRouter>
   );
 }

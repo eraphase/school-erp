@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { IS_DESKTOP_BUILD } from '../components/common/runtimeMode';
 
-const PRODUCTION_API_BASE_URL = 'https://marigold-secondary-school-erp-system.onrender.com/api';
+const LOCAL_API_BASE_URL = 'http://127.0.0.1:5001/api';
 
 const normalizeApiBaseUrl = (value) => {
   const rawValue = String(value || '/api').trim().replace(/\/+$/, '');
@@ -23,16 +24,29 @@ const normalizeApiBaseUrl = (value) => {
   return rawValue.endsWith('/api') ? rawValue : `${rawValue}/api`;
 };
 
-const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
-const useProductionApiBaseUrl =
-  import.meta.env.PROD &&
-  (!configuredApiBaseUrl || configuredApiBaseUrl.trim().startsWith('/'));
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const isLocalApiUrl = (value) => {
+  try {
+    const hostname = new URL(value).hostname.replace(/^\[|\]$/g, '');
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  } catch {
+    return false;
+  }
+};
 
-export const API_BASE_URL = normalizeApiBaseUrl(
-  useProductionApiBaseUrl
-    ? PRODUCTION_API_BASE_URL
-    : configuredApiBaseUrl || '/api'
-);
+const configuredLocalApiUrl =
+  configuredApiBaseUrl && isLocalApiUrl(configuredApiBaseUrl);
+const configuredRelativeApiUrl = configuredApiBaseUrl?.startsWith('/');
+
+export const API_BASE_URL = IS_DESKTOP_BUILD
+  ? '/api'
+  : configuredLocalApiUrl
+    ? normalizeApiBaseUrl(configuredApiBaseUrl)
+    : configuredRelativeApiUrl
+      ? normalizeApiBaseUrl(configuredApiBaseUrl)
+      : import.meta.env.PROD
+        ? LOCAL_API_BASE_URL
+        : '/api';
 
 export const API_ORIGIN = (() => {
   if (typeof window === 'undefined') return '';
@@ -53,7 +67,19 @@ export const API_ORIGIN = (() => {
 // in a plain <img src> / <a href>, which cannot send an Authorization header.
 export const mediaUrl = (path) => (path ? `${API_ORIGIN}${path}` : '');
 
-const AUTH_STORAGE_KEY = 'mgps_erp_auth_session';
+const AUTH_STORAGE_KEY = 'erp_phase_school_auth_session';
+const ACADEMIC_SESSION_STORAGE_KEY = 'era_phase_academic_session';
+
+export const getAcademicSessionForRequest = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACADEMIC_SESSION_STORAGE_KEY) || 'null');
+    const auth = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+    const schoolId = auth?.schoolId || auth?.tenantId || '';
+    return saved?.schoolId === schoolId ? saved.sessionId : '';
+  } catch {
+    return '';
+  }
+};
 
 export const getAuthToken = () => {
   try {
@@ -65,7 +91,14 @@ export const getAuthToken = () => {
 
 export const withAuthHeaders = (headers = {}) => {
   const token = getAuthToken();
-  return token ? { ...headers, Authorization: `Bearer ${token}` } : headers;
+  const academicSessionId = getAcademicSessionForRequest();
+  return {
+    ...headers,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(academicSessionId
+      ? { 'X-era-phase-Academic-Session': academicSessionId }
+      : {}),
+  };
 };
 
 export const api = axios.create({
@@ -75,79 +108,21 @@ export const api = axios.create({
 
 api.interceptors.request.use(async (config) => {
   const token = getAuthToken();
-  const desktopArchives = typeof window !== 'undefined' ? window.mgpsDesktop?.archives : null;
-  const activeArchive = desktopArchives ? await desktopArchives.getActive() : null;
+  const employeePage = typeof window !== 'undefined' ? window.eraPhaseActiveEmployeePage : '';
 
-  if (activeArchive) {
-    const requestUrl = new URL(config.url || '/', config.baseURL || API_ORIGIN || window.location.origin);
-    const pathname = requestUrl.pathname;
-    const moduleStateMatch = pathname.match(/\/api\/module-state\/([^/]+)\/?$/);
-    const isExamState = pathname === '/api/examinations/state';
-
-    if (pathname.startsWith('/api/auth/')) {
-      if (token) {
-        config.headers = config.headers || {};
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-      return config;
-    }
-
-    if (
-      String(config.method || 'get').toLowerCase() === 'get' &&
-      ['/api/desktop-sessions/current-session', '/api/desktop-sessions/rollover-preview'].includes(pathname)
-    ) {
-      return config;
-    }
-
-    if (
-      (!moduleStateMatch && !isExamState) ||
-      !['get', 'put'].includes(String(config.method || 'get').toLowerCase())
-    ) {
-      throw new Error(
-        `This feature is not available in the local ${activeArchive.name} session. Online data was not changed.`
-      );
-    }
-
-    const method = String(config.method || 'get').toLowerCase();
-    if (method === 'put' && (activeArchive.kind !== 'past' || activeArchive.status !== 'draft')) {
-      throw new Error('Archived snapshots are read-only.');
-    }
-    const namespace = isExamState ? 'desktop-examination-state' : decodeURIComponent(moduleStateMatch[1]);
-
-    config.adapter = async (requestConfig) => {
-      if (method === 'get') {
-        const value = await desktopArchives.readCollection(activeArchive.id, namespace);
-        return {
-          data: isExamState ? value : { value },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config: requestConfig,
-          request: null,
-        };
-      }
-
-      const body = typeof requestConfig.data === 'string'
-        ? JSON.parse(requestConfig.data)
-        : requestConfig.data;
-      const value = body?.value ?? null;
-      const collectionValue = isExamState ? body?.state ?? null : value;
-      await desktopArchives.saveCollection(activeArchive.id, namespace, collectionValue);
-      return {
-        data: isExamState ? collectionValue : { value },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config: requestConfig,
-        request: null,
-      };
-    };
-    return config;
+  if (employeePage) {
+    config.headers = config.headers || {};
+    config.headers['X-era-phase-Portal-Page'] = employeePage;
   }
 
   if (token) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  const academicSessionId = getAcademicSessionForRequest();
+  if (academicSessionId) {
+    config.headers = config.headers || {};
+    config.headers['X-era-phase-Academic-Session'] = academicSessionId;
   }
   return config;
 });
@@ -156,14 +131,14 @@ api.interceptors.response.use(
   (response) => {
     if (response && response.status === 401) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent('mgps-erp-session-updated', { detail: null }));
+      window.dispatchEvent(new CustomEvent('era-phase-erp-session-updated', { detail: null }));
     }
     return response;
   },
   (error) => {
     if (error.response && error.response.status === 401) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent('mgps-erp-session-updated', { detail: null }));
+      window.dispatchEvent(new CustomEvent('era-phase-erp-session-updated', { detail: null }));
     }
     return Promise.reject(error);
   }
@@ -192,12 +167,20 @@ const normalizeApiPath = (path) => {
 };
 
 export const authFetch = async (url, options = {}) => {
+  const headers = { ...(options.headers || {}) };
+  const hasBody = options.body !== undefined && options.body !== null;
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const hasContentType = Object.keys(headers).some((name) => name.toLowerCase() === 'content-type');
+  if (hasBody && !isFormData && !hasContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+
   const response = await api.request({
     url: normalizeApiPath(url),
     method: options.method || 'GET',
     data: options.body,
     params: options.params,
-    headers: withAuthHeaders(options.headers || {}),
+    headers: withAuthHeaders(headers),
     validateStatus: () => true,
   });
 

@@ -1,6 +1,19 @@
 import { sortClassNames } from './masterData';
 
-const clean = (value = '') => String(value || '').trim();
+export const unwrapProfileValue = (value) => {
+  let normalized = value;
+  while (
+    normalized &&
+    typeof normalized === 'object' &&
+    !Array.isArray(normalized) &&
+    Object.prototype.hasOwnProperty.call(normalized, 'value')
+  ) {
+    normalized = normalized.value;
+  }
+  return normalized;
+};
+
+const clean = (value = '') => String(unwrapProfileValue(value) || '').trim();
 
 const firstValue = (...values) => values.find((value) => clean(value));
 
@@ -20,12 +33,12 @@ export const normalizeStudentProfile = (student = {}, index = 0) => {
   return {
     ...student,
     id: admissionNumber || clean(student.id) || `student-${index + 1}`,
-    displayName: displayName || `Student ${index + 1}`,
+    displayName,
     name: clean(student.name) || displayName,
     className,
     class: clean(student.class) || className,
     section: clean(firstValue(student.section, raw.section)),
-    rollNo: student.rollNo || raw.rollNo || index + 1,
+    rollNo: unwrapProfileValue(student.rollNo || raw.rollNo) || '',
     admissionNumber,
     fatherName: clean(firstValue(student.fatherName, raw.fatherName)),
     motherName: clean(firstValue(student.motherName, raw.motherName)),

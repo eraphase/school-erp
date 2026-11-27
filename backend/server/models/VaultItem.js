@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const vaultItemSchema = new mongoose.Schema(
+const vaultItemSchema = new postgres.Schema(
   {
     ownerUsername: {
       type: String,
@@ -67,6 +67,6 @@ const vaultItemSchema = new mongoose.Schema(
   }
 );
 
-const VaultItem = mongoose.models.VaultItem || mongoose.model('VaultItem', vaultItemSchema);
+const VaultItem = postgres.models.VaultItem || postgres.model('VaultItem', vaultItemSchema);
 
 export default VaultItem;

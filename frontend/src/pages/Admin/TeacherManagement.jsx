@@ -1,16 +1,19 @@
 import React, { useRef, useState } from 'react';
+import { IS_DESKTOP_BUILD } from '../../components/common/runtimeMode';
 import { read, utils } from '@e965/xlsx';
 import { UserCheck, MoreVertical, Edit2, UserX, Mail, Phone, BookOpen, GraduationCap, Search, X, Plus, Trash2, FileText, CheckCircle2, Download, Upload } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
+import { exportRosterData } from '../../components/common/rosterExport';
 import { buildTeacherImportRecord } from '../../utils/teacherBulkImport';
 
 const TeacherManagement = ({ role = 'admin' }) => {
   const canRemoveTeacher = role !== 'clerk';
   const { classNames, subjectsByClass } = useMasterData();
   // Master State for Teachers Database Directory
-  const [teachersList, setTeachersList] = useMongoState('admin-teacher-management-list', []);
-  const [classesDb, setClassesDb] = useMongoState('admin-class-management-classes', []);
+  const [teachersList, setTeachersList] = useModuleState('admin-teacher-management-list', []);
+  const [classesDb, setClassesDb] = useModuleState('admin-class-management-classes', []);
+  const [isExporting, setIsExporting] = useState(false);
   const bulkFileInputRef = useRef(null);
 
   // UI Interactive States
@@ -70,11 +73,25 @@ const TeacherManagement = ({ role = 'admin' }) => {
   const downloadTeacherTemplate = (format = 'xlsx') => {
     const extension = format === 'csv' ? 'csv' : 'xlsx';
     const link = document.createElement('a');
-    link.href = `/templates/mgps-teacher-bulk-import-template.${extension}`;
-    link.download = `mgps-teacher-bulk-import-template.${extension}`;
+    link.href = `/templates/era-phase-teacher-bulk-import-template.${extension}`;
+    link.download = `era-phase-teacher-bulk-import-template.${extension}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
+  };
+
+  const exportTeacherRecords = async () => {
+    setIsExporting(true);
+    try {
+      const result = await exportRosterData('teacher');
+      window.alert(
+        `Exported ${result.records} teacher records, ${result.attendanceRecords} attendance records, and ${result.examMarkSets} exam mark sets.`
+      );
+    } catch (error) {
+      window.alert(`Teacher export failed: ${error.message}`);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleBulkTeacherImport = async (event) => {
@@ -348,6 +365,18 @@ const TeacherManagement = ({ role = 'admin' }) => {
 
         <div className="flex flex-col gap-2 w-full md:w-auto">
           <div className="flex flex-wrap items-center gap-2">
+            {role === 'admin' && IS_DESKTOP_BUILD && (
+              <button
+                type="button"
+                onClick={exportTeacherRecords}
+                disabled={isExporting}
+                className="btn-primary flex items-center gap-1.5 transition-all px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-60"
+                title="Export complete teacher profiles, attendance and exam data"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isExporting ? 'Preparing export…' : 'Export Complete Data'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => downloadTeacherTemplate('xlsx')}

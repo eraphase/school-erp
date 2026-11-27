@@ -1,7 +1,7 @@
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 
-export const APPLICATION_STORAGE_KEY = 'mgps_erp_applications';
-export const APPLICATION_UPDATED_EVENT = 'mgps-erp-applications-updated';
+export const APPLICATION_STORAGE_KEY = 'erp_phase_school_applications';
+export const APPLICATION_UPDATED_EVENT = 'era-phase-erp-applications-updated';
 
 const APPLICATION_API_URL = `${API_BASE_URL}/applications`;
 const CLASS_APPROVAL_THRESHOLD = 80;

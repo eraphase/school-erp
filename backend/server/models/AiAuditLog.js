@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const aiAuditLogSchema = new mongoose.Schema(
+const aiAuditLogSchema = new postgres.Schema(
   {
     actionType: {
       type: String,
@@ -18,15 +18,15 @@ const aiAuditLogSchema = new mongoose.Schema(
       displayName: { type: String, trim: true, default: '' },
     },
     target: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     payload: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     result: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     error: {
@@ -41,6 +41,6 @@ const aiAuditLogSchema = new mongoose.Schema(
 );
 
 const AiAuditLog =
-  mongoose.models.AiAuditLog || mongoose.model('AiAuditLog', aiAuditLogSchema);
+  postgres.models.AiAuditLog || postgres.model('AiAuditLog', aiAuditLogSchema);
 
 export default AiAuditLog;

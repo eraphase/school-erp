@@ -42,11 +42,11 @@ export default function UsersManagementScreen() {
 
   const load = useCallback(async () => {
     // If we already have cached users, refresh in the background (no spinner).
-    if (!globalThis.__mgpsUsersCache) setLoading(true);
+    if (!globalThis.__eraPhaseUsersCache) setLoading(true);
     try {
       const payload = await apiRequest("/auth/users");
       const list = Array.isArray(payload) ? payload : payload?.users || [];
-      globalThis.__mgpsUsersCache = list;
+      globalThis.__eraPhaseUsersCache = list;
       setUsers(list);
     } catch (err) {
       banner.showError(err);
@@ -57,7 +57,7 @@ export default function UsersManagementScreen() {
 
   // Show cached users instantly on the very first render.
   useEffect(() => {
-    const cached = globalThis.__mgpsUsersCache;
+    const cached = globalThis.__eraPhaseUsersCache;
     if (Array.isArray(cached) && cached.length) {
       setUsers(cached);
       setLoading(false);

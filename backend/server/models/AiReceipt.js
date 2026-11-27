@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const aiReceiptSchema = new mongoose.Schema(
+const aiReceiptSchema = new postgres.Schema(
   {
     receiptNo: {
       type: String,
@@ -34,11 +34,11 @@ const aiReceiptSchema = new mongoose.Schema(
       default: 'AI Assistant',
     },
     familyDetails: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     breakdown: {
-      type: [mongoose.Schema.Types.Mixed],
+      type: [postgres.Schema.Types.Mixed],
       default: [],
     },
     generatedBy: {
@@ -59,6 +59,6 @@ const aiReceiptSchema = new mongoose.Schema(
 );
 
 const AiReceipt =
-  mongoose.models.AiReceipt || mongoose.model('AiReceipt', aiReceiptSchema);
+  postgres.models.AiReceipt || postgres.model('AiReceipt', aiReceiptSchema);
 
 export default AiReceipt;

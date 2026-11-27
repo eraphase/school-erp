@@ -5,7 +5,7 @@ import BoardResultFile from '../models/BoardResultFile.js';
 import BoardExamAccess from '../models/BoardExamAccess.js';
 import BoardTimetableFile from '../models/BoardTimetableFile.js';
 import BoardStudentResultFile from '../models/BoardStudentResultFile.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { requireRole } from '../middleware/auth.js';
 import { createNotification } from '../utils/notify.js';
@@ -24,9 +24,9 @@ const router = express.Router();
 // Cloudinary storage folders + a deterministic public_id builder per board
 // collection. The public_id is derived from each record's natural identity key
 // so a re-upload overwrites the same asset instead of orphaning it.
-const BOARD_RESULT_FOLDER = 'mgps/board-results';
-const BOARD_STUDENT_RESULT_FOLDER = 'mgps/board-student-results';
-const BOARD_TIMETABLE_FOLDER = 'mgps/board-timetables';
+const BOARD_RESULT_FOLDER = 'Era Phase/board-results';
+const BOARD_STUDENT_RESULT_FOLDER = 'Era Phase/board-student-results';
+const BOARD_TIMETABLE_FOLDER = 'Era Phase/board-timetables';
 
 const cloudSlug = (...parts) =>
   parts
@@ -63,11 +63,11 @@ const boardStudentResultUpload = multer({
 });
 
 // Emit both realtime event names so existing web listeners
-// (mgps-erp-examination-updated) keep working alongside the
-// new workflow event (mgps-erp-examinations-updated).
+// (era-phase-erp-examination-updated) keep working alongside the
+// new workflow event (era-phase-erp-examinations-updated).
 const broadcastExaminationsUpdated = () => {
-  emitRealtimeEvent('mgps-erp-examinations-updated');
-  emitRealtimeEvent('mgps-erp-examination-updated');
+  emitRealtimeEvent('era-phase-erp-examinations-updated');
+  emitRealtimeEvent('era-phase-erp-examination-updated');
 };
 
 const nowIso = () => new Date().toISOString();
@@ -90,8 +90,8 @@ const EMPTY_EXAMINATION_STATE = {
   ],
 };
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -114,9 +114,98 @@ const normalizeState = (state = {}) => ({
     : EMPTY_EXAMINATION_STATE.gradeScale,
 });
 
-router.get('/state', ensureMongo, async (_request, response) => {
+const employeeExamFields = {
+  'Exam Creation': ['exams', 'gradeScale'],
+  'Paper Creation': ['exams', 'papers'],
+  'Paper Analysis': ['exams', 'papers', 'marks'],
+  'Paper Selected': ['exams', 'papers'],
+  'Report Card Management': ['exams', 'schedules', 'marks', 'gradeScale'],
+  'Marks Management': ['exams', 'marks', 'gradeScale'],
+};
+
+const filterEmployeeExamState = (state, page) => {
+  const normalized = normalizeState(state);
+  const allowedFields = new Set(employeeExamFields[page] || []);
+  return Object.fromEntries(
+    Object.entries(normalized).map(([key, value]) => [
+      key,
+      allowedFields.has(key) ? value : key === 'gradeScale' ? EMPTY_EXAMINATION_STATE.gradeScale : [],
+    ])
+  );
+};
+
+router.use((request, response, next) => {
+  if (request.auth?.role !== 'employee') {
+    next();
+    return;
+  }
+
+  const sendJson = response.json.bind(response);
+  response.json = (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return sendJson(payload);
+    }
+    if (payload.state && typeof payload.state === 'object') {
+      return sendJson({
+        ...payload,
+        state: filterEmployeeExamState(payload.state, request.designationPermissionPage),
+      });
+    }
+    if (['exams', 'papers', 'schedules', 'marks', 'boardClasses', 'boardResults'].some((key) => key in payload)) {
+      return sendJson(filterEmployeeExamState(payload, request.designationPermissionPage));
+    }
+    return sendJson(payload);
+  };
+  next();
+});
+
+router.get('/state', ensurePostgres, async (request, response) => {
   const record = await ExaminationState.findOne().sort({ updatedAt: -1 });
-  response.json(record ? normalizeState(record.state) : EMPTY_EXAMINATION_STATE);
+  const state = record ? normalizeState(record.state) : EMPTY_EXAMINATION_STATE;
+  if (request.auth?.role === 'student') {
+    const profiles = Array.isArray(request.auth.studentProfiles) ? request.auth.studentProfiles : [];
+    const requestedAdmission = String(request.query.admissionNumber || '').trim().toUpperCase();
+    const student = requestedAdmission
+      ? profiles.find((profile) =>
+          String(profile?.admissionNumber || profile?.id || '').trim().toUpperCase() === requestedAdmission
+        )
+      : request.auth.activeStudent || profiles[0] || null;
+
+    if (requestedAdmission && !student) {
+      response.status(403).json({ message: 'You do not have access to this student profile.' });
+      return;
+    }
+
+    const studentIdentifiers = new Set(
+      [student?.id, student?.admissionNumber, student?.displayName]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean)
+    );
+    const belongsToStudent = (row = {}) =>
+      [row.studentId, row.admissionNumber, row.studentName]
+        .some((value) => studentIdentifiers.has(String(value || '').trim()));
+    const marks = state.marks
+      .map((record) => ({
+        ...record,
+        rows: (Array.isArray(record.rows) ? record.rows : []).filter(belongsToStudent),
+      }))
+      .filter((record) => record.rows.length > 0);
+
+    response.json({
+      ...state,
+      papers: [],
+      schedules: [],
+      marks,
+      deliveries: [],
+      boardClasses: state.boardClasses.includes(student?.className) ? [student.className] : [],
+      boardResults: state.boardResults.filter(belongsToStudent),
+    });
+    return;
+  }
+
+  response.json(request.auth?.role === 'employee'
+    ? filterEmployeeExamState(state, request.designationPermissionPage)
+    : state);
 });
 
 // Diff the previous vs next examination state and fire student-facing
@@ -195,18 +284,27 @@ const notifyExamStateChanges = async (prevState, nextState) => {
   }
 };
 
-router.put('/state', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
-  const nextState = normalizeState(request.body.state);
+router.put('/state', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+  const submittedState = normalizeState(request.body.state);
 
   // Snapshot the previous state so we can detect newly-entered marks / schedules.
   const existing = await ExaminationState.findOne().sort({ updatedAt: -1 });
   const prevState = existing ? normalizeState(existing.state) : { ...EMPTY_EXAMINATION_STATE };
+  const allowedFields = employeeExamFields[request.designationPermissionPage];
+  const nextState = request.auth?.role === 'employee' && allowedFields
+    ? {
+        ...prevState,
+        ...Object.fromEntries(allowedFields.map((field) => [field, submittedState[field]])),
+      }
+    : submittedState;
 
   const record = await ExaminationState.findOneAndUpdate(
     {},
     {
       state: nextState,
-      updatedBy: request.body.updatedBy || '',
+      updatedBy: request.auth?.role === 'employee'
+        ? request.auth.username
+        : request.body.updatedBy || '',
     },
     {
       upsert: true,
@@ -222,7 +320,7 @@ router.put('/state', ensureMongo, requireRole('admin', 'clerk', 'teacher'), asyn
     console.error('[examinations] state-change notify failed:', { name: error?.name, code: error?.code });
   }
 
-  emitRealtimeEvent('mgps-erp-examination-updated');
+  emitRealtimeEvent('era-phase-erp-examination-updated');
   response.json(normalizeState(record.state));
 });
 
@@ -235,7 +333,7 @@ router.put('/state', ensureMongo, requireRole('admin', 'clerk', 'teacher'), asyn
 //
 // Both routes read the singleton ExaminationState doc, mutate the matching
 // paper by id, mark the mixed `state` field dirty, save, and broadcast
-// mgps-erp-examinations-updated so web + mobile clients refetch.
+// era-phase-erp-examinations-updated so web + mobile clients refetch.
 // -----------------------------------------------------------------------------
 
 // Locate the singleton state doc + the paper we're mutating. Returns
@@ -261,7 +359,7 @@ const loadPaper = async (paperId, response) => {
 
 router.patch(
   '/papers/:id/submit-for-approval',
-  ensureMongo,
+  ensurePostgres,
   requireRole('teacher', 'admin', 'clerk'),
   async (request, response) => {
     const paperId = request.params.id;
@@ -322,7 +420,7 @@ router.patch(
 
 router.patch(
   '/papers/:id/admin-decision',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin'),
   async (request, response) => {
     const paperId = request.params.id;
@@ -417,7 +515,7 @@ const loadExaminationRecord = async () => {
 
 router.post(
   '/board-results',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   boardResultUpload.single('resultPdf'),
   async (request, response) => {
@@ -487,7 +585,7 @@ router.post(
         return;
       }
     } else {
-      storageFields = { storage: 'mongo', publicId: '', resourceType: '', fileData: file.buffer };
+      storageFields = { storage: 'postgres', publicId: '', resourceType: '', fileData: file.buffer };
     }
 
     await BoardResultFile.create({
@@ -531,7 +629,7 @@ router.post(
 
 // Any authenticated user can pull a published PDF. Returned as a data URL so
 // the same shape works for web (open in new tab) and mobile (base64 → file).
-router.get('/board-results/:id/pdf', ensureMongo, async (request, response) => {
+router.get('/board-results/:id/pdf', ensurePostgres, async (request, response) => {
   const file = await BoardResultFile.findOne({ resultId: request.params.id });
   if (!file) {
     response.status(404).json({ message: 'Board result PDF not found.' });
@@ -571,7 +669,7 @@ router.get('/board-results/:id/pdf', ensureMongo, async (request, response) => {
 
 router.delete(
   '/board-results/:id',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin'),
   async (request, response) => {
     const record = await ExaminationState.findOne().sort({ updatedAt: -1 });
@@ -628,7 +726,7 @@ router.delete(
 // Clerk requests access → upsert their record to 'requested' and page admins.
 router.post(
   '/board-access/request',
-  ensureMongo,
+  ensurePostgres,
   requireRole('clerk'),
   async (request, response) => {
     const clerkUsername = request.auth?.username || '';
@@ -664,7 +762,7 @@ router.post(
 // Admin grants access → set the clerk's record to 'approved' and notify them.
 router.post(
   '/board-access/grant',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin'),
   async (request, response) => {
     const clerkUsername = String(request.body?.clerkUsername || '').trim();
@@ -702,7 +800,7 @@ router.post(
 // Admin revokes access → reset the clerk's record to 'none'.
 router.post(
   '/board-access/revoke',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin'),
   async (request, response) => {
     const clerkUsername = String(request.body?.clerkUsername || '').trim();
@@ -731,7 +829,7 @@ router.post(
 // an admin gets the full list so they can see/grant pending requests.
 router.get(
   '/board-access/status',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     if (request.auth?.role === 'admin') {
@@ -759,7 +857,7 @@ router.get(
 // class's students. The binary lives in BoardTimetableFile; one per pair.
 router.post(
   '/board-timetable',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   boardTimetableUpload.single('file'),
   async (request, response) => {
@@ -812,7 +910,7 @@ router.post(
         return;
       }
     } else {
-      storageFields = { storage: 'mongo', publicId: '', resourceType: '', data: file.buffer };
+      storageFields = { storage: 'postgres', publicId: '', resourceType: '', data: file.buffer };
     }
 
     const record = await BoardTimetableFile.findOneAndUpdate(
@@ -853,7 +951,7 @@ router.post(
 );
 
 // Metadata listing (no Buffer) for a class/exam so the UI can show what exists.
-router.get('/board-timetable', ensureMongo, async (request, response) => {
+router.get('/board-timetable', ensurePostgres, async (request, response) => {
   const filter = {};
   const className = String(request.query?.className || '').trim();
   const examId = String(request.query?.examId || '').trim();
@@ -867,7 +965,7 @@ router.get('/board-timetable', ensureMongo, async (request, response) => {
 });
 
 // Fetch the timetable PDF bytes for a class/exam, or 404.
-router.get('/board-timetable/:className/:examId', ensureMongo, async (request, response) => {
+router.get('/board-timetable/:className/:examId', ensurePostgres, async (request, response) => {
   const file = await BoardTimetableFile.findOne({
     className: request.params.className,
     examId: request.params.examId,
@@ -907,7 +1005,7 @@ router.get('/board-timetable/:className/:examId', ensureMongo, async (request, r
 
 router.delete(
   '/board-timetable/:id',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const existing = await BoardTimetableFile.findOne({ _id: request.params.id }).select(
@@ -937,7 +1035,7 @@ const BOARD_STUDENT_RESULT_TYPES = ['application/pdf', 'image/jpeg', 'image/png'
 // Upload/replace one student's final board result and notify that student.
 router.post(
   '/board-student-result',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   boardStudentResultUpload.single('file'),
   async (request, response) => {
@@ -992,7 +1090,7 @@ router.post(
         return;
       }
     } else {
-      storageFields = { storage: 'mongo', publicId: '', resourceType: '', data: file.buffer };
+      storageFields = { storage: 'postgres', publicId: '', resourceType: '', data: file.buffer };
     }
 
     const record = await BoardStudentResultFile.findOneAndUpdate(
@@ -1039,7 +1137,7 @@ router.post(
 // can show which students already have a result.
 router.get(
   '/board-student-result',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const filter = {};
@@ -1058,7 +1156,7 @@ router.get(
 // A student fetches their OWN result. Resolve their admission number(s) from
 // request.auth (same source student routes use) and only serve a file that
 // belongs to them. Admin/clerk may pass admissionNumber to fetch any student's.
-router.get('/board-student-result/me/:examId', ensureMongo, async (request, response) => {
+router.get('/board-student-result/me/:examId', ensurePostgres, async (request, response) => {
   const role = request.auth?.role;
   const examId = request.params.examId;
 
@@ -1131,7 +1229,7 @@ router.get('/board-student-result/me/:examId', ensureMongo, async (request, resp
 // Fetch a specific student's result bytes by admission number + exam, or 404.
 router.get(
   '/board-student-result/:admissionNumber/:examId',
-  ensureMongo,
+  ensurePostgres,
   async (request, response) => {
     const file = await BoardStudentResultFile.findOne({
       admissionNumber: request.params.admissionNumber,
@@ -1173,7 +1271,7 @@ router.get(
 
 router.delete(
   '/board-student-result/:id',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const existing = await BoardStudentResultFile.findOne({ _id: request.params.id }).select(

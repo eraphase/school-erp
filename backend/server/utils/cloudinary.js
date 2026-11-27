@@ -1,6 +1,6 @@
 import { v2 as cloudinary } from 'cloudinary';
 import { createHash, randomUUID } from 'node:crypto';
-import { getPostgresPool, isDatabaseConnected } from '../db.js';
+import { getCurrentTenantId, getPostgresPool, isDatabaseConnected } from '../db.js';
 import { getCachedAsset, setCachedAsset, invalidateCachedAsset } from './assetCache.js';
 
 // ---------------------------------------------------------------------------
@@ -41,6 +41,8 @@ const configure = () => {
 
   configured = false;
 };
+const cacheKeyFor = (resourceType, publicId) =>
+  `${getCurrentTenantId() || 'unscoped'}:${resourceType}:${publicId}`;
 
 configure();
 
@@ -55,7 +57,7 @@ export const resourceTypeForMime = () => 'raw';
 
 // Store a Buffer in PostgreSQL.
 // Returns { publicId, resourceType, bytes, format } or throws.
-export const uploadBuffer = (buffer, { folder = 'mgps', publicId, mimeType } = {}) =>
+export const uploadBuffer = (buffer, { folder = 'Era Phase', publicId, mimeType } = {}) =>
   new Promise((resolve, reject) => {
     if (!isDatabaseConnected()) {
       reject(new Error('PostgreSQL file storage is not connected.'));
@@ -73,7 +75,7 @@ export const uploadBuffer = (buffer, { folder = 'mgps', publicId, mimeType } = {
            original_filename, format, mime_type, byte_size, sha256, created_at,
            source_metadata, data
          ) VALUES ($1, $2, $3, $4, 'postgres', $5, $6, $7, $8, $9, now(), $10::jsonb, $11)
-         ON CONFLICT (resource_type, delivery_type, public_id) DO UPDATE SET
+         ON CONFLICT (school_id, resource_type, delivery_type, public_id) DO UPDATE SET
            asset_folder = EXCLUDED.asset_folder,
            original_filename = EXCLUDED.original_filename,
            format = EXCLUDED.format,
@@ -98,7 +100,7 @@ export const uploadBuffer = (buffer, { folder = 'mgps', publicId, mimeType } = {
         ]
       )
       .then(() => {
-        invalidateCachedAsset(`${resourceType}:${id}`);
+        invalidateCachedAsset(cacheKeyFor(resourceType, id));
         resolve({ publicId: id, resourceType, bytes: bytes.length, format: mimeType?.split('/')[1] || '' });
       })
       .catch(reject);
@@ -132,7 +134,7 @@ export const streamAssetToResponse = async (
 // Read file bytes from PostgreSQL first, then fall back to Cloudinary for
 // legacy references that have not been imported.
 export const fetchAssetBuffer = async (publicId, resourceType = 'raw') => {
-  const key = `${resourceType}:${publicId}`;
+  const key = cacheKeyFor(resourceType, publicId);
   if (resourceType === 'postgres') {
     const result = await getPostgresPool().query(
       `SELECT data FROM public.cloudinary_assets
@@ -172,7 +174,7 @@ export const fetchAssetBuffer = async (publicId, resourceType = 'raw') => {
 
 // Best-effort delete — never let a storage cleanup failure break the request.
 export const deleteAsset = async (publicId, resourceType = 'raw') => {
-  invalidateCachedAsset(`${resourceType}:${publicId}`);
+  invalidateCachedAsset(cacheKeyFor(resourceType, publicId));
   if (!publicId) return;
   if (resourceType === 'postgres') {
     await getPostgresPool().query(

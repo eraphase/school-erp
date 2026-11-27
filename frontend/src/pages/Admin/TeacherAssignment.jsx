@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserSquare2, Plus, Trash2, GraduationCap, Briefcase, FileText, Upload, BookOpen } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 
 const TeacherAssignment = () => {
@@ -29,9 +29,9 @@ const TeacherAssignment = () => {
     assignedClassTeacherFor: ''
   });
 
-  const [, setTeachersDb] = useMongoState('admin-teacher-management-list', []);
-  const [, setClassesDb] = useMongoState('admin-class-management-classes', []);
-  const [roleDocuments, , documentState] = useMongoState('admin-document-requirements', { Teacher: [] });
+  const [, setTeachersDb] = useModuleState('admin-teacher-management-list', []);
+  const [, setClassesDb] = useModuleState('admin-class-management-classes', []);
+  const [roleDocuments, , documentState] = useModuleState('admin-document-requirements', { Teacher: [] });
   const teacherDocuments = Array.isArray(roleDocuments?.Teacher) ? roleDocuments.Teacher : [];
 
   // Native Standard Inputs Mutator

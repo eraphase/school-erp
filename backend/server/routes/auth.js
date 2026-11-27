@@ -1,11 +1,15 @@
 import express from 'express';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { randomInt } from 'crypto';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
-import { isMongoConnected } from '../db.js';
+import ModuleState from '../models/ModuleState.js';
+import { getControlPostgresPool, isPostgresConnected, runWithPostgresPool } from '../db.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
+import { withSchoolCode } from '../utils/tenantContext.js';
+import { desktopLicenseManager } from '../utils/desktopLicense.js';
 import {
   buildMailErrorPayload,
   closeMailTransporter,
@@ -13,14 +17,45 @@ import {
   getMailConfig,
   getSenderAddress,
   logSmtpError,
+  sendEmailDirect,
 } from '../utils/mailer.js';
 import {
   createPasswordHash,
   listIdentityUsers,
   verifyPassword,
 } from '../utils/identity.js';
+import {
+  DESIGNATIONS_NAMESPACE,
+  ROLE_PERMISSIONS_NAMESPACE,
+} from '../utils/rolePermissions.js';
 
 const router = express.Router();
+
+const ROLE_PERMISSION_KEYS = new Set([
+  'Dashboard', 'AI Assistant', 'Academic Calender', 'Application', 'Assignment', 'Attendance',
+  'Admin Management', 'Roles Management', 'Class Desk', 'Class Management', 'Class Preferences',
+  'Section Management', 'Stream Management',
+  'Stock Management', 'Stock Dashboard', 'Stock Item Register', 'Stock Categories',
+  'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger',
+  'Library Management', 'Library Dashboard', 'Book Catalogue', 'Library Members',
+  'Issue & Return', 'Circulation Ledger', 'Fine Management', 'Library Settings',
+  'Hostel Management', 'Hostel Dashboard', 'Hostel Register', 'Room Management',
+  'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger',
+  'Finance and Payroll Module', 'Finance Dashboard', 'Manual Finance', 'Manual Payroll',
+  'Online Fee Payments', 'Payment Transactions',
+  'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk',
+  'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected',
+  'Report Card Management', 'Marks Management', 'Finance', 'Payroll', 'Timetable',
+  'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
+  'Employee Management', 'Employee Assignment Management', 'Id Card',
+  'Transfer Certificate', 'Study Certificate', 'Leave Requests', 'Meetings', 'Notices',
+  'Profile', 'Student Desk', 'Student Management', 'Student Assigning', 'Sibling Assigning',
+  'Users Management', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
+]);
+const ADMIN_ONLY_PERMISSION_KEYS = new Set([
+  'Admin Management', 'Roles Management', 'Users Management',
+  'Employee Assignment Management', 'Settings',
+]);
 
 // Rate limits: block credential-stuffing on /login and OTP abuse on password reset.
 const loginLimiter = rateLimit({
@@ -37,6 +72,20 @@ const otpLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Too many OTP requests. Please wait a minute.' },
 });
+const activationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many setup attempts. Wait 15 minutes and try again.' },
+});
+const desktopRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many registration attempts. Wait 15 minutes and try again.' },
+});
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -46,6 +95,12 @@ const upload = multer({
 const passwordRevealOtps = new Map();
 const OTP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OTP_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_STUDENT_PREFERENCES = {
+  emailAlerts: true,
+  smsAlerts: true,
+  assignmentReminders: true,
+  meetingReminders: true,
+};
 
 const generatePasswordAccessOtp = () =>
   Array.from({ length: 8 }, () => OTP_ALPHABET[randomInt(0, OTP_ALPHABET.length)]).join('');
@@ -86,21 +141,20 @@ const sendMail = async ({ to, subject, text }) => {
   }
 };
 
-const sendCredentialMail = (transporter, mailConfig, user, email) =>
-  transporter.sendMail({
-    from: getSenderAddress(mailConfig),
+const sendCredentialMail = (mailConfig, user, email) =>
+  sendEmailDirect({
     to: email,
-    subject: `MGPS ERP login credentials - ${user.username}`,
+    subject: `Era Phase ERP login credentials - ${user.username}`,
     text: buildCredentialMessage(user),
-  });
+  }, mailConfig);
 
 const handleMailError = (response, error) => {
   const failure = buildMailErrorPayload(error);
   response.status(failure.status).json(failure.body);
 };
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -113,6 +167,7 @@ const ensureMongo = (_request, response, next) => {
 const detectRoleFromUsername = (username = '') => {
   const upperUsername = username.trim().toUpperCase();
 
+  if (upperUsername === 'DEMO') return 'admin';
   if (upperUsername.startsWith('ADM-')) return 'admin';
   if (upperUsername.startsWith('CLK-')) return 'clerk';
   if (upperUsername.startsWith('TCH-')) return 'teacher';
@@ -159,13 +214,29 @@ const normalizeAdminUsername = (value = '') => {
   return raw.startsWith('ADM-') ? raw : `ADM-${raw}`;
 };
 
+const isDesktopMode = () => process.env.ERA_DESKTOP_MODE === 'true';
+const isDesktopOnceMode = () =>
+  process.env.ERA_DESKTOP_MODE === 'true' && process.env.ERA_DESKTOP_ONCE === 'true';
+
+const getDesktopAdminUsername = (displayName) => {
+  const firstName = displayName.split(' ')[0]
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-_.]+|[-_.]+$/g, '')
+    .slice(0, 60)
+    .toUpperCase();
+  return firstName ? `ADM-${firstName}` : '';
+};
+
 const buildAdminPayload = (body = {}) => {
   const username = normalizeAdminUsername(body.username);
   const displayName = String(body.displayName || body.name || '').trim();
   const email = String(body.email || '').trim();
   const mobile = String(body.mobile || body.phone || '').trim();
   const designation = String(body.designation || 'Administrator').trim();
-  const initialPassword = String(body.password || body.initialPassword || `${username}@MGPS`);
+  const initialPassword = String(body.password || body.initialPassword || `${username}@EraPhase`);
 
   return {
     username,
@@ -184,7 +255,7 @@ const buildCredentialMessage = (user = {}) => {
   return [
     `Dear ${user.displayName || user.username},`,
     '',
-    'Your MGPS ERP login credentials are:',
+    'Your Era Phase ERP login credentials are:',
     `Username: ${user.username}`,
     `Password: ${password || 'Please contact the school office to reset your password.'}`,
     '',
@@ -196,16 +267,18 @@ const buildCredentialMessage = (user = {}) => {
     'If you are asked to change this password after login, please set a new private password immediately.',
     '',
     'Regards,',
-    'MGPS ERP Portal',
+    'Era Phase ERP Portal',
   ].filter((line) => line !== '').join('\n');
 };
 
-const toSessionPayload = (user) => {
+const toSessionPayload = (user, school) => {
   const profile = user.profile || {};
   const displayName = profile.displayName || user.displayName || user.username;
   const session = {
     username: user.username,
     role: user.role,
+    schoolId: school.id,
+    schoolCode: school.school_code,
     displayName,
     accountDisplayName: profile.accountDisplayName || displayName,
     allottedClasses: Array.isArray(profile.allottedClasses) ? profile.allottedClasses : [],
@@ -216,7 +289,7 @@ const toSessionPayload = (user) => {
     assignedClassTeacherFor: profile.teacherProfile?.assignedClassTeacherFor || profile.assignedClassTeacherFor || '',
     photoDataUrl: profile.photoDataUrl || '',
     createdAt: new Date().toISOString(),
-    token: createAuthToken(user),
+    token: createAuthToken(user, school),
     mustChangePassword: Boolean(user.profile?.forcePasswordChange),
   };
 
@@ -231,6 +304,12 @@ const toSessionPayload = (user) => {
     session.isSiblingAccount = studentProfiles.length > 1;
     session.displayName = session.activeStudent?.displayName || displayName;
     session.photoDataUrl = profile.photoDataUrl || session.activeStudent?.photoDataUrl || '';
+    session.studentPreferences = {
+      ...DEFAULT_STUDENT_PREFERENCES,
+      ...(profile.studentPreferences && typeof profile.studentPreferences === 'object'
+        ? profile.studentPreferences
+        : {}),
+    };
   }
 
   return session;
@@ -267,14 +346,359 @@ const persistSessionAuth = (request, payload, response) => {
   });
 };
 
-router.post('/login', loginLimiter, ensureMongo, async (request, response) => {
+router.get('/desktop-registration-status', ensurePostgres, async (_request, response, next) => {
+  if (!isDesktopMode() || isDesktopOnceMode()) {
+    response.status(404).json({ message: 'This endpoint is available only in the desktop app.' });
+    return;
+  }
+
+  try {
+    const localSchool = await getControlPostgresPool().query(
+      `SELECT id, admin_activated_at, school_name, admin_name, admin_email, admin_phone, city, state
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1)
+       LIMIT 1`,
+      ['LOCAL']
+    );
+    if (!localSchool.rowCount) {
+      response.json({ registrationRequired: true });
+      return;
+    }
+
+    const adminCount = await runWithSchoolCode('LOCAL', () =>
+      User.countDocuments({ role: 'admin' })
+    );
+    const license = desktopLicenseManager().status();
+    response.json({
+      registrationRequired: adminCount === 0,
+      enrollmentRequired: adminCount > 0 && !license.registered,
+      schoolDetails: adminCount > 0 ? {
+        schoolName: localSchool.rows[0].school_name,
+        adminName: localSchool.rows[0].admin_name,
+        email: localSchool.rows[0].admin_email,
+        phone: localSchool.rows[0].admin_phone,
+        city: localSchool.rows[0].city,
+        state: localSchool.rows[0].state,
+      } : null,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/enroll-desktop-installation', desktopRegistrationLimiter, ensurePostgres, async (request, response, next) => {
+  if (!isDesktopMode() || isDesktopOnceMode()) {
+    response.status(404).json({ message: 'This endpoint is available only in the desktop app.' });
+    return;
+  }
+
+  const username = String(request.body?.username || '').trim().toUpperCase();
+  const password = String(request.body?.password || '');
+  const schoolName = String(request.body?.schoolName || '').trim();
+  const city = String(request.body?.city || '').trim();
+  const state = String(request.body?.state || '').trim();
+  if (!username || !password || schoolName.length < 2 || schoolName.length > 160 ||
+      !city || city.length > 100 || !state || state.length > 100) {
+    response.status(400).json({ message: 'Enter your administrator credentials and complete school name, city and state.' });
+    return;
+  }
+
+  try {
+    if (desktopLicenseManager().status().registered) {
+      response.status(409).json({ message: 'This desktop installation is already registered.' });
+      return;
+    }
+    const schoolResult = await getControlPostgresPool().query(
+      `SELECT school_name, admin_name, admin_email, admin_phone
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1)
+       LIMIT 1`,
+      ['LOCAL']
+    );
+    if (!schoolResult.rowCount) {
+      response.status(409).json({ message: 'Register the local school administrator before enrolling this installation.' });
+      return;
+    }
+    const admin = await withSchoolCode('LOCAL', () =>
+      User.findOne({ username, role: 'admin', isActive: true })
+    );
+    if (!admin || !verifyPassword(password, admin.passwordHash)) {
+      response.status(401).json({ message: 'Administrator username or password is invalid.' });
+      return;
+    }
+    const school = schoolResult.rows[0];
+    await desktopLicenseManager().register({
+      schoolName,
+      adminName: school.admin_name || admin.displayName,
+      email: school.admin_email || admin.profile?.email || '',
+      phone: school.admin_phone || admin.profile?.mobile || '',
+      city,
+      state,
+    });
+    response.json({
+      message: 'This desktop installation has been registered. Contact Era Phase administration to activate access.',
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+router.post('/register-desktop-admin', desktopRegistrationLimiter, ensurePostgres, async (request, response, next) => {
+  if (!isDesktopMode() || isDesktopOnceMode()) {
+    response.status(404).json({ message: 'This endpoint is available only in the desktop app.' });
+    return;
+  }
+
+  const displayName = String(request.body?.name || '').trim().replace(/\s+/g, ' ');
+  const email = String(request.body?.email || '').trim().toLowerCase();
+  const mobile = String(request.body?.mobile || '').trim();
+  const password = String(request.body?.password || '');
+  const confirmPassword = String(request.body?.confirmPassword || '');
+  const username = getDesktopAdminUsername(displayName);
+  const normalizedMobile = mobile.replace(/[\s()+.-]/g, '');
+  const schoolName = String(request.body?.schoolName || '').trim();
+  const city = String(request.body?.city || '').trim();
+  const state = String(request.body?.state || '').trim();
+
+  if (schoolName.length < 2 || schoolName.length > 160 || !city || city.length > 100 || !state || state.length > 100) {
+    response.status(400).json({ message: 'Enter the school name, city and state.' });
+    return;
+  }
+
+  if (displayName.length < 2 || displayName.length > 120 || !username) {
+    response.status(400).json({ message: 'Enter a valid administrator name.' });
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    response.status(400).json({ message: 'Enter a valid email address.' });
+    return;
+  }
+  if (!/^\d{7,15}$/.test(normalizedMobile)) {
+    response.status(400).json({ message: 'Enter a mobile number with 7 to 15 digits.' });
+    return;
+  }
+  if (password.trim().length < 8 || password.length > 200) {
+    response.status(400).json({ message: 'Choose a password with at least 8 characters.' });
+    return;
+  }
+  if (password !== confirmPassword) {
+    response.status(400).json({ message: 'The passwords do not match.' });
+    return;
+  }
+
+  const client = await getControlPostgresPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('era-desktop-first-admin'))");
+
+    let school = await client.query(
+      `SELECT id, admin_activated_at
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1)
+       FOR UPDATE`,
+      ['LOCAL']
+    );
+    let schoolId;
+    if (school.rowCount) {
+      if (school.rows[0].admin_activated_at) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ message: 'The administrator account is already registered. Please sign in.' });
+        return;
+      }
+      schoolId = school.rows[0].id;
+    } else {
+      schoolId = randomUUID();
+      await client.query(
+        `INSERT INTO public.era_schools (
+           id, school_name, admin_name, admin_email, admin_phone, city, state,
+           module_ids, assigned_module_ids, billing_period, application_status,
+           subscription_status, school_code, slug, admin_username
+         ) VALUES (
+           $1, 'Local School', $2, $3, $4, 'Local', 'Local',
+           ARRAY['default']::text[], ARRAY['default']::text[], 'monthly', 'approved',
+           'active', 'LOCAL', 'local', $5
+         )`,
+        [schoolId, displayName, email, normalizedMobile, username]
+      );
+    }
+
+    await client.query("SELECT set_config('app.school_id', $1, true)", [schoolId]);
+    const adminCount = await runWithPostgresPool(client, () => User.countDocuments({ role: 'admin' }));
+    if (adminCount > 0) {
+      await client.query('ROLLBACK');
+      response.status(409).json({ message: 'An administrator account already exists. Please sign in.' });
+      return;
+    }
+
+    // The remote call is mandatory, and retries reuse the same installation ID.
+    // School credentials and ERP records are never sent to the licence server.
+    await desktopLicenseManager().register({ schoolName, adminName: displayName, email, phone: normalizedMobile, city, state });
+    await client.query(`INSERT INTO public.era_academic_sessions (id, school_id, name, is_current)
+      SELECT $1, $2, '2026-27', TRUE WHERE NOT EXISTS
+      (SELECT 1 FROM public.era_academic_sessions WHERE school_id=$2)`, [randomUUID(), schoolId]);
+
+    await runWithPostgresPool(client, () => User.create({
+      username,
+      role: 'admin',
+      displayName,
+      passwordHash: createPasswordHash(password),
+      isActive: true,
+      profile: {
+        displayName,
+        accountDisplayName: `${displayName} (${username})`,
+        email,
+        mobile: normalizedMobile,
+        designation: 'Administrator',
+        managedByDesktopSetup: true,
+      },
+    }));
+
+    await client.query(
+      `UPDATE public.era_schools
+       SET school_name = $6, admin_name = $2, admin_email = $3, admin_phone = $4,
+           admin_username = $5, city=$7, state=$8, admin_activated_at = now(), updated_at = now()
+       WHERE id = $1`,
+      [schoolId, displayName, email, normalizedMobile, username, schoolName, city, state]
+    );
+    await client.query('COMMIT');
+    response.status(201).json({
+      message: 'School registered. Contact Era Phase administration to activate your desktop subscription.',
+      username,
+      schoolCode: 'LOCAL',
+    });
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('[auth:desktop-registration-rollback]', {
+        name: rollbackError.name,
+        code: rollbackError.code,
+      });
+    }
+    if (error.code === '23505') {
+      response.status(409).json({ message: 'An account with these details already exists. Try signing in.' });
+      return;
+    }
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/desktop-once-session', ensurePostgres, async (request, response, next) => {
+  if (!isDesktopOnceMode()) {
+    response.status(404).json({ message: 'This endpoint is available only in the lifetime desktop app.' });
+    return;
+  }
+
+  const client = await getControlPostgresPool().connect();
+  let username = 'ADM-LOCAL';
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('era-desktop-once-admin'))");
+    let school = await client.query(
+      `SELECT id, school_code, school_name, admin_name, admin_email, admin_phone, city, state
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1)
+       FOR UPDATE`,
+      ['LOCAL']
+    );
+
+    let schoolId = school.rows[0]?.id;
+    if (!schoolId) {
+      schoolId = randomUUID();
+      await client.query(
+        `INSERT INTO public.era_schools (
+           id, school_name, admin_name, admin_email, admin_phone, city, state,
+           module_ids, assigned_module_ids, billing_period, application_status,
+           subscription_status, school_code, slug, admin_username, admin_activated_at
+         ) VALUES (
+           $1, 'Local School', 'Local Administrator', 'local-admin@era-phase.invalid',
+           '0000000000', 'Local', 'Unspecified', ARRAY['default']::text[],
+           ARRAY['default']::text[], 'monthly', 'approved', 'active', 'LOCAL',
+           'local', $2, now()
+         )`,
+        [schoolId, username]
+      );
+    }
+
+    await client.query("SELECT set_config('app.school_id', $1, true)", [schoolId]);
+    const admin = await runWithPostgresPool(client, async () => {
+      const existing = await User.findOne({ role: 'admin', isActive: true });
+      if (existing) {
+        username = existing.username;
+        return existing;
+      }
+
+      return User.create({
+        username,
+        role: 'admin',
+        displayName: 'Local Administrator',
+        passwordHash: createPasswordHash(randomBytes(36).toString('base64url')),
+        isActive: true,
+        profile: {
+          displayName: 'Local Administrator',
+          accountDisplayName: 'Local Administrator',
+          designation: 'Administrator',
+          managedByDesktopOnce: true,
+        },
+      });
+    });
+    username = admin.username;
+    await client.query(
+      `UPDATE public.era_schools
+       SET application_status = 'approved', subscription_status = 'active',
+           admin_username = $2, admin_activated_at = COALESCE(admin_activated_at, now()),
+           updated_at = now()
+       WHERE id = $1`,
+      [schoolId, username]
+    );
+    await client.query('COMMIT');
+
+    await withSchoolCode('LOCAL', async (activeSchool) => {
+      const activeAdmin = await User.findOne({ username, role: 'admin', isActive: true });
+      if (!activeAdmin) throw new Error('The local administrator account is unavailable.');
+      persistSessionAuth(request, toSessionPayload(activeAdmin, activeSchool), response);
+    });
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('[auth:desktop-once-rollback]', {
+        name: rollbackError.name,
+        code: rollbackError.code,
+      });
+    }
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/login', loginLimiter, ensurePostgres, async (request, response, next) => {
+  if (isDesktopOnceMode()) {
+    response.status(404).json({ message: 'Password sign-in is disabled in the lifetime desktop app.' });
+    return;
+  }
+
   const username = String(request.body.username || '').trim().toUpperCase();
   const password = String(request.body.password || '');
+  const schoolCode = isDesktopMode()
+    ? 'LOCAL'
+    : String(request.body.schoolCode || '').trim().toUpperCase();
   const deviceId = String(request.body.deviceId || request.get('x-device-id') || '').trim();
   const requestedRole = detectRoleFromUsername(username);
 
-  if (!username || !password) {
-    response.status(400).json({ message: 'Username and password are required.' });
+  if (!schoolCode || !username || !password) {
+    response.status(400).json({ message: 'School code, username, and password are required.' });
     return;
   }
 
@@ -283,62 +707,280 @@ router.post('/login', loginLimiter, ensureMongo, async (request, response) => {
     return;
   }
 
-  let user = await User.findOne({ username });
+  try {
+    await withSchoolCode(schoolCode, async (school) => {
+      const user = await User.findOne({ username });
 
-  const autoProvisionAdmin = process.env.AUTH_AUTO_PROVISION === 'true';
-  if (!user && username === 'ADM-001' && autoProvisionAdmin) {
-    const initialAdminPassword = String(process.env.AUTH_AUTO_PROVISION_PASSWORD || '');
-    if (initialAdminPassword.length < 12) {
-      response.status(503).json({
-        message:
-          'Initial admin provisioning requires AUTH_AUTO_PROVISION_PASSWORD with at least 12 characters.',
-      });
+      if (!user || !user.isActive || user.role !== requestedRole || !verifyPassword(password, user.passwordHash)) {
+        response.status(401).json({ message: 'School code, username, or password is invalid.' });
+        return;
+      }
+
+      const assignedHardwareId = String(
+        user.profile?.assignedHardwareId || user.profile?.hardwareDeviceId || user.profile?.deviceId || ''
+      ).trim();
+      if (deviceId && assignedHardwareId !== deviceId) {
+        user.profile = {
+          ...(user.profile || {}),
+          assignedHardwareId: deviceId,
+          assignedHardwareIdAt: new Date(),
+          pendingDeviceApproval: undefined,
+        };
+        await user.save();
+      }
+
+      const payload = toSessionPayload(user, school);
+      payload.mustChangePassword =
+        Boolean(user.profile?.forcePasswordChange) ||
+        Boolean(user.profile?.initialPassword && password === user.profile.initialPassword);
+      persistSessionAuth(request, payload, response);
+    });
+  } catch (error) {
+    if (response.headersSent) return;
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
       return;
     }
-
-    user = await User.create({
-      username: 'ADM-001',
-      role: 'admin',
-      displayName: 'Administrator',
-      passwordHash: createPasswordHash(initialAdminPassword),
-      profile: {
-        displayName: 'Administrator',
-        accountDisplayName: 'Admin (ADM-001)',
-        allottedClasses: [],
-      },
-    });
+    next(error);
   }
+});
 
-  if (!user || !user.isActive || user.role !== requestedRole || !verifyPassword(password, user.passwordHash)) {
-    response.status(401).json({ message: 'Invalid username or password.' });
+router.post('/activate-school', activationLimiter, ensurePostgres, async (request, response, next) => {
+  const schoolCode = String(request.body.schoolCode || '').trim().toUpperCase();
+  const token = String(request.body.activationToken || '').trim();
+  const password = String(request.body.password || '');
+  if (!schoolCode || !token || password.length < 12 || password.length > 200) {
+    response.status(400).json({ message: 'A valid school setup link and a password of at least 12 characters are required.' });
     return;
   }
 
-  const assignedHardwareId = String(
-    user.profile?.assignedHardwareId || user.profile?.hardwareDeviceId || user.profile?.deviceId || ''
-  ).trim();
-  if (deviceId && assignedHardwareId !== deviceId) {
-    user.profile = {
-      ...(user.profile || {}),
-      assignedHardwareId: deviceId,
-      assignedHardwareIdAt: new Date(),
-      pendingDeviceApproval: undefined,
-    };
-    await user.save();
-  }
+  const controlPool = getControlPostgresPool();
+  const client = await controlPool.connect();
+  let user;
+  let school;
+  let activationCommitted = false;
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT t.id AS activation_id, t.school_id, t.expires_at, t.consumed_at,
+              s.school_code, s.school_name, s.admin_name, s.admin_username,
+              s.application_status, s.admin_activated_at
+       FROM public.era_school_activation_tokens t
+       JOIN public.era_schools s ON s.id = t.school_id
+       WHERE t.token_hash = $1 AND lower(s.school_code) = lower($2)
+       FOR UPDATE OF t`,
+      [createHash('sha256').update(token).digest('hex'), schoolCode]
+    );
+    const activation = result.rows[0];
+    if (
+      !activation ||
+      activation.consumed_at ||
+      new Date(activation.expires_at).getTime() <= Date.now() ||
+      activation.application_status !== 'approved' ||
+      activation.admin_activated_at ||
+      !/^ADM-[A-Z0-9._-]{1,76}$/.test(activation.admin_username || '')
+    ) {
+      await client.query('ROLLBACK');
+      response.status(400).json({ message: 'This school setup link is invalid, expired, or already used.' });
+      return;
+    }
 
-  const payload = toSessionPayload(user);
-  payload.mustChangePassword =
-    Boolean(user.profile?.forcePasswordChange) ||
-    Boolean(user.profile?.initialPassword && password === user.profile.initialPassword);
-  persistSessionAuth(request, payload, response);
+    school = {
+      id: activation.school_id,
+      school_code: activation.school_code,
+      admin_username: activation.admin_username,
+    };
+    user = await withSchoolCode(schoolCode, async () => {
+      const existing = await User.findOne({ username: activation.admin_username });
+      if (existing) {
+        const error = new Error('The school administrator account is already active. Sign in instead.');
+        error.statusCode = 409;
+        throw error;
+      }
+      return User.create({
+        username: activation.admin_username,
+        role: 'admin',
+        displayName: activation.admin_name,
+        passwordHash: createPasswordHash(password),
+        profile: {
+          displayName: activation.admin_name,
+          accountDisplayName: `${activation.admin_name} (${activation.admin_username})`,
+          allottedClasses: [],
+        },
+      });
+    });
+
+    await client.query(
+      `UPDATE public.era_school_activation_tokens
+       SET consumed_at = now()
+       WHERE id = $1 AND consumed_at IS NULL`,
+      [activation.activation_id]
+    );
+    await client.query(
+      `UPDATE public.era_schools
+       SET admin_activated_at = now(), updated_at = now()
+       WHERE id = $1`,
+      [activation.school_id]
+    );
+    await client.query('COMMIT');
+    activationCommitted = true;
+    persistSessionAuth(request, toSessionPayload(user, school), response);
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('[auth:school-activation-rollback]', {
+        name: rollbackError.name,
+        code: rollbackError.code,
+      });
+    }
+    if (user && school && !activationCommitted) {
+      try {
+        await withSchoolCode(school.school_code, () => User.deleteOne({ username: school.admin_username }));
+      } catch (cleanupError) {
+        console.error('[auth:school-activation-cleanup]', {
+          schoolId: school.id,
+          name: cleanupError.name,
+          code: cleanupError.code,
+        });
+      }
+    }
+    if (response.headersSent) return;
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  } finally {
+    client.release();
+  }
 });
 
-router.get('/users', ensureMongo, requireAuth, requireRole('admin', 'clerk'), async (_request, response) => {
+router.get('/users', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (_request, response) => {
   response.json(await listIdentityUsers());
 });
 
-router.post('/users/admins', ensureMongo, requireAuth, requireRole('admin'), async (request, response) => {
+router.get('/student-preferences', ensurePostgres, requireAuth, requireRole('student'), async (request, response) => {
+  const user = await User.findOne({ username: request.auth.username, role: 'student' });
+  if (!user) {
+    response.status(404).json({ message: 'Student account not found.' });
+    return;
+  }
+
+  const preferences = user.profile?.studentPreferences;
+  response.json({
+    ...DEFAULT_STUDENT_PREFERENCES,
+    ...(preferences && typeof preferences === 'object' ? preferences : {}),
+  });
+});
+
+router.put('/student-preferences', ensurePostgres, requireAuth, requireRole('student'), async (request, response) => {
+  const submitted = request.body?.preferences;
+  const preferenceKeys = Object.keys(DEFAULT_STUDENT_PREFERENCES);
+  if (
+    !submitted ||
+    typeof submitted !== 'object' ||
+    Array.isArray(submitted) ||
+    preferenceKeys.some((key) => typeof submitted[key] !== 'boolean')
+  ) {
+    response.status(400).json({ message: 'All notification preferences must be boolean values.' });
+    return;
+  }
+
+  const preferences = Object.fromEntries(preferenceKeys.map((key) => [key, submitted[key]]));
+  const user = await User.findOne({ username: request.auth.username, role: 'student' });
+  if (!user) {
+    response.status(404).json({ message: 'Student account not found.' });
+    return;
+  }
+
+  user.profile = { ...(user.profile || {}), studentPreferences: preferences };
+  await user.save();
+  response.json(preferences);
+});
+
+router.get('/role-access', ensurePostgres, requireAuth, async (request, response) => {
+  const designation = request.auth?.role === 'employee'
+    ? request.auth.employeeProfile?.designation || ''
+    : '';
+  const record = designation
+    ? await ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean()
+    : null;
+  const byDesignation = record?.value && typeof record.value === 'object' ? record.value : {};
+  const permissions = byDesignation[designation] && typeof byDesignation[designation] === 'object'
+    ? byDesignation[designation]
+    : {};
+
+  response.json({ designation, permissions });
+});
+
+router.get('/role-permissions', ensurePostgres, requireAuth, requireRole('admin'), async (_request, response) => {
+  const [designationState, permissionState] = await Promise.all([
+    ModuleState.findOne({ namespace: DESIGNATIONS_NAMESPACE }).lean(),
+    ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean(),
+  ]);
+  response.json({
+    designations: Array.isArray(designationState?.value) ? designationState.value : [],
+    permissions: permissionState?.value && typeof permissionState.value === 'object'
+      ? permissionState.value
+      : {},
+  });
+});
+
+router.put('/role-permissions/:designation', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
+  const designation = String(request.params.designation || '').trim();
+  const [designationState, permissionState] = await Promise.all([
+    ModuleState.findOne({ namespace: DESIGNATIONS_NAMESPACE }).lean(),
+    ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean(),
+  ]);
+  const designations = Array.isArray(designationState?.value) ? designationState.value : [];
+
+  if (!designation || !designations.includes(designation)) {
+    response.status(404).json({ message: 'This employee designation does not exist.' });
+    return;
+  }
+
+  const submitted = request.body?.permissions;
+  if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) {
+    response.status(400).json({ message: 'A permissions object is required.' });
+    return;
+  }
+
+  const invalidKey = Object.keys(submitted).find((key) => !ROLE_PERMISSION_KEYS.has(key));
+  const invalidAccess = Object.entries(submitted).find(([, access]) => !['none', 'read', 'admin'].includes(access));
+  if (invalidKey || invalidAccess) {
+    response.status(400).json({
+      message: invalidKey
+        ? `Unknown permission: ${invalidKey}.`
+        : `Invalid access level for ${invalidAccess[0]}.`,
+    });
+    return;
+  }
+
+  const normalizedPermissions = Object.fromEntries(
+    [...ROLE_PERMISSION_KEYS].map((key) => [
+      key,
+      ADMIN_ONLY_PERMISSION_KEYS.has(key) ? 'none' : submitted[key] || 'none',
+    ])
+  );
+  const allPermissions = permissionState?.value && typeof permissionState.value === 'object'
+    ? permissionState.value
+    : {};
+  const nextValue = { ...allPermissions, [designation]: normalizedPermissions };
+  const record = await ModuleState.findOneAndUpdate(
+    { namespace: ROLE_PERMISSIONS_NAMESPACE },
+    { value: nextValue },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  response.json({
+    designation,
+    permissions: record.value[designation],
+    message: `Permissions saved for ${designation}.`,
+  });
+});
+
+router.post('/users/admins', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
   const payload = buildAdminPayload(request.body);
 
   if (!payload.username || !payload.displayName || payload.initialPassword.length < 6) {
@@ -372,7 +1014,7 @@ router.post('/users/admins', ensureMongo, requireAuth, requireRole('admin'), asy
   response.status(201).json({ message: 'Admin user created.', users: await listIdentityUsers() });
 });
 
-router.patch('/users/:username', ensureMongo, requireAuth, requireRole('admin'), async (request, response) => {
+router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   const user = await User.findOne({ username });
 
@@ -420,7 +1062,7 @@ router.patch('/users/:username', ensureMongo, requireAuth, requireRole('admin'),
   response.json({ message: 'User updated.', users: await listIdentityUsers() });
 });
 
-router.delete('/users/:username', ensureMongo, requireAuth, requireRole('admin'), async (request, response) => {
+router.delete('/users/:username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
 
   if (username === request.auth.username) {
@@ -443,23 +1085,32 @@ router.delete('/users/:username', ensureMongo, requireAuth, requireRole('admin')
   response.json({ message: 'User removed.', users: await listIdentityUsers() });
 });
 
-router.post('/users/send-credentials-all', ensureMongo, requireAuth, requireRole('admin', 'clerk'), async (_request, response) => {
-  const mailConfig = getMailConfig();
-  if (!mailConfig.isReady) {
-    handleMailError(response, new Error('Email is not configured. Set BREVO_API_KEY and BREVO_SENDER_EMAIL in backend/.env.'));
+router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+  const requestedRole = String(request.query.role || '').trim().toLowerCase();
+  const supportedRoles = ['teacher', 'employee', 'student'];
+  if (requestedRole && !supportedRoles.includes(requestedRole)) {
+    response.status(400).json({ message: 'Role must be teacher, employee, or student.' });
     return;
   }
 
-  const users = await User.find().sort({ role: 1, username: 1 }).lean();
-  let transporter;
+  const mailConfig = getMailConfig();
+  if (!mailConfig.isDirectReady) {
+    handleMailError(response, Object.assign(
+      new Error('Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.'),
+      { directEmail: true }
+    ));
+    return;
+  }
+
+  const users = await User.find(requestedRole ? { role: requestedRole } : {})
+    .sort({ role: 1, username: 1 })
+    .lean();
   const sent = [];
   const queued = [];
   const skipped = [];
   const failed = [];
 
   try {
-    transporter = await createMailTransporter(mailConfig);
-
     for (const user of users) {
       const email = getEmailForUser(user);
 
@@ -474,29 +1125,22 @@ router.post('/users/send-credentials-all', ensureMongo, requireAuth, requireRole
       }
 
       try {
-        const info = await sendCredentialMail(transporter, mailConfig, user, email);
+        const info = await sendCredentialMail(mailConfig, user, email);
         const item = { username: user.username, email, messageId: info.messageId || '' };
-        if (info.queued) queued.push({ ...item, outboxId: info.outboxId });
-        else sent.push(item);
+        sent.push(item);
       } catch (error) {
         logSmtpError(error, { phase: 'send' });
-        if (error?.outboxQueued) {
-          queued.push({ username: user.username, email, outboxId: error.outboxId });
-        } else {
-          failed.push({ username: user.username, email, error: error?.message || 'Email dispatch failed.' });
-        }
+        failed.push({ username: user.username, email, error: error?.message || 'Email dispatch failed.' });
       }
     }
   } catch (error) {
     handleMailError(response, error);
     return;
-  } finally {
-    if (transporter) closeMailTransporter(transporter);
   }
 
   response.json({
     message:
-      `Credentials sent to ${sent.length} users; ${queued.length} queued for retry, ${failed.length} failed, and ${skipped.length} skipped.`,
+      `Credentials sent directly to ${sent.length} ${requestedRole ? `${requestedRole} ` : ''}users; ${failed.length} failed and ${skipped.length} skipped.`,
     counts: {
       total: users.length,
       sent: sent.length,
@@ -511,7 +1155,7 @@ router.post('/users/send-credentials-all', ensureMongo, requireAuth, requireRole
   });
 });
 
-router.post('/users/:username/request-password-otp', otpLimiter, ensureMongo, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/request-password-otp', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   const user = await User.findOne({ username }).lean();
   const email = getEmailForUser(user);
@@ -532,8 +1176,8 @@ router.post('/users/:username/request-password-otp', otpLimiter, ensureMongo, re
   try {
     delivery = await sendMail({
       to: email,
-      subject: 'MGPS ERP password access OTP',
-      text: `Your OTP for admin password access on MGPS ERP account ${username} is ${otp}. Share it only if you approve this password view or update request. It expires in 5 minutes.`,
+      subject: 'Era Phase ERP password access OTP',
+      text: `Your OTP for admin password access on Era Phase ERP account ${username} is ${otp}. Share it only if you approve this password view or update request. It expires in 5 minutes.`,
     });
   } catch (error) {
     handleMailError(response, error);
@@ -549,7 +1193,7 @@ router.post('/users/:username/request-password-otp', otpLimiter, ensureMongo, re
   });
 });
 
-router.post('/users/:username/reveal-password', otpLimiter, ensureMongo, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/reveal-password', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
 
   if (!validatePasswordAccessOtp({
@@ -565,7 +1209,7 @@ router.post('/users/:username/reveal-password', otpLimiter, ensureMongo, require
   response.json({ password: user?.profile?.initialPassword || '' });
 });
 
-router.post('/users/:username/send-credentials', ensureMongo, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/send-credentials', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   const user = await User.findOne({ username }).lean();
   const email = getEmailForUser(user);
@@ -578,26 +1222,19 @@ router.post('/users/:username/send-credentials', ensureMongo, requireAuth, requi
   let delivery;
   try {
     const mailConfig = getMailConfig();
-    const transporter = await createMailTransporter(mailConfig);
-    try {
-      delivery = await sendCredentialMail(transporter, mailConfig, user, email);
-    } finally {
-      closeMailTransporter(transporter);
-    }
+    delivery = await sendCredentialMail(mailConfig, user, email);
   } catch (error) {
     handleMailError(response, error);
     return;
   }
 
-  response.status(delivery?.queued ? 202 : 200).json({
-    message: delivery?.queued
-      ? `Credentials email is queued for retry to ${email}.`
-      : `Credentials sent to ${email}.`,
-    ...(delivery?.queued ? { outboxId: delivery.outboxId } : {}),
+  response.json({
+    message: `Credentials sent directly to ${email}.`,
+    messageId: delivery.messageId || '',
   });
 });
 
-router.post('/change-password', ensureMongo, requireAuth, async (request, response) => {
+router.post('/change-password', ensurePostgres, requireAuth, async (request, response) => {
   const currentPassword = String(request.body.currentPassword || '');
   const newPassword = String(request.body.newPassword || '');
   const confirmPassword = String(request.body.confirmPassword || '');
@@ -657,7 +1294,7 @@ router.post('/change-password', ensureMongo, requireAuth, async (request, respon
   response.json({ message: 'Password changed successfully.' });
 });
 
-router.patch('/profile-photo', ensureMongo, requireAuth, upload.single('photo'), async (request, response) => {
+router.patch('/profile-photo', ensurePostgres, requireAuth, upload.single('photo'), async (request, response) => {
   if (!request.file || !request.file.mimetype.startsWith('image/')) {
     response.status(400).json({ message: 'Please upload a valid image file.' });
     return;
@@ -676,7 +1313,10 @@ router.patch('/profile-photo', ensureMongo, requireAuth, upload.single('photo'),
   };
   await user.save();
 
-  const payload = toSessionPayload(user);
+  const payload = toSessionPayload(user, {
+    id: request.auth.schoolId,
+    school_code: request.auth.schoolCode,
+  });
   saveSessionAuth(request, payload, response);
 });
 
@@ -687,7 +1327,7 @@ router.get('/session', optionalAuth, async (request, response) => {
       return;
     }
 
-    if (!isMongoConnected()) {
+    if (!isPostgresConnected()) {
       if (request.session?.auth?.username) {
         response.json(request.session.auth);
         return;
@@ -702,7 +1342,10 @@ router.get('/session', optionalAuth, async (request, response) => {
       return;
     }
 
-    const payload = toSessionPayload(user);
+    const payload = toSessionPayload(user, {
+      id: request.auth.schoolId,
+      school_code: request.auth.schoolCode,
+    });
     payload.mustChangePassword =
       Boolean(user.profile?.forcePasswordChange) ||
       Boolean(user.profile?.initialPassword);

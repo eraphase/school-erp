@@ -1,21 +1,26 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
 /* ==========================================================================
-   MGHUB GLASS DESIGN SYSTEM
-   Light gradient + glassmorphism + micro-animations
+   ERA PHASE GLASS DESIGN SYSTEM
+   White, black and blue surfaces
    ========================================================================== */
 
 :root {
-  --mg-accent-1: #6366f1; /* indigo-500 */
-  --mg-accent-2: #8b5cf6; /* violet-500 */
-  --mg-accent-3: #0ea5e9; /* sky-500   */
-  --mg-ink: #0f172a;      /* slate-900 */
-  --mg-ink-soft: #64748b; /* slate-500 */
-  --mg-glass: rgba(255, 255, 255, 0.62);
-  --mg-glass-soft: rgba(255, 255, 255, 0.45);
-  --mg-glass-strong: rgba(255, 255, 255, 0.8);
-  --mg-glass-border: rgba(255, 255, 255, 0.75);
+  --mg-accent-1: #4338e8;
+  --mg-accent-2: #4338e8;
+  --mg-accent-3: #4338e8;
+  --mg-ink: #15181c;
+  --mg-ink-soft: #5b626b;
+  --mg-page-bg: #f9f9fa;
+  --mg-glass: #ffffff;
+  --mg-glass-soft: #ffffff;
+  --mg-glass-strong: #ffffff;
+  --mg-glass-border: #edeff2;
 }
 
 html,
@@ -31,9 +36,9 @@ body,
 }
 
 body {
-  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--mg-ink);
-  background: linear-gradient(135deg, #eef2ff 0%, #f0f9ff 45%, #faf5ff 100%);
+  background: var(--mg-page-bg);
 }
 
 /* --------------------------------------------------------------------------
@@ -75,7 +80,7 @@ body {
   backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid var(--mg-glass-border);
   box-shadow:
-    0 8px 30px rgba(79, 70, 229, 0.07),
+    0 8px 30px rgba(15, 17, 21, 0.06),
     0 1.5px 4px rgba(15, 23, 42, 0.04);
   transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
 }
@@ -86,7 +91,7 @@ body {
   backdrop-filter: blur(22px) saturate(170%);
   border: 1px solid rgba(255, 255, 255, 0.85);
   box-shadow:
-    0 12px 40px rgba(79, 70, 229, 0.1),
+    0 12px 40px rgba(15, 17, 21, 0.08),
     0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
@@ -100,7 +105,7 @@ body {
 .glass-hover:hover {
   transform: translateY(-3px);
   box-shadow:
-    0 16px 40px rgba(79, 70, 229, 0.12),
+    0 16px 40px rgba(15, 17, 21, 0.09),
     0 3px 8px rgba(15, 23, 42, 0.06);
 }
 
@@ -108,15 +113,16 @@ body {
    Buttons & accents
    -------------------------------------------------------------------------- */
 .btn-primary {
-  background-image: linear-gradient(135deg, var(--mg-accent-1) 0%, var(--mg-accent-2) 100%);
+  background-color: #15161a;
+  background-image: none;
   color: #ffffff;
-  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 20px rgba(21, 24, 28, 0.16);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 .btn-primary:hover {
   filter: brightness(1.06);
   transform: translateY(-1px);
-  box-shadow: 0 12px 26px rgba(99, 102, 241, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 12px 26px rgba(21, 24, 28, 0.2);
 }
 .btn-primary:active {
   transform: translateY(0) scale(0.98);
@@ -141,10 +147,8 @@ body {
 }
 
 .text-gradient {
-  background-image: linear-gradient(135deg, var(--mg-accent-1), var(--mg-accent-2), var(--mg-accent-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  background: none;
+  color: var(--mg-accent-1);
 }
 
 .ring-accent {
@@ -205,10 +209,35 @@ body {
 .animate-floatSlow { animation: mgFloatAlt 22s ease-in-out infinite; }
 
 .skeleton {
-  background: linear-gradient(90deg, rgba(226, 232, 240, 0.6) 25%, rgba(248, 250, 252, 0.9) 37%, rgba(226, 232, 240, 0.6) 63%);
-  background-size: 400px 100%;
-  animation: mgShimmer 1.4s ease infinite;
+  background: #eef0f3;
+  animation: none;
 }
+
+/* Keep legacy gradient utility classes, but render their starting color as a solid fill. */
+[class*="bg-gradient-to-"] {
+  background-image: none !important;
+  background-color: var(--mg-flat-gradient-color, #4338e8) !important;
+}
+[class*="bg-gradient-to-"][class~="from-amber-500"] { --mg-flat-gradient-color: #f59e0b; }
+[class*="bg-gradient-to-"][class~="from-blue-700"] { --mg-flat-gradient-color: #1d4ed8; }
+[class*="bg-gradient-to-"][class~="from-cyan-950/30"] { --mg-flat-gradient-color: rgb(8 51 68 / 30%); }
+[class*="bg-gradient-to-"][class~="from-emerald-500"] { --mg-flat-gradient-color: #10b981; }
+[class*="bg-gradient-to-"][class~="from-emerald-500/5"] { --mg-flat-gradient-color: rgb(16 185 129 / 5%); }
+[class*="bg-gradient-to-"][class~="from-emerald-950/30"] { --mg-flat-gradient-color: rgb(2 44 34 / 30%); }
+[class*="bg-gradient-to-"][class~="from-indigo-100"] { --mg-flat-gradient-color: #e0e7ff; }
+[class*="bg-gradient-to-"][class~="from-indigo-200"] { --mg-flat-gradient-color: #c7d2fe; }
+[class*="bg-gradient-to-"][class~="from-indigo-400/20"] { --mg-flat-gradient-color: rgb(129 140 248 / 20%); }
+[class*="bg-gradient-to-"][class~="from-indigo-500"] { --mg-flat-gradient-color: #6366f1; }
+[class*="bg-gradient-to-"][class~="from-indigo-500/10"] { --mg-flat-gradient-color: rgb(99 102 241 / 10%); }
+[class*="bg-gradient-to-"][class~="from-indigo-600"] { --mg-flat-gradient-color: #4f46e5; }
+[class*="bg-gradient-to-"][class~="from-orange-950/30"] { --mg-flat-gradient-color: rgb(67 20 7 / 30%); }
+[class*="bg-gradient-to-"][class~="from-purple-950/30"] { --mg-flat-gradient-color: rgb(59 7 100 / 30%); }
+[class*="bg-gradient-to-"][class~="from-rose-500"] { --mg-flat-gradient-color: #f43f5e; }
+[class*="bg-gradient-to-"][class~="from-rose-600"] { --mg-flat-gradient-color: #e11d48; }
+[class*="bg-gradient-to-"][class~="from-sky-500"] { --mg-flat-gradient-color: #0ea5e9; }
+[class*="bg-gradient-to-"][class~="from-violet-400/20"] { --mg-flat-gradient-color: rgb(167 139 250 / 20%); }
+[class*="bg-gradient-to-"][class~="from-violet-500/15"] { --mg-flat-gradient-color: rgb(139 92 246 / 15%); }
+[class*="bg-gradient-to-"][class~="from-zinc-900/50"] { --mg-flat-gradient-color: rgb(24 24 27 / 50%); }
 
 /* Staggered entrance for lists/grids of cards */
 .stagger > * { animation: mgFadeInUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }

@@ -14,12 +14,14 @@ vite-*.log
 *.err
 
 node_modules
+.expo/
 dist
 dist-ssr
 coverage
 .vite
 *.tsbuildinfo
 release/
+desktop/runtime/
 /release-print-1.0.3/
 /release-print-1.0.3-final/
 *.local
@@ -28,6 +30,8 @@ release/
 !.env.example
 !frontend/.env.example
 !backend/.env.example
+!backend/.env.local.example
+!frontend-mobile/.env.example
 
 # Editor directories and files
 .vscode/*
@@ -39,4 +43,3 @@ release/
 *.njsproj
 *.sln
 *.sw?
-.neon

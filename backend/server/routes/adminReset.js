@@ -13,14 +13,14 @@ import VaultItem from '../models/VaultItem.js';
 import AiReceipt from '../models/AiReceipt.js';
 import LeaveRequest from '../models/LeaveRequest.js';
 import Timetable from '../models/Timetable.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { syncIdentityUsersFromState } from '../utils/identity.js';
 
 const router = express.Router();
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -52,7 +52,7 @@ const runOp = async (deleted, errors, key, fn) => {
   }
 };
 
-router.post('/factory-reset', ensureMongo, requireRole('admin'), async (request, response) => {
+router.post('/factory-reset', ensurePostgres, requireRole('admin'), async (request, response) => {
   const requested = Array.isArray(request.body?.scopes) ? request.body.scopes : [];
   const scopes = [...new Set(requested.map((scope) => String(scope || '').trim().toLowerCase()))]
     .filter((scope) => VALID_SCOPES.has(scope));

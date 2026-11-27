@@ -1,8 +1,253 @@
-import React, { useState } from 'react';
-import { Settings as SettingsIcon, ShieldAlert, KeyRound, Eye, EyeOff, ToggleLeft, ToggleRight, BellRing, Sliders, AlertTriangle, Trash2, X, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  IS_DESKTOP_BUILD,
+  IS_SUBSCRIPTION_DESKTOP_BUILD,
+} from '../../components/common/runtimeMode';
+import {
+  AlertTriangle,
+  BellRing,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  KeyRound,
+  Loader2,
+  RotateCcw,
+  Save,
+  Settings as SettingsIcon,
+  ShieldAlert,
+  Sliders,
+  ToggleLeft,
+  ToggleRight,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import DefaultLogo from '../../assets/logo.png';
+import { saveModuleState, useModuleState } from '../../components/common/moduleState';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from '../../components/common/schoolBranding';
+
+const MAX_LOGO_FILE_SIZE = 25 * 1024 * 1024;
+const MAX_LOGO_DIMENSION = 512;
+const MAX_OPTIMIZED_LOGO_SIZE = 750 * 1024;
+const ACADEMIC_SESSION_STORAGE_KEY = 'era_phase_academic_session';
+
+const optimizeLogo = async (file) => {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a PNG, JPEG, or WebP image.');
+  }
+  if (file.size > MAX_LOGO_FILE_SIZE) {
+    throw new Error('Choose an image smaller than 25 MB.');
+  }
+
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, MAX_LOGO_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('This browser could not process the selected image.');
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    const createWebp = (quality) => new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error('The image could not be compressed.')),
+        'image/webp',
+        quality
+      );
+    });
+
+    let optimized = await createWebp(0.82);
+    if (optimized.size > MAX_OPTIMIZED_LOGO_SIZE) {
+      optimized = await createWebp(0.65);
+    }
+    if (optimized.type !== 'image/webp') {
+      throw new Error('This browser does not support WebP image compression.');
+    }
+    if (optimized.size > MAX_OPTIMIZED_LOGO_SIZE) {
+      throw new Error('The compressed logo is still too large. Please choose a simpler image.');
+    }
+
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('The compressed logo could not be read.'));
+      reader.readAsDataURL(optimized);
+    });
+  } finally {
+    bitmap.close();
+  }
+};
 
 const Settings = ({ onLogout } = {}) => {
+  const [savedBranding, , brandingMeta] = useModuleState(
+    SCHOOL_BRANDING_NAMESPACE,
+    DEFAULT_SCHOOL_BRANDING
+  );
+  const [schoolName, setSchoolName] = useState(DEFAULT_SCHOOL_NAME);
+  const [logoDataUrl, setLogoDataUrl] = useState('');
+  const [brandingBusy, setBrandingBusy] = useState(false);
+  const [brandingMessage, setBrandingMessage] = useState('');
+  const [brandingError, setBrandingError] = useState('');
+  const [academicSessions, setAcademicSessions] = useState([]);
+  const [currentAcademicSessionId, setCurrentAcademicSessionId] = useState('');
+  const [selectedAcademicSessionId, setSelectedAcademicSessionId] = useState('');
+  const [academicSchoolId, setAcademicSchoolId] = useState('');
+  const [sessionName, setSessionName] = useState('');
+  const [nextSessionName, setNextSessionName] = useState('');
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [sessionError, setSessionError] = useState('');
+  const [sessionMessage, setSessionMessage] = useState('');
+  useEffect(() => {
+    setSchoolName(savedBranding?.schoolName || DEFAULT_SCHOOL_NAME);
+    setLogoDataUrl(savedBranding?.logoDataUrl || '');
+  }, [savedBranding]);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/academic-sessions')
+      .then((result) => {
+        if (!active) return;
+        const selectedId = result.selectedSessionId || result.currentSessionId;
+        const savedSelection = JSON.parse(
+          localStorage.getItem(ACADEMIC_SESSION_STORAGE_KEY) || 'null'
+        );
+        if (savedSelection?.schoolId && savedSelection.schoolId !== result.schoolId) {
+          localStorage.removeItem(ACADEMIC_SESSION_STORAGE_KEY);
+        }
+        setAcademicSessions(result.sessions || []);
+        setCurrentAcademicSessionId(result.currentSessionId || '');
+        setSelectedAcademicSessionId(selectedId);
+        setAcademicSchoolId(result.schoolId || '');
+        setSessionName(
+          result.sessions?.find((session) => session.id === selectedId)?.name || ''
+        );
+      })
+      .catch((error) => {
+        if (active) setSessionError(error.message || 'Academic sessions could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selectedAcademicSession = academicSessions.find(
+    (session) => session.id === selectedAcademicSessionId
+  );
+
+  const handleAcademicSessionChange = (event) => {
+    const nextSessionId = event.target.value;
+    setSelectedAcademicSessionId(nextSessionId);
+    setSessionName(academicSessions.find((session) => session.id === nextSessionId)?.name || '');
+    setSessionError('');
+    setSessionMessage('');
+    if (nextSessionId === currentAcademicSessionId) {
+      localStorage.removeItem(ACADEMIC_SESSION_STORAGE_KEY);
+    } else {
+      localStorage.setItem(ACADEMIC_SESSION_STORAGE_KEY, JSON.stringify({
+        schoolId: academicSchoolId,
+        sessionId: nextSessionId,
+      }));
+    }
+    window.location.reload();
+  };
+
+  const handleSessionRename = async (event) => {
+    event.preventDefault();
+    if (!selectedAcademicSessionId || !sessionName.trim()) return;
+    setSessionLoading(true);
+    setSessionError('');
+    setSessionMessage('');
+    try {
+      const result = await apiFetch(`/academic-sessions/${selectedAcademicSessionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: sessionName }),
+      });
+      setAcademicSessions((current) => current.map((session) =>
+        session.id === result.session.id ? result.session : session
+      ));
+      setSessionName(result.session.name);
+      setSessionMessage('Session name updated.');
+    } catch (error) {
+      setSessionError(error.message || 'Session name could not be updated.');
+    } finally {
+      setSessionLoading(false);
+    }
+  };
+
+  const handleNextSession = async (event) => {
+    event.preventDefault();
+    if (!nextSessionName.trim()) return;
+    if (!window.confirm(
+      `Move to ${nextSessionName.trim()}? Students will advance one class with their sections. Students marked Repeat Class will stay in their current class, and that checkbox will be cleared. Students in the highest class will remain saved in the previous session and will not be copied to the new roster.`
+    )) return;
+    setSessionLoading(true);
+    setSessionError('');
+    setSessionMessage('');
+    try {
+      const result = await apiFetch('/academic-sessions/next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nextSessionName }),
+      });
+      if (result.warning) window.alert(result.warning);
+      localStorage.removeItem(ACADEMIC_SESSION_STORAGE_KEY);
+      window.location.reload();
+    } catch (error) {
+      setSessionError(error.message || 'Next session could not be created.');
+      setSessionLoading(false);
+    }
+  };
+
+  const handleLogoChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setBrandingError('');
+    setBrandingMessage('');
+    setBrandingBusy(true);
+    try {
+      const optimized = await optimizeLogo(file);
+      setLogoDataUrl(optimized);
+      setBrandingMessage('Logo resized and compressed. Save branding to apply it.');
+    } catch (error) {
+      setBrandingError(error?.message || 'The selected logo could not be processed.');
+    } finally {
+      setBrandingBusy(false);
+    }
+  };
+
+  const handleBrandingSave = async (event) => {
+    event.preventDefault();
+    const normalizedName = schoolName.trim();
+    if (!normalizedName) {
+      setBrandingError('Enter a school name before saving.');
+      return;
+    }
+
+    setBrandingBusy(true);
+    setBrandingError('');
+    setBrandingMessage('');
+    try {
+      await saveModuleState(SCHOOL_BRANDING_NAMESPACE, {
+        schoolName: normalizedName,
+        logoDataUrl,
+      });
+      setSchoolName(normalizedName);
+      setBrandingMessage('School name and logo saved successfully.');
+    } catch (error) {
+      setBrandingError(error?.message || 'School branding could not be saved.');
+    } finally {
+      setBrandingBusy(false);
+    }
+  };
+
   // Password Fields State Manager
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [showPass, setShowPass] = useState({ current: false, new: false, confirm: false });
@@ -109,6 +354,196 @@ const Settings = ({ onLogout } = {}) => {
         
         {/* LEFT BLOCK: SYSTEM CORE ACCESS SECURITY & USERNAME BLOCK (5 COLS) */}
         <div className="lg:col-span-5 space-y-6">
+
+          <section className="glass-card rounded-3xl p-5 space-y-4 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-indigo-50 p-2 text-indigo-700">
+                <RotateCcw className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-900">Academic Sessions</h4>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Switch sessions to view and edit their saved records. The current session is used for new records.
+                </p>
+              </div>
+            </div>
+
+            {sessionError && (
+              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {sessionError}
+              </p>
+            )}
+            {sessionMessage && (
+              <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                {sessionMessage}
+              </p>
+            )}
+
+            <label className="block space-y-1.5 text-xs font-bold">
+              <span className="text-slate-500">Selected session</span>
+              <select
+                value={selectedAcademicSessionId}
+                onChange={handleAcademicSessionChange}
+                disabled={sessionLoading || !academicSessions.length}
+                className="w-full rounded-xl border border-white/80 bg-white/70 p-3 font-semibold text-slate-900 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+              >
+                {academicSessions.map((session) => (
+                  <option key={session.id} value={session.id}>
+                    {session.name}{session.id === currentAcademicSessionId ? ' · Current' : ' · History (editable)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <form onSubmit={handleSessionRename} className="space-y-2">
+              <label htmlFor="academic-session-name" className="block text-xs font-bold text-slate-500">
+                Rename selected session
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="academic-session-name"
+                  value={sessionName}
+                  onChange={(event) => setSessionName(event.target.value)}
+                  maxLength={60}
+                  required
+                  placeholder="e.g. 2026-27"
+                  className="min-w-0 flex-1 rounded-xl border border-white/80 bg-white/70 p-3 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+                />
+                <button
+                  type="submit"
+                  disabled={sessionLoading || !selectedAcademicSessionId}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-white hover:bg-slate-700 disabled:opacity-50"
+                >
+                  {sessionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save
+                </button>
+              </div>
+              {selectedAcademicSession && (
+                <p className="text-[10px] font-medium text-slate-500">
+                  {selectedAcademicSession.id === currentAcademicSessionId
+                    ? 'This is the active session.'
+                    : 'This is archived history; edits are saved only in this session.'}
+                </p>
+              )}
+            </form>
+
+            {selectedAcademicSessionId === currentAcademicSessionId && (
+              <form onSubmit={handleNextSession} className="space-y-2 border-t border-slate-200 pt-4">
+                <label htmlFor="next-academic-session-name" className="block text-xs font-black text-slate-800">
+                  Move to next session
+                </label>
+                <p className="text-[10px] leading-relaxed text-slate-500">
+                  Students advance one class while keeping their section. Students marked Repeat Class stay in the same class, and the flag is cleared. Students in the highest class remain saved in the previous session and are not carried into the new roster.
+                </p>
+                {IS_SUBSCRIPTION_DESKTOP_BUILD && (
+                  <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-indigo-900">
+                    Desktop sessions can move only while connected to the internet. Era Phase must freshly verify this installation’s licence before any session or student data is changed.
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    id="next-academic-session-name"
+                    value={nextSessionName}
+                    onChange={(event) => setNextSessionName(event.target.value)}
+                    maxLength={60}
+                    required
+                    placeholder="e.g. 2027-28"
+                    className="min-w-0 flex-1 rounded-xl border border-white/80 bg-white/70 p-3 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sessionLoading || !nextSessionName.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {sessionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                    Move
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          <form onSubmit={handleBrandingSave} className="glass-card rounded-3xl p-5 space-y-4 shadow-2xs">
+            <span className="text-[10px] text-slate-500 uppercase block font-black tracking-wider">
+              School Branding
+            </span>
+            <div className="space-y-1.5 text-xs font-bold">
+              <label htmlFor="school-name" className="text-slate-500">School Name</label>
+              <input
+                id="school-name"
+                type="text"
+                maxLength={100}
+                required
+                value={schoolName}
+                onChange={(event) => setSchoolName(event.target.value)}
+                placeholder={DEFAULT_SCHOOL_NAME}
+                className="w-full rounded-xl border border-white/80 bg-white/60 p-3 font-semibold text-slate-900 outline-none transition-all focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+              />
+            </div>
+            <div className="flex items-center gap-4 rounded-2xl border border-slate-100 bg-white/50 p-3">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white p-2">
+                <img
+                  src={logoDataUrl || DefaultLogo}
+                  alt={`${schoolName || DEFAULT_SCHOOL_NAME} logo preview`}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-black text-slate-900">School Logo</p>
+                <p className="mt-1 text-[10px] font-medium leading-relaxed text-slate-500">
+                  PNG, JPEG, or WebP. Images are automatically resized to at most 512 px and compressed before saving.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-2 text-[10px] font-black text-indigo-700 hover:bg-indigo-100">
+                    <ImagePlus className="h-3.5 w-3.5" /> Choose logo
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoChange}
+                      disabled={brandingBusy}
+                      className="sr-only"
+                    />
+                  </label>
+                  {logoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogoDataUrl('');
+                        setBrandingMessage('Default logo selected. Save branding to apply it.');
+                        setBrandingError('');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-[10px] font-black text-slate-600 hover:bg-slate-200"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Use default
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            {brandingError && (
+              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {brandingError}
+              </p>
+            )}
+            {brandingMeta.error && !brandingError && (
+              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {brandingMeta.error}
+              </p>
+            )}
+            {brandingMessage && (
+              <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                {brandingMessage}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={brandingBusy || brandingMeta.isLoading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-[11px] font-black uppercase tracking-wider text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {brandingBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {brandingBusy ? 'Processing…' : 'Save School Branding'}
+            </button>
+          </form>
           
           {/* USERNAME LOCK MECHANISM NOTICE BOX */}
           <div className="glass-card rounded-3xl p-5 space-y-4 shadow-2xs">

@@ -12,6 +12,16 @@ const resolvePageLoader = (path) => {
 };
 
 const lazyPage = (path) => lazy(resolvePageLoader(path));
+const StockWorkspace = lazyPage('../pages/Admin/StockWorkspace');
+const StockPage = (view) => () => createElement(StockWorkspace, { view });
+const LibraryWorkspace = lazyPage('../pages/Admin/LibraryWorkspace');
+const LibraryPage = (view) => () => createElement(LibraryWorkspace, { view });
+const HostelWorkspace = lazyPage('../pages/Admin/HostelWorkspace');
+const HostelPage = (view) => () => createElement(HostelWorkspace, { view });
+const TransportWorkspace = lazyPage('../pages/Admin/TransportWorkspace');
+const TransportPage = (view) => () => createElement(TransportWorkspace, { view });
+const FinancePayrollWorkspace = lazyPage('../pages/Admin/FinancePayrollWorkspace');
+const FinancePayrollPage = (view) => () => createElement(FinancePayrollWorkspace, { view });
 const StudentCertificatePage = lazyPage('../pages/common/StudentCertificate');
 const TransferCertificatePage = () =>
   createElement(StudentCertificatePage, { type: 'transfer' });
@@ -42,7 +52,33 @@ export const portalRoutes = {
       Assignment: AssignmentsComingSoon,
       Attendance: lazyPage('../pages/Admin/Attendance'),
       'Admin Management': lazyPage('../pages/Admin/AdminManagement'),
+      'Roles Management': lazyPage('../pages/Admin/RolesManagement'),
       'Class Management': lazyPage('../pages/Admin/ClassManagement'),
+      'Stock Dashboard': StockPage('dashboard'),
+      'Stock Item Register': StockPage('items'),
+      'Stock Categories': StockPage('categories'),
+      'Stock Suppliers': StockPage('suppliers'),
+      'Stock Inward': StockPage('inward'),
+      'Stock Issue': StockPage('issue'),
+      'Stock Ledger': StockPage('ledger'),
+      'Library Dashboard': LibraryPage('dashboard'),
+      'Book Catalogue': LibraryPage('books'),
+      'Library Members': LibraryPage('members'),
+      'Issue & Return': LibraryPage('circulation'),
+      'Circulation Ledger': LibraryPage('ledger'),
+      'Fine Management': LibraryPage('fines'),
+      'Library Settings': LibraryPage('settings'),
+      'Hostel Dashboard': HostelPage('dashboard'),
+      'Hostel Register': HostelPage('hostels'),
+      'Room Management': HostelPage('rooms'),
+      'Hostel Residents': HostelPage('residents'),
+      'Room Allocation': HostelPage('allocation'),
+      'Hostel Attendance': HostelPage('attendance'),
+      'Hostel Ledger': HostelPage('ledger'),
+      'Transportation Desk': TransportPage('management'),
+      'Transport Students': TransportPage('students'),
+      'Section Management': lazyPage('../pages/Admin/SectionManagement'),
+      'Stream Management': lazyPage('../pages/Admin/StreamManagement'),
       'Clerk Management': lazyPage('../pages/Admin/ClerkManagement'),
       'Clerk Profile': lazyPage('../pages/Admin/ClerkProfile'),
       'Documents Management': lazyPage('../pages/Admin/DocumentsManagement'),
@@ -54,6 +90,11 @@ export const portalRoutes = {
       'Paper Selected': lazyPage('../pages/Admin/Examinations'),
       'Report Card Management': lazyPage('../pages/Admin/Examinations'),
       'Marks Management': lazyPage('../pages/Admin/Examinations'),
+      'Finance Dashboard': FinancePayrollPage('dashboard'),
+      'Manual Finance': lazyPage('../pages/Admin/Finance'),
+      'Manual Payroll': lazyPage('../pages/Admin/Payroll'),
+      'Online Fee Payments': FinancePayrollPage('online'),
+      'Payment Transactions': FinancePayrollPage('transactions'),
       Finance: lazyPage('../pages/Admin/Finance'),
       Payroll: lazyPage('../pages/Admin/Payroll'),
       'Id Card': lazyPage('../pages/Admin/IdCard'),
@@ -66,6 +107,7 @@ export const portalRoutes = {
       'Student Ledger': lazyPage('../pages/Admin/StudentLedger'),
       'Student Profile': lazyPage('../pages/Admin/StudentProfile'),
       'Subject Management': lazyPage('../pages/Admin/SubjectManagement'),
+      'Modules Store': lazyPage('../pages/Admin/ModuleMarketplace'),
       'Teacher Management': lazyPage('../pages/Admin/TeacherManagement'),
       'Teacher Assignment': lazyPage('../pages/Admin/TeacherAssignment'),
       'Teacher Profile': lazyPage('../pages/Admin/TeacherProfile'),
@@ -97,7 +139,8 @@ export const portalRoutes = {
       Attendance: lazyPage('../pages/Clerk/Attendance'),
       'Class Management': lazyPage('../pages/Clerk/ClassManagement'),
       'Class Preferences': lazyPage('../pages/Clerk/ClassPreferences'),
-      'Paathshala History': lazyPage('../pages/Clerk/PaathshalaHistory'),
+      'Section Management': lazyPage('../pages/Admin/SectionManagement'),
+      'Stream Management': lazyPage('../pages/Admin/StreamManagement'),
       'Documents Management': lazyPage('../pages/Clerk/DocumentsManagement'),
       Events: lazyPage('../pages/Clerk/Events'),
       Examinations: lazyPage('../pages/Clerk/Examinations'),
@@ -138,10 +181,8 @@ export const portalRoutes = {
       'Academic Calender': lazyPage('../pages/Student/AcademicCalender'),
       'My Class': lazyPage('../pages/Student/MyClass'),
       Timetable: lazyPage('../pages/Student/Timetable'),
-      // Application: lazyPage('../pages/Student/Application'),
-      Application: ApplicationsComingSoon,
-      // Assignment: lazyPage('../pages/Student/Assignment'),
-      Assignment: AssignmentsComingSoon,
+      Application: lazyPage('../pages/Student/Application'),
+      Assignment: lazyPage('../pages/Student/Assignment'),
       Attendance: lazyPage('../pages/Student/Attendance'),
       Events: lazyPage('../pages/Student/Events'),
       Examinations: lazyPage('../pages/Student/Examinations'),
@@ -195,4 +236,9 @@ export const portalRoutes = {
       'Academic Calender': lazyPage('../pages/Teacher/AcademicCalender'),
     },
   },
+};
+
+portalRoutes.employee.pages = {
+  ...portalRoutes.admin.pages,
+  ...portalRoutes.employee.pages,
 };

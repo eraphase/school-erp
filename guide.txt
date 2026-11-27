@@ -1,0 +1,183 @@
+ERA PHASE - VERCEL FRONTEND AUR LAPTOP BACKEND GUIDE
+====================================================
+
+Yeh guide current demo setup ke liye hai. Website Vercel par hosted hai, lekin
+API server aur demo PostgreSQL database aapke laptop/Ubuntu WSL par chalte hain.
+Laptop, internet, API ya Cloudflare Tunnel band hua to website khul sakti hai,
+par login, dashboard aur data wali API requests kaam nahi karengi.
+
+
+1. AAPKA CURRENT SETUP
+----------------------
+
+School ERP frontend:
+  https://era-phase-school-erp.vercel.app
+
+Company admin portal:
+  https://era-phase-admin.vercel.app
+
+Current temporary API tunnel:
+  https://transcript-resumes-clinics-sorted.trycloudflare.com
+
+Request ka rasta:
+
+  Browser
+    -> Vercel par frontend page
+    -> Vercel ka /api rewrite
+    -> Cloudflare HTTPS tunnel
+    -> Is laptop par Ubuntu WSL ka API (port 5002)
+    -> Laptop ka PostgreSQL demo database
+
+School ERP aur company admin, dono ek hi laptop API ko use karte hain.
+Browser API ko Vercel ke same-origin /api address se call karta hai; Vercel
+request ko tunnel ke zariye laptop tak pahunchata hai. Database ko internet par
+seedha expose nahi kiya gaya hai.
+
+Vercel frontends ko har baar manually start karne ki zaroorat nahi. Unke pages
+Vercel par rehte hain. Laptop ko backend ke liye on, internet se connected aur
+sleep se awake rehna hota hai.
+
+
+2. NORMAL DIN PAR KYA KARNA HAI
+-------------------------------
+
+Step 1 - Laptop on karein aur internet connect karein.
+
+Step 2 - API check karein. Windows PowerShell mein yeh chalayein:
+
+  wsl.exe -d Ubuntu -u parv --exec bash -lc "curl -fsS http://127.0.0.1:5002/api/health"
+
+Expected response:
+
+  {"ok":true,"database":"connected"}
+
+Agar yeh response milta hai, API aur uska configured database chal rahe hain.
+API pehle se chal raha ho to use dobara start na karein.
+
+Step 3 - Cloudflare Tunnel check karein. PowerShell mein:
+
+  Get-Process cloudflared
+
+Tunnel process chal raha ho to public health check karein:
+
+  Invoke-RestMethod https://transcript-resumes-clinics-sorted.trycloudflare.com/api/health
+
+Expected response mein ok true aur database connected hona chahiye.
+
+Step 4 - Dono Vercel links browser mein kholein aur sign in karke check karein.
+School portal school login aur company portal company admin login ke liye hai.
+Credentials ko is file ya kisi public jagah par na likhein.
+
+
+3. API BAND HO TO USE START KAISE KAREIN
+---------------------------------------
+
+Yeh command Windows PowerShell mein chalayein. Isse Ubuntu WSL ke private
+configuration file se settings load hongi aur API start hoga:
+
+  wsl.exe -d Ubuntu -u parv --exec bash -lc "cd /home/parv/.local/share/era-phase/runtime/backend && set -a && source /home/parv/.config/era-phase/tunnel-test.env && set +a && npm start"
+
+PowerShell window khuli rehni chahiye; yahi backend ke logs dikhayegi. Window
+band karne se foreground mein chal raha backend band ho sakta hai. Nayi
+PowerShell window mein Section 2 ka local health check dobara karein.
+
+IMPORTANT:
+
+- Private config file /home/parv/.config/era-phase/tunnel-test.env hai. Isme
+  database connection aur session secrets hain. Is file ko share, print, ya
+  GitHub par upload na karein.
+- Is online demo ke backend ke liye upar wali command use karein.
+- start-local-erp.bat local development ke liye alag launcher hai. Woh
+  backend.env aur local setup/database use karta hai; woh online demo ke
+  tunnel-test database se alag hai. Isliye Vercel demo backend restart karne
+  ke liye use na karein.
+- API start na ho to terminal ka error note karein; private env file ka content
+  kisi ko na bhejein.
+
+
+4. CLOUDFLARE TUNNEL BAND HO YA BADALNA PADE
+-------------------------------------------
+
+Tunnel start karne se pehle API ka local health check 200 hona chahiye.
+Windows PowerShell mein yeh command chalayein:
+
+  & "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://127.0.0.1:5002 --no-autoupdate
+
+Command window khuli rehne dein. Cloudflare output mein naya public address
+dikhega, aam taur par:
+
+  https://<random-name>.trycloudflare.com
+
+Free Quick Tunnel ka address temporary hai. Tunnel process dobara banane par
+address badal sakta hai. Agar address badla, Vercel ko naye address par point
+karna zaroori hai; warna website khulegi lekin API connect nahi hoga.
+
+Naya address milne par:
+
+1. Repository ke frontend/vercel.json mein destination URL ke host ko naye
+   tunnel address se replace karein. /api aur /socket.io destinations dono
+   update karein.
+2. era-admin/vercel.json mein /api destination ka host bhi naye address se
+   replace karein.
+3. Dono Vercel deployments publish karein. Repository root se PowerShell mein:
+
+  npx --yes vercel deploy --yes --project era-phase-school-erp --scope parvchaturved56-9315s-projects --prod --local-config frontend/vercel.json --build-env VITE_API_BASE_URL=/api
+
+  npx --yes vercel deploy --yes --project era-phase-admin --scope parvchaturved56-9315s-projects --prod --local-config era-admin/vercel.json
+
+4. Deployment complete hone ke baad dono domains par `/api/health` check karein:
+
+  Invoke-RestMethod https://era-phase-school-erp.vercel.app/api/health
+  Invoke-RestMethod https://era-phase-admin.vercel.app/api/health
+
+Dono mein ok true aur database connected aana chahiye. Deployment ke liye Vercel
+CLI account mein logged in hona zaroori hai.
+
+Current URL tab tak kaam karta hai jab tak usi tunnel ka process chalta rahe.
+Naya Quick Tunnel chalaya to uska URL Vercel config mein bhi badal kar deploy
+karna hoga. Permanent custom hostname ke liye baad mein Cloudflare ka named
+tunnel aur apna domain set up kiya ja sakta hai; uske bina Quick Tunnel ko
+permanent URL na samjhein.
+
+
+5. AGAR CONNECT NAHI HO RAHA
+----------------------------
+
+API local health check fail:
+  Ubuntu API start karein aur usi window mein error dekhein. PostgreSQL bhi
+  chalu hona chahiye. Success par local health response mein database connected
+  dikhega.
+
+Local health theek, public tunnel health fail:
+  cloudflared process aur uski window check karein. Tunnel command ko port 5002
+  wale local API tak pahunchna chahiye.
+
+Public tunnel health theek, Vercel API fail:
+  frontend/vercel.json aur era-admin/vercel.json ke tunnel URLs check karein.
+  URL naya hai to dono frontend deployments dobara karein.
+
+Pages khulti hain, lekin login/data fail:
+  Laptop awake aur internet se connected hai? Local aur public `/api/health`
+  dono pass karte hain? Vercel rewrite mein sahi tunnel address hai?
+
+API window band ho gayi:
+  Section 3 ka API command dobara chalayein. Tunnel chal raha ho to pehle
+  existing public health endpoint test karein; healthy tunnel ko bina wajah
+  restart na karein.
+
+
+6. DEMO AUR PRODUCTION KE LIYE ZAROORI BAATEIN
+----------------------------------------------
+
+- Yeh laptop-based demo setup hai, 24/7 production hosting ki guarantee nahi.
+  Bijli, internet, Windows/Ubuntu sleep, reboot, ya process band hone se service
+  ruk sakti hai.
+- Quick Tunnel temporary hai aur uska hostname badal sakta hai.
+- Is demo database mein real students/staff ka personal data na daalein.
+- PostgreSQL port 5432 ko public internet/router par expose na karein. Backend
+  ko public karne ke liye is guide wala Cloudflare Tunnel use hota hai.
+- Is laptop par backend aur tunnel ke terminal windows chalu rakhein jab tak
+  remote users ko ERP chahiye.
+- Is file mein password, database URL, setup key, ya Cloudflare token nahi hai.
+  Aise secrets ko kisi ke saath share na karein.
+

@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const attendanceLogSchema = new mongoose.Schema(
+const attendanceLogSchema = new postgres.Schema(
   {
     entityType: {
       type: String,
@@ -115,7 +115,7 @@ const attendanceLogSchema = new mongoose.Schema(
       default: '',
     },
     audit: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
   },
@@ -129,6 +129,6 @@ attendanceLogSchema.index({ attendanceDate: 1, className: 1, status: 1 });
 attendanceLogSchema.index({ scannedAt: -1 });
 
 const AttendanceLog =
-  mongoose.models.AttendanceLog || mongoose.model('AttendanceLog', attendanceLogSchema);
+  postgres.models.AttendanceLog || postgres.model('AttendanceLog', attendanceLogSchema);
 
 export default AttendanceLog;

@@ -19,14 +19,14 @@
 // ---------------------------------------------------------------------------
 import schoolLogo from '../../assets/logo.png';
 
-// Marigold defaults used whenever the caller omits schoolInfo fields.
+// Era Phase defaults used whenever the caller omits schoolInfo fields.
 const DEFAULT_SCHOOL_INFO = {
-  name: 'MARIGOLD PUBLIC SECONDARY SCHOOL, BEHROR',
-  line1: '(Recognized by Govt. of Rajasthan / Affiliated to RBSE Board)',
-  line2: 'NEAR NAGARPALIKA BOARD, HAMINDPUR ROAD BEHROR',
-  regNo: '52/ALW/2000',
-  email: 'marigoldvijay@gmail.com',
-  website: 'www.marigoldschoolbehror.com',
+  name: 'Era Phase ERP',
+  line1: '',
+  line2: '',
+  regNo: '',
+  email: '',
+  website: '',
 };
 
 // -- helpers ----------------------------------------------------------------
@@ -300,7 +300,7 @@ const buildCardHtml = ({ student, exam, schedule, schoolInfo }) => {
   return `
     <div class="admit-card">
       <div class="ac-header">
-        <div class="ac-logo"><img src="${escapeHtml(schoolLogo)}" alt="Marigold school logo" /></div>
+        <div class="ac-logo"><img src="${escapeHtml(info.logoDataUrl || schoolLogo)}" alt="${escapeHtml(info.name)} logo" /></div>
         <div class="ac-head-text">
           <p class="ac-school-name">${escapeHtml(info.name)}</p>
           <p class="ac-school-line">${escapeHtml(info.line1)}</p>

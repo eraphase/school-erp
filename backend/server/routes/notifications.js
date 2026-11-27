@@ -1,18 +1,18 @@
 import express from 'express';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { resolveDisplayNames } from '../utils/nameLookup.js';
 import { createNotification, notifyMany } from '../utils/notify.js';
 import { requireRole } from '../middleware/auth.js';
 
-export const NOTIFICATIONS_UPDATED_EVENT = 'mgps-erp-notifications-updated';
+export const NOTIFICATIONS_UPDATED_EVENT = 'era-phase-erp-notifications-updated';
 
 const router = express.Router();
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -73,7 +73,7 @@ const getRecipientQuery = ({ role, username, className, studentId }) => {
   return { $or: filters };
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   // Always read the recipient identity from the authenticated session so a
   // student cannot pass ?role=admin&username=ADM-001 to peek at admin's inbox.
   const role = request.auth?.role || '';
@@ -123,7 +123,7 @@ router.get('/', ensureMongo, async (request, response) => {
   response.json(recentNotifications.map((item) => toPayload(item, username, authorNames)));
 });
 
-router.patch('/read', ensureMongo, async (request, response) => {
+router.patch('/read', ensurePostgres, async (request, response) => {
   const ids = Array.isArray(request.body?.ids) ? request.body.ids : [];
   const username = request.auth?.username || '';
   const role = request.auth?.role || '';
@@ -161,7 +161,7 @@ router.patch('/read', ensureMongo, async (request, response) => {
 });
 
 // Register an Expo push token for the authenticated user.
-router.post('/register-token', ensureMongo, async (request, response) => {
+router.post('/register-token', ensurePostgres, async (request, response) => {
   const token = typeof request.body?.token === 'string' ? request.body.token.trim() : '';
   const username = request.auth?.username || '';
 
@@ -175,7 +175,7 @@ router.post('/register-token', ensureMongo, async (request, response) => {
 });
 
 // Remove an Expo push token for the authenticated user (e.g. on logout).
-router.post('/unregister-token', ensureMongo, async (request, response) => {
+router.post('/unregister-token', ensurePostgres, async (request, response) => {
   const token = typeof request.body?.token === 'string' ? request.body.token.trim() : '';
   const username = request.auth?.username || '';
 
@@ -189,7 +189,7 @@ router.post('/unregister-token', ensureMongo, async (request, response) => {
 });
 
 // Create a notification (admin/clerk/teacher). Fans out an Expo push via createNotification.
-router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
   const {
     title = '',
     description = '',
@@ -238,7 +238,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (r
 // Bulk send — one scoped notification per item. Used by "Send fee reminder to
 // all" so each pending student gets their own amount in one request (each item
 // still fans out an in-app + push notification via createNotification).
-router.post('/bulk', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/bulk', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   const items = Array.isArray(request.body?.items) ? request.body.items : [];
   // Every item must target a specific recipient — no whole-role broadcast here.
   const valid = items.filter(

@@ -35,7 +35,7 @@ import {
 import { sendGmailMessages } from '../../components/common/gmail';
 import { apiFetch } from '../../components/common/api';
 import { useMasterData } from '../../components/common/masterData';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import {
   buildFinanceAnalytics,
   buildClassFinanceSummaries,
@@ -75,7 +75,7 @@ const buildFeeReminderMessage = (student) => ({
     '',
     'Regards,',
     'Accounts Department',
-    'MGPS ERP Portal',
+    'Era Phase ERP Portal',
   ].join('\n'),
 });
 
@@ -96,7 +96,7 @@ const buildReceiptMessage = (receipt) => ({
     '',
     'Regards,',
     'Accounts Department',
-    'MGPS ERP Portal',
+    'Era Phase ERP Portal',
   ].join('\n'),
 });
 
@@ -140,10 +140,11 @@ const StatusBadge = ({ status }) => {
 
 const Finance = ({ setActivePage }) => {
   const masterData = useMasterData();
-  const [alumniPending, setAlumniPending] = useMongoState('admin-finance-alumni-pending', []);
+  const [alumniPending, setAlumniPending] = useModuleState('admin-finance-alumni-pending', []);
 
   const [isSendingReminder, setIsSendingReminder] = useState(false);
   const [isSendingReceiptMail, setIsSendingReceiptMail] = useState(false);
+  const [whatsappReminders, setWhatsappReminders] = useState([]);
   const [currentView, setCurrentView] = useState('dashboard');
   const [selectedClassName, setSelectedClassName] = useState('');
   const [selectedAdmissionNumber, setSelectedAdmissionNumber] = useState('');
@@ -307,22 +308,28 @@ const Finance = ({ setActivePage }) => {
   ];
 
   const triggerBroadcastReminders = async (channel) => {
-    const recipients = students.filter((student) => student.pendingFees > 0 && student.guardianEmail);
+    const recipients = students.filter((student) => student.pendingFees > 0);
 
-    if (channel !== 'gmail') {
-      alert(`Reminder queued for ${recipients.length} pending-fee guardian account(s).`);
+    if (channel === 'whatsapp') {
+      const withPhone = recipients.filter((student) => student.guardianPhone || student.phone || student.contact);
+      if (!withPhone.length) {
+        alert('No pending-fee students have a guardian phone number.');
+        return;
+      }
+      setWhatsappReminders(withPhone);
       return;
     }
 
-    if (!recipients.length) {
+    const withEmail = recipients.filter((student) => student.guardianEmail);
+    if (!withEmail.length) {
       alert('No pending-fee email recipients found.');
       return;
     }
 
     setIsSendingReminder(true);
     try {
-      const result = await sendGmailMessages(recipients.map(buildFeeReminderMessage));
-      alert(`Email reminders sent successfully to ${result.sent || recipients.length} guardian account(s).`);
+      const result = await sendGmailMessages(withEmail.map(buildFeeReminderMessage));
+      alert(`Email reminders sent successfully to ${result.sent || withEmail.length} guardian account(s).`);
     } catch (error) {
       alert(`Email reminder failed: ${error.message}`);
     } finally {
@@ -347,6 +354,24 @@ const Finance = ({ setActivePage }) => {
     } finally {
       setIsSendingReceiptMail(false);
     }
+  };
+
+  const openReceiptWhatsApp = (receipt) => {
+    const phone = String(receipt?.contact || '').replace(/\D/g, '');
+    if (!phone) {
+      alert('Guardian phone number is missing for this receipt.');
+      return;
+    }
+    const internationalPhone = phone.length === 10 ? `91${phone}` : phone;
+    const message = [
+      `Dear ${receipt.payerName || 'Guardian'},`,
+      `Payment received: ${formatCurrency(receipt.amountPaid)}.`,
+      `Receipt number: ${receipt.receiptNo}.`,
+      'Class-wise allocation:',
+      ...(receipt.breakdown || []).map((item) => `- ${item.className}: ${formatCurrency(item.amount)}`),
+      'Regards, Accounts Department, Era Phase ERP Portal',
+    ].join('\n');
+    window.open(`https://wa.me/${internationalPhone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
   };
 
   // Print ONLY a clean receipt (not the whole page) by opening a compact,
@@ -381,7 +406,7 @@ const Finance = ({ setActivePage }) => {
     </style></head>
     <body onload="window.print(); setTimeout(function(){window.close();}, 300);">
       <div class="r">
-        <div class="h"><h1>Marigold Secondary School</h1><p>Behror · Fee Receipt</p></div>
+        <div class="h"><h1>Era Phase ERP</h1><p>Fee Receipt</p></div>
         <div class="meta">
           <div>Receipt No: <b>${esc(receipt.receiptNo)}</b></div>
           <div>Date: <b>${esc(receipt.timestamp)}</b></div>
@@ -1382,7 +1407,7 @@ const Finance = ({ setActivePage }) => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button type="button" onClick={() => printReceipt(latestReceipt)} className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl"><Printer className="w-3.5 h-3.5" /> Print</button>
-            <button type="button" onClick={() => alert(`WhatsApp alert queued for ${latestReceipt.contact || 'guardian'}.`)} className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl"><MessageSquare className="w-3.5 h-3.5 text-emerald-600" /> WhatsApp</button>
+            <button type="button" onClick={() => openReceiptWhatsApp(latestReceipt)} className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl"><MessageSquare className="w-3.5 h-3.5 text-emerald-600" /> WhatsApp</button>
             <button type="button" onClick={() => sendReceiptMail(latestReceipt)} disabled={isSendingReceiptMail} className="flex items-center justify-center gap-1.5 text-[10px] font-black bg-neutral-100 border border-neutral-300 p-2.5 rounded-xl disabled:opacity-60"><Mail className="w-3.5 h-3.5 text-red-500" /> {isSendingReceiptMail ? 'Sending...' : 'Email'}</button>
           </div>
           <button
@@ -1467,6 +1492,51 @@ const Finance = ({ setActivePage }) => {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {whatsappReminders.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+          <section className="glass-card max-h-[85vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white/95 p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-black">WhatsApp fee reminders</h2>
+                <p className="mt-1 text-xs text-neutral-500">Open each prepared message and send it in WhatsApp. Messages are not sent automatically.</p>
+              </div>
+              <button type="button" onClick={() => setWhatsappReminders([])} className="rounded-lg p-2 hover:bg-neutral-100" aria-label="Close WhatsApp reminders">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="divide-y divide-neutral-200">
+              {whatsappReminders.map((student) => {
+                const phone = String(student.guardianPhone || student.phone || student.contact || '').replace(/\D/g, '');
+                const internationalPhone = phone.length === 10 ? `91${phone}` : phone;
+                const message = [
+                  `Dear ${student.fatherName || student.guardianName || 'Guardian'},`,
+                  `This is a fee reminder for ${student.name} (${student.admissionNumber}).`,
+                  `Pending amount: ${formatCurrency(student.pendingFees)}.`,
+                  'Please contact the accounts office if you have any questions.',
+                  'Regards, Accounts Department, Era Phase ERP Portal',
+                ].join('\n');
+                return (
+                  <div key={student.admissionNumber || student.id || student.name} className="flex items-center justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{student.name || student.admissionNumber}</p>
+                      <p className="text-xs text-neutral-500">Due {formatCurrency(student.pendingFees)} · {student.guardianPhone || student.phone || student.contact}</p>
+                    </div>
+                    <a
+                      href={`https://wa.me/${internationalPhone}?text=${encodeURIComponent(message)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="shrink-0 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      Open WhatsApp
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
       )}
     </div>

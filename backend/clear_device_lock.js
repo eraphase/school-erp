@@ -1,48 +1,30 @@
-import mongoose from 'mongoose';
-import dotenv from 'dotenv';
+import './server/utils/loadEnv.js';
+import { closePostgres, connectPostgres } from './server/db.js';
+import User from './server/models/User.js';
 
-dotenv.config();
+const clearDeviceRestrictions = async () => {
+  await connectPostgres();
+  const admin = await User.findOne({ username: 'ADM-001' });
+  if (!admin) {
+    console.log('Admin account was not found.');
+    return;
+  }
 
-const MONGODB_URI = process.env.MONGODB_URI;
-
-if (!MONGODB_URI) {
-  console.error("MONGODB_URI not found in env");
-  process.exit(1);
-}
+  const profile = admin.profile || {};
+  delete profile.assignedHardwareId;
+  delete profile.hardwareDeviceId;
+  delete profile.deviceId;
+  delete profile.pendingDeviceApproval;
+  admin.profile = profile;
+  await admin.save();
+  console.log('Success! Admin device restrictions and pending approvals have been cleared.');
+};
 
 try {
-  await mongoose.connect(MONGODB_URI);
-  console.log("Connected to MongoDB Atlas successfully.\n");
-  
-  const userSchema = new mongoose.Schema({
-    username: String,
-    role: String,
-    isActive: Boolean,
-    displayName: String,
-    profile: mongoose.Schema.Types.Mixed
-  });
-  
-  const User = mongoose.model('User', userSchema, 'users');
-  
-  const admin = await User.findOne({ username: 'ADM-001' });
-  if (admin) {
-    // Clear device restrictions
-    const profile = admin.profile || {};
-    delete profile.assignedHardwareId;
-    delete profile.hardwareDeviceId;
-    delete profile.deviceId;
-    delete profile.pendingDeviceApproval;
-    
-    admin.profile = profile;
-    admin.markModified('profile');
-    
-    await admin.save();
-    console.log("Success! Admin device restrictions and pending approvals have been cleared.");
-  } else {
-    console.log("Admin account was not found.");
-  }
-  
-  await mongoose.disconnect();
-} catch (err) {
-  console.error("Device restriction update failed:", err?.name || "Unknown error");
+  await clearDeviceRestrictions();
+} catch (error) {
+  console.error('Device restriction update failed:', error?.name || 'Unknown error');
+  process.exitCode = 1;
+} finally {
+  await closePostgres();
 }

@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import Assignment from '../models/Assignment.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { requireRole } from '../middleware/auth.js';
 import { resolveDisplayName } from '../utils/nameLookup.js';
@@ -24,12 +24,12 @@ const upload = multer({
 
 // Stable Cloudinary public_id per (assignmentId, fileName) so a re-upload of the
 // same file overwrites its previous asset instead of orphaning it.
-const ASSIGNMENT_FOLDER = 'mgps/assignments';
+const ASSIGNMENT_FOLDER = 'Era Phase/assignments';
 const assignmentPublicId = (assignmentId, fileName) =>
   `${assignmentId}__${String(fileName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -72,7 +72,7 @@ const applyAttachment = async (assignment, file) => {
       return false;
     }
   } else {
-    storageFields = { storage: 'mongo', publicId: '', resourceType: '', data: file.buffer };
+    storageFields = { storage: 'postgres', publicId: '', resourceType: '', data: file.buffer };
   }
 
   assignment.attachment = {
@@ -85,7 +85,7 @@ const applyAttachment = async (assignment, file) => {
 };
 
 // Best-effort delete of an attachment's backing Cloudinary asset (no-op for
-// legacy Mongo-stored attachments). Never let a cleanup failure break a request.
+// legacy inline attachments). Never let a cleanup failure break a request.
 const deleteAttachmentAsset = async (attachment) => {
   if (isFileStoredExternally(attachment) && attachment.publicId) {
     await deleteAsset(attachment.publicId, attachment.resourceType || 'raw');
@@ -153,7 +153,7 @@ const canMutate = (assignment, actorRole, actorUsername) => {
   return actorRole === 'admin' || actorRole === 'clerk';
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const { role, className, username, allottedClasses = '' } = request.query;
   const query = {};
 
@@ -168,7 +168,7 @@ router.get('/', ensureMongo, async (request, response) => {
   response.json(await Promise.all(assignments.map(toAssignmentPayload)));
 });
 
-router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), upload.single('attachment'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), upload.single('attachment'), async (request, response) => {
   request.body.createdByRole = request.auth.role;
   request.body.createdByUsername = request.auth.username;
   request.body.createdByName = request.auth.displayName || request.auth.username;
@@ -198,7 +198,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), upload.s
   }
   await assignment.save();
 
-  emitRealtimeEvent('mgps-erp-assignments-updated');
+  emitRealtimeEvent('era-phase-erp-assignments-updated');
 
   // Notify students of each target class about the new assignment (best-effort).
   try {
@@ -219,7 +219,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk', 'teacher'), upload.s
   response.status(201).json(await toAssignmentPayload(assignment));
 });
 
-router.patch('/:id', ensureMongo, requireRole('admin', 'clerk', 'teacher'), upload.single('attachment'), async (request, response) => {
+router.patch('/:id', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), upload.single('attachment'), async (request, response) => {
   request.body.actorRole = request.auth.role;
   request.body.actorUsername = request.auth.username;
   request.body.actorName = request.auth.displayName || request.auth.username;
@@ -276,11 +276,11 @@ router.patch('/:id', ensureMongo, requireRole('admin', 'clerk', 'teacher'), uplo
     }
   }
 
-  emitRealtimeEvent('mgps-erp-assignments-updated');
+  emitRealtimeEvent('era-phase-erp-assignments-updated');
   response.json(await toAssignmentPayload(assignment));
 });
 
-router.patch('/:id/checking-date', ensureMongo, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+router.patch('/:id/checking-date', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
   request.body.actorRole = request.auth.role;
   request.body.actorUsername = request.auth.username;
   const assignment = await Assignment.findById(request.params.id);
@@ -316,12 +316,12 @@ router.patch('/:id/checking-date', ensureMongo, requireRole('admin', 'clerk', 't
   assignment.updatedByName = request.body.actorName;
   await assignment.save();
 
-  emitRealtimeEvent('mgps-erp-assignments-updated');
+  emitRealtimeEvent('era-phase-erp-assignments-updated');
   response.json(await toAssignmentPayload(assignment));
 });
 
 // Session promotion resets the assignment board: every promoted class starts fresh.
-router.post('/reset', ensureMongo, requireRole('admin', 'clerk'), async (_request, response) => {
+router.post('/reset', ensurePostgres, requireRole('admin', 'clerk'), async (_request, response) => {
   // Collect Cloudinary-backed attachments so their assets can be cleaned up too.
   const cloudBacked = await Assignment.find({ 'attachment.storage': 'cloudinary' }).select('attachment');
 
@@ -333,7 +333,7 @@ router.post('/reset', ensureMongo, requireRole('admin', 'clerk'), async (_reques
     await deleteAttachmentAsset(assignment.attachment);
   }
 
-  emitRealtimeEvent('mgps-erp-assignments-updated');
+  emitRealtimeEvent('era-phase-erp-assignments-updated');
   response.json({ cleared });
 });
 

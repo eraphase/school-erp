@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useMongoState } from './mongoState';
+import { useModuleState } from './moduleState';
 
 export const MASTER_NAMESPACES = {
   classPreferences: 'admin-class-preferences',
@@ -167,16 +167,16 @@ export const deriveMasterData = ({
 };
 
 export const useMasterData = () => {
-  const [classPreferences, setClassPreferences, classPreferenceMeta] = useMongoState(
+  const [classPreferences, setClassPreferences, classPreferenceMeta] = useModuleState(
     MASTER_NAMESPACES.classPreferences,
     []
   );
-  const [classRecords, setClassRecords, classMeta] = useMongoState(MASTER_NAMESPACES.classes, []);
-  const [students, setStudents, studentMeta] = useMongoState(MASTER_NAMESPACES.students, []);
-  const [teachers, setTeachers, teacherMeta] = useMongoState(MASTER_NAMESPACES.teachers, []);
-  const [clerks, setClerks, clerkMeta] = useMongoState(MASTER_NAMESPACES.clerks, []);
-  const [subjects, setSubjects, subjectMeta] = useMongoState(MASTER_NAMESPACES.subjects, []);
-  const [classSubjects, setClassSubjects, classSubjectMeta] = useMongoState(
+  const [classRecords, setClassRecords, classMeta] = useModuleState(MASTER_NAMESPACES.classes, []);
+  const [students, setStudents, studentMeta] = useModuleState(MASTER_NAMESPACES.students, []);
+  const [teachers, setTeachers, teacherMeta] = useModuleState(MASTER_NAMESPACES.teachers, []);
+  const [clerks, setClerks, clerkMeta] = useModuleState(MASTER_NAMESPACES.clerks, []);
+  const [subjects, setSubjects, subjectMeta] = useModuleState(MASTER_NAMESPACES.subjects, []);
+  const [classSubjects, setClassSubjects, classSubjectMeta] = useModuleState(
     MASTER_NAMESPACES.classSubjects,
     []
   );

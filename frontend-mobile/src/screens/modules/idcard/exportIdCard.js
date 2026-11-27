@@ -48,23 +48,23 @@ function cardHtml(profile) {
     <div class="pair">
       <div class="front">
         <div class="left">
-          <div class="badge">MGPS</div>
+          <div class="badge">Era Phase</div>
           <div class="photo">${renderPhoto(profile)}</div>
         </div>
         <div class="main">
-          <div class="school">MARIGOLD SECONDARY SCHOOL</div>
+          <div class="school">Era Phase</div>
           <div class="tagline">LEARN - GROW - SUCCEED</div>
           <div class="session">SESSION: 2026-27</div>
           ${renderFrontFields(profile)}
           <div class="qr">QR</div>
         </div>
-        <div class="footer">www.marigoldschoolbehror.com</div>
+        <div class="footer">Era Phase ERP</div>
       </div>
       <div class="back">
         <div class="backHeader">
-          <div class="backBadge">MGPS</div>
+          <div class="backBadge">Era Phase</div>
           <div class="backTitle">
-            <div class="backSchool">MARIGOLD SECONDARY SCHOOL</div>
+            <div class="backSchool">Era Phase</div>
             <div class="backSub">${escapeHtml(profile.roleLabel || "")} Identity Details</div>
           </div>
           <div class="qr small">QR</div>
@@ -167,5 +167,5 @@ export async function exportManyIdCards(profiles) {
     throw new Error("There are no ID cards to export.");
   }
   const html = documentHtml(list.map(cardHtml).join("\n"));
-  return printAndShare(html, `Marigold ID Cards (${list.length})`);
+  return printAndShare(html, `Era Phase ID Cards (${list.length})`);
 }

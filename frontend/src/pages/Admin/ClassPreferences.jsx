@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Settings, PlusCircle, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 
 const ClassPreferences = () => {
   // Master Classes with explicit ordering sequence
-  const [orderedClasses, setOrderedClasses] = useMongoState('admin-class-preferences', []);
-  const [managedClasses, setManagedClasses] = useMongoState('admin-class-management-classes', []);
+  const [orderedClasses, setOrderedClasses] = useModuleState('admin-class-preferences', []);
+  const [managedClasses, setManagedClasses] = useModuleState('admin-class-management-classes', []);
 
   const [newClassName, setNewClassName] = useState('');
 

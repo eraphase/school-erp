@@ -403,7 +403,7 @@
   height: 94px;
   border: 7px ridge #f6be27;
   border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #ff3b31 0 18%, #cf0d16 56%, #87000b 100%);
+  background: #cf0d16;
   box-shadow: 0 2px 5px #5c1b10;
 }
 
@@ -413,7 +413,7 @@
   left: 20px;
   width: 66px;
   height: 62px;
-  background: linear-gradient(90deg, #a90016 0 30%, #f52a1d 30% 65%, #b90019 65%);
+  background: #a90016;
   clip-path: polygon(0 0, 100% 0, 82% 100%, 50% 78%, 18% 100%);
 }
 

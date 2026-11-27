@@ -2,6 +2,7 @@ import cors from 'cors';
 import compression from 'compression';
 import express from 'express';
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { Server } from 'socket.io';
 import './utils/loadEnv.js';
 import academicCalendarRoutes from './routes/academicCalendar.js';
@@ -14,12 +15,18 @@ import assignmentRoutes from './routes/assignments.js';
 import attendanceRoutes from './routes/attendance.js';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
-import desktopSessionRoutes from './routes/desktopSessions.js';
 import examinationRoutes from './routes/examinations.js';
 import eventRoutes from './routes/events.js';
 import feesRoutes from './routes/fees.js';
+import paymentRoutes from './routes/payments.js';
+import eraAdminRoutes, { ensureEraAdminSchema } from './routes/eraAdmin.js';
+import eraSchoolModulesRoutes from './routes/eraSchoolModules.js';
+import eraSupportRoutes from './routes/eraSupport.js';
 import gmailRoutes from './routes/gmail.js';
 import leaveRequestRoutes from './routes/leaveRequests.js';
+import libraryRoutes from './routes/library.js';
+import hostelRoutes from './routes/hostel.js';
+import transportRoutes from './routes/transport.js';
 import meetingRoutes from './routes/meetings.js';
 import moduleStateRoutes from './routes/moduleState.js';
 import mediaRoutes from './routes/media.js';
@@ -27,55 +34,47 @@ import noticeRoutes from './routes/notices.js';
 import notificationRoutes from './routes/notifications.js';
 import payrollRoutes from './routes/payroll.js';
 import searchRoutes from './routes/search.js';
+import stockRoutes from './routes/stock.js';
 import studentDocumentRoutes from './routes/studentDocuments.js';
 import teacherDocumentRoutes from './routes/teacherDocuments.js';
 import timetableRoutes from './routes/timetable.js';
 import vaultRoutes from './routes/vault.js';
 import { connectPostgres, getDbStatus } from './db.js';
 import { scheduleEventCleanup } from './utils/eventCleanup.js';
-import { requireAuth } from './middleware/auth.js';
+import { optionalAuth, requireAuth } from './middleware/auth.js';
+import { enforceDesignationPermissions } from './utils/rolePermissions.js';
 import { verifyAuthToken } from './utils/authToken.js';
 import { setRealtimeServer, trackRealtimeSocket } from './realtime.js';
 import { createSessionMiddleware } from './utils/session.js';
 import { startBrevoOutboxWorker } from './utils/mailer.js';
+import { ensureSharedSchoolSchema } from './utils/sharedSchoolSchema.js';
+import {
+  academicSessionMiddleware,
+  resolveAcademicSession,
+} from './utils/academicSessionContext.js';
+import academicSessionRoutes from './routes/academicSessions.js';
+import { desktopPublicRoutes, ensureDesktopRegistrySchema } from './routes/desktopRegistry.js';
+import desktopLocalRoutes from './routes/desktopLocal.js';
+import { desktopAccessGuard, desktopLicenseManager, isLicensedDesktop } from './utils/desktopLicense.js';
 
 const app = express();
 const server = createServer(app);
-const port = process.env.PORT || 5000;
+const port = process.env.PORT || 5001;
+const host = process.env.HOST || '0.0.0.0';
 
 const normalizeOrigin = (origin = '') => String(origin).trim().replace(/\/+$/, '');
 
-const parseOriginList = (value = '') =>
-  String(value)
-    .split(',')
-    .map(normalizeOrigin)
-    .filter(Boolean);
 const localDevOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const vercelOrigin = process.env.VERCEL_URL ? `https://${normalizeOrigin(process.env.VERCEL_URL)}` : '';
-const frontendUrl = process.env.FRONTEND_URL || process.env.FRONTEND_ORIGIN || '';
-const defaultAllowedOrigins = [
-  'https://www.mghub.marigoldschoolbehror.com',
-  'https://mghub.marigoldschoolbehror.com',
-  'http://localhost:5173',
-  'https://marigold-secondary-school-erp-system-frontend-dhuizf172.vercel.app',
-];
-const schoolVercelPreviewPattern =
-  /^https:\/\/marigold-secondary-school-erp-system-frontend-[a-z0-9-]+\.vercel\.app$/;
-const configuredOrigins = new Set(
-  [
-    ...defaultAllowedOrigins,
-    ...parseOriginList(process.env.CORS_ORIGINS),
-    ...parseOriginList(process.env.CLIENT_ORIGIN),
-    ...parseOriginList(frontendUrl),
-    vercelOrigin,
-  ].filter(Boolean)
-);
-
+const eraAdminOrigin = normalizeOrigin(process.env.ERA_ADMIN_ORIGIN || '');
+const configuredCorsOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(normalizeOrigin)
+  .filter(Boolean);
+const allowedOrigins = new Set([eraAdminOrigin, ...configuredCorsOrigins].filter(Boolean));
 const isAllowedOrigin = (origin) =>
   !origin ||
-  configuredOrigins.has(normalizeOrigin(origin)) ||
-  localDevOriginPattern.test(origin) ||
-  schoolVercelPreviewPattern.test(origin);
+  localDevOriginPattern.test(normalizeOrigin(origin)) ||
+  allowedOrigins.has(normalizeOrigin(origin));
 
 const corsOrigin = (origin, callback) => {
   if (isAllowedOrigin(origin)) {
@@ -98,8 +97,12 @@ const corsMiddleware = cors({
     'Authorization',
     'X-Device-Id',
     'x-device-id',
-    'X-MGPS-Desktop',
-    'x-mgps-desktop',
+    'X-era-phase-Desktop',
+    'x-era-phase-desktop',
+    'X-era-phase-Portal-Page',
+    'x-era-phase-portal-page',
+    'X-era-phase-Academic-Session',
+    'x-era-phase-academic-session',
   ],
   optionsSuccessStatus: 204,
 });
@@ -113,8 +116,7 @@ app.options(/.*/, corsMiddleware);
 app.use(sessionMiddleware);
 // 25mb so base64 document/photo payloads inside master-data blobs (e.g. the
 // student roster with attached documents) aren't rejected as "payload too large"
-// on save. Note: a single Mongo document still caps at 16MB — large binary
-// documents should ideally live in their own collection.
+// on save. Binary documents are stored in dedicated PostgreSQL tables.
 app.use(express.json({ limit: '25mb' }));
 
 const io = new Server(server, {
@@ -128,31 +130,47 @@ io.engine.use(sessionMiddleware);
 setRealtimeServer(io);
 
 io.use((socket, next) => {
+  if (isLicensedDesktop()) {
+    try {
+      if (!desktopLicenseManager().status().allowed) return next(new Error('Desktop subscription is locked.'));
+    } catch (error) { return next(error); }
+  }
   // Web clients authenticate via the cookie session; mobile clients (no cookie
   // jar) pass a Bearer token in the socket handshake auth payload.
   const sessionAuth = socket.request.session?.auth;
   if (sessionAuth?.username && sessionAuth?.role) {
     socket.data.auth = sessionAuth;
-    return next();
-  }
+  } else {
+    const handshake = socket.handshake || {};
+    const rawToken =
+      handshake.auth?.token ||
+      (typeof handshake.headers?.authorization === 'string' && handshake.headers.authorization.startsWith('Bearer ')
+        ? handshake.headers.authorization.slice(7)
+        : '') ||
+      handshake.query?.token ||
+      '';
 
-  const handshake = socket.handshake || {};
-  const rawToken =
-    handshake.auth?.token ||
-    (typeof handshake.headers?.authorization === 'string' && handshake.headers.authorization.startsWith('Bearer ')
-      ? handshake.headers.authorization.slice(7)
-      : '') ||
-    handshake.query?.token ||
-    '';
-
-  if (rawToken) {
-    const tokenAuth = verifyAuthToken(String(rawToken));
-    if (tokenAuth?.username && tokenAuth?.role) {
-      socket.data.auth = tokenAuth;
+    if (rawToken) {
+      const tokenAuth = verifyAuthToken(String(rawToken));
+      if (tokenAuth?.username && tokenAuth?.role) {
+        socket.data.auth = tokenAuth;
+      }
     }
   }
 
-  next();
+  const auth = socket.data.auth;
+  const schoolId = auth?.tenantId || auth?.schoolId;
+  if (!schoolId) {
+    next();
+    return;
+  }
+
+  resolveAcademicSession(schoolId, socket.handshake.auth?.academicSessionId)
+    .then((session) => {
+      socket.data.academicSessionId = session.id;
+      next();
+    })
+    .catch(next);
 });
 
 io.on('connection', (socket) => {
@@ -163,47 +181,25 @@ app.get('/api/health', (_request, response) => {
   response.json({
     ok: true,
     database: getDbStatus(),
+    desktop: process.env.ERA_DESKTOP_MODE === 'true',
   });
 });
 
-app.use('/api/auth', authRoutes);
 // Media URLs are consumed by <img src> / <Image uri>, which cannot send a
 // Bearer header — they authenticate with a per-asset signed token instead, so
 // they must be mounted ahead of the global guard.
+app.use('/api', desktopAccessGuard);
+app.use('/api/desktop', desktopLocalRoutes);
+app.use('/api/desktop-license', desktopPublicRoutes);
 app.use('/api/media', mediaRoutes);
+app.use('/api/era-admin', eraAdminRoutes);
+app.use('/api', optionalAuth, academicSessionMiddleware);
+app.use('/api/auth', authRoutes);
 app.use('/api', requireAuth);
-app.use('/api', (request, response, next) => {
-  if (request.auth?.role !== 'employee') {
-    next();
-    return;
-  }
-
-  const pathname = request.path.replace(/\/+$/, '') || '/';
-  const isRead = request.method === 'GET';
-  const isAllowed =
-    (isRead && [
-      '/academic-calendar/latest',
-      '/attendance/my-clock-status',
-      '/attendance/settings',
-      '/module-state/admin-notices-list',
-      '/notifications',
-      '/notices',
-      '/payroll/me',
-    ].includes(pathname)) ||
-    (request.method === 'POST' && [
-      '/attendance/clock',
-      '/notifications/register-token',
-      '/notifications/unregister-token',
-    ].includes(pathname)) ||
-    (request.method === 'PATCH' && pathname === '/notifications/read');
-
-  if (!isAllowed) {
-    response.status(403).json({ message: 'This module is not available to employee accounts.' });
-    return;
-  }
-
-  next();
-});
+app.use('/api', enforceDesignationPermissions);
+app.use('/api/academic-sessions', academicSessionRoutes);
+app.use('/api/era-support', eraSupportRoutes);
+app.use('/api/era-school', eraSchoolModulesRoutes);
 app.use('/api/academic-calendar', academicCalendarRoutes);
 app.use('/api/ai/assistant', assistantRoutes);
 app.use('/api/ai', aiRoutes);
@@ -212,7 +208,6 @@ app.use('/api/applications', applicationRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/desktop-sessions', desktopSessionRoutes);
 app.use('/api/examinations', examinationRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/fees', feesRoutes);
@@ -223,12 +218,38 @@ app.use('/api/module-state', moduleStateRoutes);
 app.use('/api/notices', noticeRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/payroll', payrollRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminResetRoutes);
 app.use('/api/search', searchRoutes);
+app.use('/api/stock', stockRoutes);
+app.use('/api/library', libraryRoutes);
+app.use('/api/hostel', hostelRoutes);
+app.use('/api/transport', transportRoutes);
 app.use('/api/student-documents', studentDocumentRoutes);
 app.use('/api/teacher-documents', teacherDocumentRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/vault', vaultRoutes);
+
+if (process.env.ERA_DESKTOP_MODE === 'true' && process.env.ERA_DESKTOP_CLIENT_DIR) {
+  const clientDir = process.env.ERA_DESKTOP_CLIENT_DIR;
+  app.use(express.static(clientDir, { index: false }));
+  app.use((request, response, next) => {
+    if (
+      request.method !== 'GET' ||
+      request.path === '/api' ||
+      request.path.startsWith('/api/') ||
+      request.path === '/socket.io' ||
+      request.path.startsWith('/socket.io/')
+    ) {
+      next();
+      return;
+    }
+
+    response.sendFile(path.join(clientDir, 'index.html'), (error) => {
+      if (error) next(error);
+    });
+  });
+}
 
 app.use((error, request, response, next) => {
   if (response.headersSent) {
@@ -252,13 +273,23 @@ app.use((error, request, response, next) => {
   });
 });
 
+await ensureEraAdminSchema();
 await connectPostgres();
+await ensureSharedSchoolSchema();
+await ensureDesktopRegistrySchema();
+if (isLicensedDesktop()) {
+  // Revoke live sockets at expiry even while no HTTP requests are being made.
+  setInterval(() => {
+    try { if (!desktopLicenseManager().status().allowed) io.disconnectSockets(true); }
+    catch { io.disconnectSockets(true); }
+  }, 10000).unref();
+}
 startBrevoOutboxWorker();
 
 // Events are transient: five days after an event finishes it (and its poster
 // image) is removed automatically. Runs at boot, then once a day.
 scheduleEventCleanup();
 
-server.listen(port, () => {
-  console.log(`MGPS ERP API running on port ${port}`);
+server.listen(port, host, () => {
+  console.log(`Era Phase ERP API running on port ${port}`);
 });

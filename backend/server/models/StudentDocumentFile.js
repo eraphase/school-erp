@@ -1,11 +1,11 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Binary storage for a single student document (e.g. birth certificate, Aadhaar
 // scan). Each (admissionNumber, docName) pair gets its own file so the shared
 // admin-student-management-students ModuleState blob stays small (base64 dataUrls
-// used to live inside it and blew past Mongo's 16MB per-document limit). A
+// used to live inline and exceeded practical request sizes. A
 // re-upload for the same (admissionNumber, docName) replaces the previous file.
-const studentDocumentFileSchema = new mongoose.Schema(
+const studentDocumentFileSchema = new postgres.Schema(
   {
     admissionNumber: {
       type: String,
@@ -33,11 +33,10 @@ const studentDocumentFileSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
-    // 'mongo' is the legacy inline Buffer value; new files use PostgreSQL storage.
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     // External-file reference used by PostgreSQL storage and legacy Cloudinary assets.
     publicId: {
@@ -50,7 +49,7 @@ const studentDocumentFileSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Legacy inline bytes (set when storage === 'mongo'). Optional now that files
+    // Legacy inline bytes. Optional now that files
     // can be offloaded to Cloudinary.
     data: {
       type: Buffer,
@@ -95,7 +94,7 @@ const studentDocumentFileSchema = new mongoose.Schema(
 studentDocumentFileSchema.index({ admissionNumber: 1, docName: 1 }, { unique: true });
 
 const StudentDocumentFile =
-  mongoose.models.StudentDocumentFile ||
-  mongoose.model('StudentDocumentFile', studentDocumentFileSchema);
+  postgres.models.StudentDocumentFile ||
+  postgres.model('StudentDocumentFile', studentDocumentFileSchema);
 
 export default StudentDocumentFile;

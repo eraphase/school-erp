@@ -4,7 +4,7 @@ import {
   ArrowLeft, User, Phone, MapPin, Calendar,
   FileText, BarChart3, GraduationCap, Download, Eye, PlusCircle, Save, UploadCloud, Camera, CreditCard, Users, Lock
 } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { API_BASE_URL, getAuthToken } from '../../components/common/api';
 import { fetchAttendanceLogs } from '../../components/common/attendanceStore';
 import { DEFAULT_CLASS_NAMES, sortClassNames } from '../../components/common/masterData';
@@ -149,8 +149,31 @@ const normalizeDocument = (doc, fallbackName = '') => ({
   dataUrl: doc?.dataUrl || '',
 });
 
+const unwrapProfileValue = (value) => {
+  let normalized = value;
+  while (
+    normalized &&
+    typeof normalized === 'object' &&
+    !Array.isArray(normalized) &&
+    Object.prototype.hasOwnProperty.call(normalized, 'value')
+  ) {
+    normalized = normalized.value;
+  }
+  return normalized;
+};
+
+const normalizeProfileFields = (fields = {}) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, unwrapProfileValue(value)])
+  );
+
 const getProfileClassName = (student = {}) =>
-  student.className || student.class || student.targetClass || student.rawProfile?.targetClass || '';
+  unwrapProfileValue(
+    student.className ||
+    student.class ||
+    student.targetClass ||
+    student.rawProfile?.targetClass
+  ) || '';
 
 const deriveClassHistory = (student = {}) => {
   // Merge classes from every signal we have — explicit classHistory, feeLedger
@@ -160,15 +183,17 @@ const deriveClassHistory = (student = {}) => {
   // the dropdown appeared frozen on today's class.
   const collected = new Set();
   const push = (raw) => {
-    const name = String(raw || '').trim();
+    const name = String(unwrapProfileValue(raw) || '').trim();
     if (name) collected.add(name);
   };
 
   const explicitHistory = Array.isArray(student.classHistory) ? student.classHistory : [];
-  explicitHistory.forEach((entry) => push(entry.className || entry.class || entry));
+  explicitHistory.forEach((entry) => push(
+    unwrapProfileValue(entry.className || entry.class || entry)
+  ));
 
   const feeLedger = Array.isArray(student.feeLedger) ? student.feeLedger : [];
-  feeLedger.forEach((entry) => push(entry.className));
+  feeLedger.forEach((entry) => push(unwrapProfileValue(entry.className)));
 
   push(student.previousClass);
   push(student.rawProfile?.previousClass);
@@ -204,9 +229,9 @@ const StudentProfile = ({ studentContext, onBack }) => {
   // Finance is admin-only — clerks reuse this same profile and must NOT see fees.
   const canViewFinance = getStoredSession()?.role === 'admin';
 
-  const [studentsDb, setStudentsDb] = useMongoState('admin-student-management-students', []);
-  const [roleDocuments] = useMongoState('admin-document-requirements', { Student: [] });
-  const [financeRecords] = useMongoState('admin-finance-class-ledgers', []);
+  const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
+  const [roleDocuments] = useModuleState('admin-document-requirements', { Student: [] });
+  const [financeRecords] = useModuleState('admin-finance-class-ledgers', []);
   const [examinationState, setExaminationState] = useState(() => readExaminationState());
   const [documentDraftState, setDocumentDraftState] = useState({ key: '', documents: [] });
   // Clerk verification metadata, keyed by lower-cased docName.
@@ -235,31 +260,31 @@ const StudentProfile = ({ studentContext, onBack }) => {
     getProfileClassName(matchedStudent) || classHistory[classHistory.length - 1] || ''
   );
   const profileData = {
-    ...(matchedStudent.rawProfile || {}),
+    ...normalizeProfileFields(matchedStudent.rawProfile),
     admissionNumber: matchedStudent.admissionNumber || matchedStudent.id || studentAdmissionId,
-    rollNo: matchedStudent.rollNo || matchedStudent.rawProfile?.rollNo || '',
-    studentName: matchedStudent.studentName || matchedStudent.rawProfile?.studentName || matchedStudent.name || matchedStudent.displayName || '',
-    gender: matchedStudent.gender || matchedStudent.rawProfile?.gender || '',
-    dob: matchedStudent.dob || matchedStudent.rawProfile?.dob || '',
-    category: matchedStudent.category || matchedStudent.rawProfile?.category || '',
-    religion: matchedStudent.religion || matchedStudent.rawProfile?.religion || '',
-    mobileNo: matchedStudent.mobileNo || matchedStudent.rawProfile?.mobileNo || matchedStudent.mobile || '',
-    altMobileNo: matchedStudent.altMobileNo || matchedStudent.rawProfile?.altMobileNo || '',
-    email: matchedStudent.email || matchedStudent.rawProfile?.email || '',
-    dateOfAdmission: matchedStudent.dateOfAdmission || matchedStudent.rawProfile?.dateOfAdmission || '',
-    targetClass: selectedClassName || matchedStudent.targetClass || matchedStudent.class || matchedStudent.className || '',
-    lastSchoolName: matchedStudent.lastSchoolName || matchedStudent.rawProfile?.lastSchoolName || '',
-    penNumber: matchedStudent.penNumber || matchedStudent.rawProfile?.penNumber || '',
-    aadharNumber: matchedStudent.rawProfile?.studentAadhar || matchedStudent.studentAadhar || matchedStudent.aadharNumber || matchedStudent.aadhaarNumber || matchedStudent.rawProfile?.aadharNumber || matchedStudent.rawProfile?.aadhaarNumber || '',
-    fatherName: matchedStudent.fatherName || matchedStudent.rawProfile?.fatherName || '',
-    motherName: matchedStudent.motherName || matchedStudent.rawProfile?.motherName || '',
-    fatherAadhar: matchedStudent.fatherAadhar || matchedStudent.rawProfile?.fatherAadhar || '',
-    motherAadhar: matchedStudent.motherAadhar || matchedStudent.rawProfile?.motherAadhar || '',
-    livingWith: matchedStudent.livingWith || matchedStudent.rawProfile?.livingWith || '',
-    guardianName: matchedStudent.guardianName || matchedStudent.rawProfile?.guardianName || '',
-    guardianAadhar: matchedStudent.guardianAadhar || matchedStudent.rawProfile?.guardianAadhar || '',
-    tempAddress: matchedStudent.tempAddress || matchedStudent.rawProfile?.tempAddress || '',
-    permAddress: matchedStudent.permAddress || matchedStudent.rawProfile?.permAddress || '',
+    rollNo: unwrapProfileValue(matchedStudent.rollNo || matchedStudent.rawProfile?.rollNo) || '',
+    studentName: unwrapProfileValue(matchedStudent.studentName || matchedStudent.rawProfile?.studentName || matchedStudent.name || matchedStudent.displayName) || '',
+    gender: unwrapProfileValue(matchedStudent.gender || matchedStudent.rawProfile?.gender) || '',
+    dob: unwrapProfileValue(matchedStudent.dob || matchedStudent.rawProfile?.dob) || '',
+    category: unwrapProfileValue(matchedStudent.category || matchedStudent.rawProfile?.category) || '',
+    religion: unwrapProfileValue(matchedStudent.religion || matchedStudent.rawProfile?.religion) || '',
+    mobileNo: unwrapProfileValue(matchedStudent.mobileNo || matchedStudent.rawProfile?.mobileNo || matchedStudent.mobile) || '',
+    altMobileNo: unwrapProfileValue(matchedStudent.altMobileNo || matchedStudent.rawProfile?.altMobileNo) || '',
+    email: unwrapProfileValue(matchedStudent.email || matchedStudent.rawProfile?.email) || '',
+    dateOfAdmission: unwrapProfileValue(matchedStudent.dateOfAdmission || matchedStudent.rawProfile?.dateOfAdmission) || '',
+    targetClass: unwrapProfileValue(selectedClassName || getProfileClassName(matchedStudent)) || '',
+    lastSchoolName: unwrapProfileValue(matchedStudent.lastSchoolName || matchedStudent.rawProfile?.lastSchoolName) || '',
+    penNumber: unwrapProfileValue(matchedStudent.penNumber || matchedStudent.rawProfile?.penNumber) || '',
+    aadharNumber: unwrapProfileValue(matchedStudent.rawProfile?.studentAadhar || matchedStudent.studentAadhar || matchedStudent.aadharNumber || matchedStudent.aadhaarNumber || matchedStudent.rawProfile?.aadharNumber || matchedStudent.rawProfile?.aadhaarNumber) || '',
+    fatherName: unwrapProfileValue(matchedStudent.fatherName || matchedStudent.rawProfile?.fatherName) || '',
+    motherName: unwrapProfileValue(matchedStudent.motherName || matchedStudent.rawProfile?.motherName) || '',
+    fatherAadhar: unwrapProfileValue(matchedStudent.fatherAadhar || matchedStudent.rawProfile?.fatherAadhar) || '',
+    motherAadhar: unwrapProfileValue(matchedStudent.motherAadhar || matchedStudent.rawProfile?.motherAadhar) || '',
+    livingWith: unwrapProfileValue(matchedStudent.livingWith || matchedStudent.rawProfile?.livingWith) || '',
+    guardianName: unwrapProfileValue(matchedStudent.guardianName || matchedStudent.rawProfile?.guardianName) || '',
+    guardianAadhar: unwrapProfileValue(matchedStudent.guardianAadhar || matchedStudent.rawProfile?.guardianAadhar) || '',
+    tempAddress: unwrapProfileValue(matchedStudent.tempAddress || matchedStudent.rawProfile?.tempAddress) || '',
+    permAddress: unwrapProfileValue(matchedStudent.permAddress || matchedStudent.rawProfile?.permAddress) || '',
     attendancePercentage: Number(matchedStudent.attendancePercentage) || 0,
     totalWorkingDays: Number(matchedStudent.totalWorkingDays) || 0,
     presentDays: Number(matchedStudent.presentDays) || 0,

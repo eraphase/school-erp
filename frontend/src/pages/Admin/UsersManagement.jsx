@@ -23,9 +23,10 @@ const roleLabels = {
   clerk: 'Clerk',
   student: 'Student',
   teacher: 'Teacher',
+  employee: 'Employee',
 };
 
-const roleOrder = ['admin', 'clerk', 'teacher', 'student'];
+const roleOrder = ['admin', 'clerk', 'teacher', 'employee', 'student'];
 const identitySyncNamespaces = [
   MASTER_NAMESPACES.classPreferences,
   MASTER_NAMESPACES.classes,
@@ -53,7 +54,7 @@ const UsersManagement = ({ session }) => {
   const [otpPrompts, setOtpPrompts] = useState({});
   const [revealedPasswords, setRevealedPasswords] = useState({});
   const [isSendingCredentials, setIsSendingCredentials] = useState({});
-  const [isSendingAllCredentials, setIsSendingAllCredentials] = useState(false);
+  const [sendingCredentialGroup, setSendingCredentialGroup] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [editingUser, setEditingUser] = useState(null);
 
@@ -146,20 +147,21 @@ const UsersManagement = ({ session }) => {
     }
   };
 
-  const sendCredentialsToAll = async () => {
+  const sendCredentialsToGroup = async (role = 'all') => {
     setError('');
     setSuccessMessage('');
-    setIsSendingAllCredentials(true);
+    setSendingCredentialGroup(role);
 
     try {
-      const payload = await apiFetch('/auth/users/send-credentials-all', {
+      const roleQuery = role === 'all' ? '' : `?role=${encodeURIComponent(role)}`;
+      const payload = await apiFetch(`/auth/users/send-credentials-all${roleQuery}`, {
         method: 'POST',
       });
       setSuccessMessage(payload.message || 'Credentials dispatched.');
     } catch (sendError) {
       setError(sendError.message);
     } finally {
-      setIsSendingAllCredentials(false);
+      setSendingCredentialGroup('');
     }
   };
 
@@ -226,13 +228,13 @@ const UsersManagement = ({ session }) => {
     };
 
     identitySyncNamespaces.forEach((namespace) => {
-      window.addEventListener(`mgps-erp-module-state:${namespace}`, refreshGeneratedUsers);
+      window.addEventListener(`era-phase-erp-module-state:${namespace}`, refreshGeneratedUsers);
     });
 
     return () => {
       window.clearTimeout(timeoutId);
       identitySyncNamespaces.forEach((namespace) => {
-        window.removeEventListener(`mgps-erp-module-state:${namespace}`, refreshGeneratedUsers);
+        window.removeEventListener(`era-phase-erp-module-state:${namespace}`, refreshGeneratedUsers);
       });
     };
   }, []);
@@ -281,16 +283,26 @@ const UsersManagement = ({ session }) => {
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2">
-          <button
-            type="button"
-            onClick={sendCredentialsToAll}
-            disabled={isSendingAllCredentials || isLoading || !users.length}
-            className="btn-ghost inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black disabled:opacity-60"
-          >
-            <Send className="w-4 h-4" />
-            {isSendingAllCredentials ? 'Sending...' : 'Send Credentials to All'}
-          </button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { role: 'all', label: 'Send Credentials to All' },
+              { role: 'teacher', label: 'Send Credentials to Teachers (All)' },
+              { role: 'employee', label: 'Send Credentials to Employees' },
+              { role: 'student', label: 'Send Credentials to Students' },
+            ].map(({ role, label }) => (
+              <button
+                key={role}
+                type="button"
+                onClick={() => sendCredentialsToGroup(role)}
+                disabled={Boolean(sendingCredentialGroup) || isLoading || !users.some((user) => role === 'all' || user.role === role)}
+                className="btn-ghost inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-black disabled:opacity-60"
+              >
+                <Send className="h-4 w-4" />
+                {sendingCredentialGroup === role ? 'Sending...' : label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={loadUsers}
@@ -303,7 +315,7 @@ const UsersManagement = ({ session }) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {['all', ...roleOrder].map((role) => (
           <button
             type="button"
@@ -432,7 +444,7 @@ const UsersManagement = ({ session }) => {
                           type="button"
                           onClick={() => sendCredentials(user)}
                           disabled={isSendingCredentials[user.username]}
-                          className="mt-2 btn-ghost rounded-lg px-2 py-1 text-[10px] font-black disabled:opacity-60"
+                          className="mt-2 rounded-lg border border-black bg-black px-2 py-1 text-[10px] font-black text-white transition-colors hover:bg-slate-800 disabled:opacity-60"
                         >
                           {isSendingCredentials[user.username] ? 'Sending...' : 'Send Credentials via Email'}
                         </button>

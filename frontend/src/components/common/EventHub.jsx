@@ -173,7 +173,7 @@ const exportEventParticipantsPdf = (event, classGroups, scopeLabel) => {
   doc.setTextColor(26, 26, 26);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('MGPS Event Participant Roster', margin, y);
+  doc.text('Era Phase Event Participant Roster', margin, y);
   y += 22;
 
   doc.setFontSize(12);

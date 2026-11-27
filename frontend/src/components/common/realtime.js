@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { API_ORIGIN } from './api';
+import { API_ORIGIN, getAcademicSessionForRequest } from './api';
 
 let realtimeSocket = null;
 
@@ -14,46 +14,34 @@ export const getRealtimeSocket = () => {
     withCredentials: true,
     timeout: 20000,
     reconnectionAttempts: 5,
+    auth: {
+      academicSessionId: getAcademicSessionForRequest(),
+    },
   });
 
   return realtimeSocket;
 };
 
-export const useRealtimeBridge = () => {
+export const disconnectRealtimeSocket = () => {
+  if (!realtimeSocket) return;
+  realtimeSocket.disconnect();
+  realtimeSocket = null;
+};
+
+export const useRealtimeBridge = (enabled = true) => {
   useEffect(() => {
+    if (!enabled) {
+      disconnectRealtimeSocket();
+      return undefined;
+    }
+
     const handleRealtimeEvent = ({ eventName, detail }) => {
       if (!eventName) return;
       window.dispatchEvent(new CustomEvent(eventName, { detail }));
     };
 
-    let socket = null;
-    const setArchiveMode = (activeSession) => {
-      if (activeSession) {
-        if (socket) {
-          socket.off('realtime:event', handleRealtimeEvent);
-          socket.disconnect();
-          if (realtimeSocket === socket) realtimeSocket = null;
-          socket = null;
-        }
-        return;
-      }
-      if (!socket) {
-        socket = getRealtimeSocket();
-        socket?.on('realtime:event', handleRealtimeEvent);
-      }
-    };
-
-    if (window.mgpsDesktop?.archives) {
-      const unsubscribe = window.mgpsDesktop.archives.onActiveChanged(setArchiveMode);
-      window.mgpsDesktop.archives.getActive().then(setArchiveMode).catch((error) => {
-        console.error('Unable to load desktop session for realtime mode:', error);
-      });
-      return () => {
-        unsubscribe();
-        socket?.off('realtime:event', handleRealtimeEvent);
-      };
-    }
-    setArchiveMode(null);
+    const socket = getRealtimeSocket();
+    socket?.on('realtime:event', handleRealtimeEvent);
     return () => socket?.off('realtime:event', handleRealtimeEvent);
-  }, []);
+  }, [enabled]);
 };

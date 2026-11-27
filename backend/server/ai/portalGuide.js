@@ -1,4 +1,4 @@
-// Curated "how-to" knowledge base for the MGPS ERP Admin portal.
+// Curated "how-to" knowledge base for the Era Phase ERP Admin portal.
 //
 // This is the SINGLE SOURCE OF TRUTH the assistant uses to explain how to do
 // things in the portal. Every entry below was verified against the actual Admin
@@ -9,7 +9,7 @@
 // are confirmed.
 
 export const PORTAL_GUIDE = `
-# MGPS ERP — ADMIN PORTAL HOW-TO GUIDE
+# Era Phase ERP — ADMIN PORTAL HOW-TO GUIDE
 (The Admin left sidebar is the main navigation. Feature names below match the sidebar / page headers exactly. All button and field names in "quotes" are the real on-screen labels.)
 
 ## STUDENTS
@@ -37,7 +37,7 @@ export const PORTAL_GUIDE = `
 ### Collect / commit a fee payment  (Sidebar → "Finance", header "Institutional Finance Ledger")
 - Dashboard shows "Total Demand", "Total Collected", "Total Pending", "Total Students" and "Classwise Accounts Index".
 - Steps: click a class card in "Classwise Accounts Index" → on a student row click "View Ledger" → choose individual or family, enter the amount in the "Rs." field and submit → a receipt is built and it routes to "Fees Receipt".
-- FASTEST WAY: just ask me — e.g. "collect 5000 from admission MGPS-101". I look up the student, prepare it, and you tap Confirm; nothing is recorded without confirmation.
+- FASTEST WAY: just ask me — e.g. "collect 5000 from admission EP-101". I look up the student, prepare it, and you tap Confirm; nothing is recorded without confirmation.
 - Assign a fee: open the student's ledger → "Assign Fee" → pick class, amount, optional note.
 - Reminders: "Via Email", "WhatsApp", "App: Remind All". Payments can be edited/deleted in "Payment History".
 

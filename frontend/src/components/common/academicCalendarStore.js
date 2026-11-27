@@ -1,7 +1,7 @@
 import { API_BASE_URL, authFetch } from './api';
 
 export const ACADEMIC_CALENDAR_STORAGE_KEY = 'mgps_academic_calendar_pdf';
-export const ACADEMIC_CALENDAR_UPDATED_EVENT = 'mgps-academic-calendar-updated';
+export const ACADEMIC_CALENDAR_UPDATED_EVENT = 'era-phase-academic-calendar-updated';
 
 const ACADEMIC_CALENDAR_API_URL = `${API_BASE_URL}/academic-calendar`;
 let academicCalendarCache = null;

@@ -5,12 +5,18 @@ import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import schoolLogo from '../../assets/logo.png';
+import { useModuleState } from './moduleState';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from './schoolBranding';
 
 export const SCHOOL_PROFILE = {
-  name: 'MARIGOLD SECONDARY SCHOOL',
-  shortName: 'MGPS',
+  name: DEFAULT_SCHOOL_NAME,
+  shortName: 'EP',
   tagline: 'LEARN - GROW - SUCCEED',
-  website: 'www.marigoldschoolbehror.com',
+  website: '',
   session: '2026-27',
 };
 
@@ -126,7 +132,7 @@ export const QrCodeImage = ({ value = '', label = 'QR code' }) => {
 
   useEffect(() => {
     let mounted = true;
-    QRCode.toDataURL(value || 'MGPS ERP ID', {
+    QRCode.toDataURL(value || 'Era Phase ERP ID', {
       errorCorrectionLevel: 'M',
       margin: 1,
       scale: 7,
@@ -194,6 +200,9 @@ export const ResponsiveIdCardPair = ({ record }) => {
 };
 
 export const IdCardPair = ({ record, compact = false, exportMode = false }) => {
+  const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
+  const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
   const frontFields = filteredFields(record?.frontFields || []);
   const backFields = filteredFields(record?.backFields || []);
   const qrPayload = buildQrPayload(record);
@@ -202,7 +211,7 @@ export const IdCardPair = ({ record, compact = false, exportMode = false }) => {
     <div className={`id-card-pair ${compact ? 'scale-[0.86] origin-top' : ''} ${exportMode ? 'id-card-export' : ''}`}>
       <article className="id-card-face id-card-front">
         <div className="id-card-left">
-          <img src={schoolLogo} alt={SCHOOL_PROFILE.name} className="id-card-logo" />
+          <img src={currentSchoolLogo} alt={`${schoolName} logo`} className="id-card-logo" />
           <div className="id-card-photo">
             {record.photoDataUrl ? (
               <img src={record.photoDataUrl} alt={record.displayName} />
@@ -213,7 +222,7 @@ export const IdCardPair = ({ record, compact = false, exportMode = false }) => {
         </div>
         <div className="id-card-main">
           <div className="id-card-school">
-            <h3>{SCHOOL_PROFILE.name}</h3>
+            <h3>{schoolName}</h3>
             <p>{SCHOOL_PROFILE.tagline}</p>
           </div>
           <span className="id-card-session">SESSION: {SCHOOL_PROFILE.session}</span>
@@ -235,9 +244,9 @@ export const IdCardPair = ({ record, compact = false, exportMode = false }) => {
 
       <article className="id-card-face id-card-back">
         <div className="id-card-back-header">
-          <img src={schoolLogo} alt="" />
+          <img src={currentSchoolLogo} alt="" />
           <div>
-            <h3>{SCHOOL_PROFILE.name}</h3>
+            <h3>{schoolName}</h3>
             <p>{record.roleLabel} Identity Details</p>
           </div>
           <QrCodeImage value={qrPayload} label={`${record.displayName} QR code`} />
@@ -310,7 +319,7 @@ const renderRecordForExport = async (record) => {
   }
 };
 
-export const exportIdCardsPdf = async (records = [], fileName = 'mgps-id-cards.pdf') => {
+export const exportIdCardsPdf = async (records = [], fileName = 'era-phase-id-cards.pdf') => {
   if (!records.length) return;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
@@ -339,7 +348,7 @@ export const IdCardStyles = () => (
     .id-card-face { position: relative; width: 760px; aspect-ratio: 1.72 / 1; overflow: hidden; border-radius: 22px; background: #fff; border: 1px solid #d7dce7; box-shadow: 0 18px 36px rgba(0,0,0,.12); color: #091d42; }
     .id-card-export .id-card-face { width: 760px; }
     .id-card-front { display: grid; grid-template-columns: 180px 1fr; }
-    .id-card-left { background: linear-gradient(165deg, #08285f 0%, #08285f 78%, #0c82dc 79%); padding: 26px 18px 44px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+    .id-card-left { background: #08285f; padding: 26px 18px 44px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
     .id-card-logo { width: 100px; height: 100px; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0,0,0,.22)); }
     .id-card-photo { width: 136px; height: 154px; border-radius: 12px; border: 4px solid #f4f8ff; background: #eaf2fb; display: grid; place-items: center; overflow: hidden; color: #08285f; font: 900 38px/1 Helvetica, Arial, sans-serif; }
     .id-card-photo img { width: 100%; height: 100%; object-fit: cover; }
@@ -355,7 +364,7 @@ export const IdCardStyles = () => (
     .id-card-qr { position: absolute; right: 30px; top: 168px; }
     .id-card-qr-box { width: 84px; height: 84px; display: grid; place-items: center; border: 2px solid #08285f; border-radius: 12px; background: white; padding: 5px; }
     .id-card-qr-box img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-    .id-card-footer { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: grid; place-items: center; background: linear-gradient(90deg, #08285f, #0a64b7); color: white; font-weight: 900; letter-spacing: .2em; }
+    .id-card-footer { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: grid; place-items: center; background: #08285f; color: white; font-weight: 900; letter-spacing: .2em; }
     .id-card-back { padding: 22px 26px 46px; }
     .id-card-back-header { display: grid; grid-template-columns: 64px 1fr 94px; gap: 14px; align-items: center; border-bottom: 2px solid #e7ecf5; padding-bottom: 14px; }
     .id-card-back-header img { width: 58px; height: 58px; object-fit: contain; }

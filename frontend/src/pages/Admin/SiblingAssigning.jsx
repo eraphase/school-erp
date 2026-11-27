@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { Users2, Link2, Unlink, ShieldCheck, AlertCircle } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 
 const SiblingAssigning = () => {
   // Global Academic Institutional Database Pool
-  const [studentsPool, setStudentsPool] = useMongoState('admin-student-management-students', []);
+  const [studentsPool, setStudentsPool] = useModuleState('admin-student-management-students', []);
 
   // UI Selection Node Workspaces
   const [selectedClassA, setSelectedClassA] = useState('');

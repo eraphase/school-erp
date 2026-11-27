@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const attachmentSchema = new mongoose.Schema(
+const attachmentSchema = new postgres.Schema(
   {
     name: {
       type: String,
@@ -16,11 +16,10 @@ const attachmentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
-    // 'mongo' is the legacy inline Buffer value; new files use PostgreSQL storage.
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     // External-file reference used by PostgreSQL storage and legacy Cloudinary assets.
     publicId: {
@@ -33,7 +32,7 @@ const attachmentSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Legacy inline bytes (set when storage === 'mongo').
+    // Legacy inline bytes.
     data: {
       type: Buffer,
       default: null,
@@ -42,7 +41,7 @@ const attachmentSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const extensionLogSchema = new mongoose.Schema(
+const extensionLogSchema = new postgres.Schema(
   {
     fromDate: {
       type: String,
@@ -68,7 +67,7 @@ const extensionLogSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const assignmentSchema = new mongoose.Schema(
+const assignmentSchema = new postgres.Schema(
   {
     title: {
       type: String,
@@ -129,6 +128,6 @@ const assignmentSchema = new mongoose.Schema(
 );
 
 const Assignment =
-  mongoose.models.Assignment || mongoose.model('Assignment', assignmentSchema);
+  postgres.models.Assignment || postgres.model('Assignment', assignmentSchema);
 
 export default Assignment;

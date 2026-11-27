@@ -1247,7 +1247,7 @@ function IdCards({ user, rows = [] }) {
           </View>
         </View>
         <View style={styles.webIdMain}>
-          <Text style={styles.webIdSchool}>MARIGOLD SECONDARY SCHOOL</Text>
+          <Text style={styles.webIdSchool}>Era Phase</Text>
           <Text style={styles.webIdTagline}>LEARN - GROW - SUCCEED</Text>
           <Text style={styles.webIdSession}>SESSION: 2026-27</Text>
           {profile.frontFields.filter(([, value]) => value).map(([label, value]) => (
@@ -1259,13 +1259,13 @@ function IdCards({ user, rows = [] }) {
           ))}
           <View style={styles.webQrBox}><Text style={styles.webQrText}>QR</Text></View>
         </View>
-        <Text style={styles.webIdFooter}>www.marigoldschoolbehror.com</Text>
+        <Text style={styles.webIdFooter}>Era Phase ERP</Text>
       </View>
       <View style={styles.webIdBack}>
         <View style={styles.webIdBackHeader}>
           <Ionicons name="school" size={32} color="#08285f" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.webIdBackSchool}>MARIGOLD SECONDARY SCHOOL</Text>
+            <Text style={styles.webIdBackSchool}>Era Phase</Text>
             <Text style={styles.webIdBackSub}>{profile.roleLabel} Identity Details</Text>
           </View>
           <View style={[styles.webQrBox, { width: 54, height: 54 }]}><Text style={styles.webQrText}>QR</Text></View>

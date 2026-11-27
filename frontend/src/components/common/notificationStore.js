@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
+import { getActiveStudentProfile } from './portalProfiles';
 
-export const NOTIFICATIONS_UPDATED_EVENT = 'mgps-erp-notifications-updated';
+export const NOTIFICATIONS_UPDATED_EVENT = 'era-phase-erp-notifications-updated';
 
 const NOTIFICATIONS_API_URL = `${API_BASE_URL}/notifications`;
 
 const getNotificationQuery = (session = {}) => {
-  const activeStudent = session.activeStudent || session.studentProfiles?.[0] || {};
+  const activeStudent = getActiveStudentProfile(session) || {};
   const params = new URLSearchParams({
     role: session.role || '',
     username: session.username || '',
@@ -28,11 +29,16 @@ export const formatNotificationTime = (value) => {
   });
 };
 
-export const useNotificationsDatabase = (session = {}) => {
+export const useNotificationsDatabase = (session = {}, enabled = true) => {
   const [notifications, setNotifications] = useState([]);
   const [error, setError] = useState('');
 
   const loadNotifications = useCallback(async () => {
+    if (!enabled) {
+      setNotifications([]);
+      setError('');
+      return;
+    }
     if (!session?.username || !session?.role) return;
     setError('');
 
@@ -44,7 +50,7 @@ export const useNotificationsDatabase = (session = {}) => {
     } catch (loadError) {
       setError(loadError.message);
     }
-  }, [session]);
+  }, [enabled, session]);
 
   useEffect(() => {
     loadNotifications();
@@ -58,7 +64,7 @@ export const useNotificationsDatabase = (session = {}) => {
   const markRead = useCallback(
     async (ids = []) => {
       const targetIds = ids.filter(Boolean);
-      if (!targetIds.length) return;
+      if (!enabled || !targetIds.length) return;
 
       const response = await authFetch(`${NOTIFICATIONS_API_URL}/read`, {
         method: 'PATCH',
@@ -69,7 +75,7 @@ export const useNotificationsDatabase = (session = {}) => {
       if (!response.ok) throw new Error(payload?.message || 'Notifications could not be marked read.');
       await loadNotifications();
     },
-    [loadNotifications]
+    [enabled, loadNotifications]
   );
 
   return { notifications, error, markRead, reloadNotifications: loadNotifications };

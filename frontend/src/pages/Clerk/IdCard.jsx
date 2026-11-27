@@ -88,7 +88,7 @@ const IdCard = () => {
           </button>
           <button
             type="button"
-            onClick={() => exportIdCardsPdf(filteredRecords, `mgps-${tab}-id-cards.pdf`)}
+            onClick={() => exportIdCardsPdf(filteredRecords, `era-phase-${tab}-id-cards.pdf`)}
             disabled={!filteredRecords.length}
             className="inline-flex items-center justify-center gap-2 btn-primary px-4 py-2.5 rounded-xl text-xs font-black disabled:opacity-50"
           >

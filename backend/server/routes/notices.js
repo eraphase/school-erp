@@ -1,6 +1,6 @@
 import express from 'express';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../realtime.js';
 
@@ -12,8 +12,8 @@ const NOTICE_NAMESPACE = 'admin-notices-list';
 
 const router = express.Router();
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -24,7 +24,7 @@ const ensureMongo = (_request, response, next) => {
 };
 
 // Session promotion clears the notice board: the new session starts fresh.
-router.post('/reset', ensureMongo, requireRole('admin', 'clerk'), async (_request, response) => {
+router.post('/reset', ensurePostgres, requireRole('admin', 'clerk'), async (_request, response) => {
   const existing = await ModuleState.findOne({ namespace: NOTICE_NAMESPACE }).select('value');
   const cleared = Array.isArray(existing?.value) ? existing.value.length : 0;
 
@@ -34,7 +34,7 @@ router.post('/reset', ensureMongo, requireRole('admin', 'clerk'), async (_reques
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
-  emitRealtimeEvent(`mgps-erp-module-state:${NOTICE_NAMESPACE}`, []);
+  emitRealtimeEvent(`era-phase-erp-module-state:${NOTICE_NAMESPACE}`, []);
   response.json({ cleared });
 });
 

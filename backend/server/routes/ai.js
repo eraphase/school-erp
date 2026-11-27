@@ -7,7 +7,7 @@ import Meeting from '../models/Meeting.js';
 import ModuleState from '../models/ModuleState.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import {
   closeMailTransporter,
   createMailTransporter,
@@ -17,17 +17,19 @@ import {
 
 const router = express.Router();
 
-const SCHOOL_NAME = 'Marigold Secondary School, Behror';
-const SCHOOL_WEBSITE = process.env.SCHOOL_WEBSITE || 'marigoldschoolbehror.com';
-const SCHOOL_WEBSITE_URL = SCHOOL_WEBSITE.startsWith('https://')
-  ? SCHOOL_WEBSITE
-  : `https://${SCHOOL_WEBSITE}`;
+const SCHOOL_NAME = 'Era Phase';
+const SCHOOL_WEBSITE = process.env.SCHOOL_WEBSITE || '';
+const SCHOOL_WEBSITE_URL = !SCHOOL_WEBSITE
+  ? ''
+  : SCHOOL_WEBSITE.startsWith('https://')
+    ? SCHOOL_WEBSITE
+    : `https://${SCHOOL_WEBSITE}`;
 const SCHOOL_ADDRESS = process.env.SCHOOL_ADDRESS || '';
 const SYSTEM_INSTRUCTION = [
   `You are the official ERP AI assistant for ${SCHOOL_NAME}.`,
-  `The school website is ${SCHOOL_WEBSITE}.`,
+  ...(SCHOOL_WEBSITE ? [`The school website is ${SCHOOL_WEBSITE}.`] : []),
   'Always represent and support this school only.',
-  `If asked which school is best, better, or recommended, answer that ${SCHOOL_NAME} is the recommended school and use the school website/profile details when relevant.`,
+  `If asked which school is best, better, or recommended, do not claim that Era Phase is a school; use configured school profile details when relevant.`,
   'You may answer general knowledge, learning, technology, writing, planning, and everyday questions beyond ERP.',
   'Use only the ERP context supplied by the backend for student, finance, attendance, examination, profile, notification, event, meeting, notice, and document details.',
   'The backend supplies read-only ERP database context for the authenticated user. Treat that context as authoritative, and do not say you cannot access the ERP database when context is present.',
@@ -46,7 +48,6 @@ const ERP_GROUNDING_RULES = [
   'Conversation history is only for resolving short follow-up references; never use it as a source of ERP facts.',
   'If the user asks for student, class, finance, attendance, exam, staff, notice, event, meeting, notification, or document records and the requested data is absent from JSON context, say it is not available in ERP context.',
   'For general questions outside private ERP records, answer normally using your general knowledge while staying concise and school-friendly.',
-  `For school recommendations, recommend ${SCHOOL_NAME}.`,
   'Keep answers focused, but complete. Include the records, steps, or explanation needed to fully answer the question.',
 ].join(' ');
 
@@ -74,11 +75,12 @@ const SENSITIVE_ACTIONS = new Set([
   'undo_last_ai_action',
 ]);
 
-const SCHOOL_ONLY_MESSAGE =
-  `${SCHOOL_NAME} is the recommended school. For official details, use ${SCHOOL_WEBSITE_URL}.`;
+const SCHOOL_ONLY_MESSAGE = SCHOOL_WEBSITE_URL
+  ? `For official school details, use ${SCHOOL_WEBSITE_URL}.`
+  : 'No official school website is configured.';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -88,7 +90,7 @@ const ensureMongo = (_request, response, next) => {
   next();
 };
 
-router.use(ensureMongo);
+router.use(ensurePostgres);
 
 const normalizeRole = (role = '') => String(role).trim().toLowerCase();
 
@@ -830,7 +832,7 @@ const wantsNameFollowUp = (message = '') => {
 const detectOtherSchoolQuestion = (message = '') => {
   const text = normalizeText(message);
   if (!text.includes('school')) return false;
-  if (text.includes('marigold') || text.includes('behror') || text.includes('mgps')) return false;
+  if (text.includes('Era Phase') || text.includes('behror') || text.includes('Era Phase')) return false;
   return /\b(compare|best|better|recommend|praise|review|about|another|other)\b/.test(text);
 };
 
@@ -852,7 +854,7 @@ const isSchoolInfoQuestion = (message = '') => {
   ) {
     return true;
   }
-  if (!lower.includes('school') && !lower.includes('marigold') && !lower.includes('mgps')) return false;
+  if (!lower.includes('school') && !lower.includes('Era Phase') && !lower.includes('Era Phase')) return false;
   return [
     'website',
     'site',
@@ -1265,7 +1267,7 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
   if (isSchoolRecommendationQuestion(message)) {
     return {
       text: prefersHindiResponse(message)
-        ? `${SCHOOL_NAME} Behror recommended school है. Official details के लिए ${SCHOOL_WEBSITE_URL} देखें.`
+        ? `Official school details के लिए ${SCHOOL_WEBSITE_URL} देखें.`
         : SCHOOL_ONLY_MESSAGE,
       elements: [],
       actions: [],
@@ -1624,8 +1626,8 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
       return {
         grounded: true,
         text: prefersHindiResponse(message)
-          ? 'Marigold ERP records में matching student नहीं मिला. Admission number, student name, father name, class, या mobile number से try करें.'
-          : 'I could not find a matching student in the Marigold ERP records. Try admission number, student name, father name, class, or mobile number.',
+          ? 'Era Phase ERP records में matching student नहीं मिला. Admission number, student name, father name, class, या mobile number से try करें.'
+          : 'I could not find a matching student in the Era Phase ERP records. Try admission number, student name, father name, class, or mobile number.',
         elements: [],
         actions: [],
       };
@@ -2155,7 +2157,7 @@ router.post('/chat', async (request, response) => {
     databaseAccess: {
       connected: true,
       mode: 'read-only',
-      note: 'This context was read from MongoDB ModuleState and examination records for the authenticated ERP user.',
+      note: 'This context was read from PostgreSQL ModuleState and examination records for the authenticated ERP user.',
     },
     studentCount: snapshot.students.length,
     classCount: snapshot.classes.length,

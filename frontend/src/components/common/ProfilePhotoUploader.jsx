@@ -6,7 +6,7 @@ const ProfilePhotoUploader = ({ session, label = 'EDIT PIC', className = '' }) =
   const fileInputRef = useRef(null);
   const [isSaving, setIsSaving] = useState(false);
   const photoUrl = session?.photoDataUrl || '';
-  const displayName = session?.displayName || session?.username || 'MGPS User';
+  const displayName = session?.displayName || session?.username || 'Era Phase User';
   const initials = displayName
     .split(' ')
     .filter(Boolean)

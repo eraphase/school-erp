@@ -606,7 +606,7 @@ const StudentMeetingDesk = ({ activeMeeting, activeStudent, meetings, onJoin, on
 );
 
 const JitsiFrame = ({ meeting, session, onLeave }) => {
-  const displayName = encodeURIComponent(session?.displayName || session?.name || 'MGPS User');
+  const displayName = encodeURIComponent(session?.displayName || session?.name || 'Era Phase User');
   const roomUrl = `https://meet.jit.si/${encodeURIComponent(meeting.roomName)}#userInfo.displayName="${displayName}"`;
 
   return (

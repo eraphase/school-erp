@@ -2,7 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import StudentDocumentFile from '../models/StudentDocumentFile.js';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { createNotification } from '../utils/notify.js';
 import {
@@ -18,7 +18,7 @@ import {
 // overwrites the previous asset instead of orphaning it.
 const cloudPublicId = (admissionNumber, docName) =>
   `${admissionNumber}__${String(docName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
-const STUDENT_DOC_FOLDER = 'mgps/student-documents';
+const STUDENT_DOC_FOLDER = 'Era Phase/student-documents';
 
 const REVIEW_STATUSES = ['approved', 'rejected', 'locked'];
 
@@ -35,8 +35,8 @@ const studentDocumentUpload = multer({
   },
 });
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -78,7 +78,7 @@ const resolveOwnedAdmissionNumbers = (auth = {}) => {
 // shared student roster blob never carries base64 payloads.
 router.post(
   '/',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk', 'student'),
   studentDocumentUpload.single('file'),
   async (request, response) => {
@@ -148,7 +148,7 @@ router.post(
       }
     } else {
       storageFields = {
-        storage: 'mongo',
+        storage: 'postgres',
         publicId: '',
         resourceType: '',
         data: file.buffer,
@@ -194,7 +194,7 @@ router.post(
 // Metadata array of a student's documents (no Buffer). Admin/clerk only.
 router.get(
   '/',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const admissionNumber = String(request.query?.admissionNumber || '').trim().toUpperCase();
@@ -223,10 +223,38 @@ router.get(
   }
 );
 
+router.get('/me', ensurePostgres, requireRole('student'), async (request, response) => {
+  const owned = resolveOwnedAdmissionNumbers(request.auth || {});
+  const requestedAdmission = String(request.query?.admissionNumber || '').trim().toUpperCase();
+  const admissionNumber = requestedAdmission || String(
+    request.auth?.activeStudent?.admissionNumber || owned[0] || ''
+  ).trim().toUpperCase();
+
+  if (!admissionNumber || !owned.includes(admissionNumber)) {
+    response.status(403).json({ message: 'Select a student profile linked to your account.' });
+    return;
+  }
+
+  const records = await StudentDocumentFile.find({ admissionNumber })
+    .select('-data')
+    .sort({ uploadedAt: -1 });
+  response.json(records.map((record) => ({
+    docName: record.docName,
+    fileName: record.fileName,
+    mimeType: record.mimeType,
+    size: record.size,
+    uploadedAt: record.uploadedAt,
+    status: record.status,
+    reviewNote: record.reviewNote,
+    reviewedByName: record.reviewedByName,
+    reviewedAt: record.reviewedAt,
+  })));
+});
+
 // MIGRATION: pull every base64 dataUrl out of the student roster blob into its
 // own StudentDocumentFile, then trim the dataUrls from the blob and save it back.
 // Admin only. Idempotent: entries already stored (no dataUrl) are skipped.
-router.post('/migrate', ensureMongo, requireRole('admin'), async (_request, response) => {
+router.post('/migrate', ensurePostgres, requireRole('admin'), async (_request, response) => {
   const record = await ModuleState.findOne({ namespace: STUDENTS_NAMESPACE });
   const students = Array.isArray(record?.value) ? record.value : [];
   if (!record || !students.length) {
@@ -274,7 +302,7 @@ router.post('/migrate', ensureMongo, requireRole('admin'), async (_request, resp
           data: undefined,
         };
       } else {
-        storageFields = { storage: 'mongo', publicId: '', resourceType: '', data: buffer };
+        storageFields = { storage: 'postgres', publicId: '', resourceType: '', data: buffer };
       }
 
       await StudentDocumentFile.findOneAndUpdate(
@@ -335,7 +363,7 @@ router.post('/migrate', ensureMongo, requireRole('admin'), async (_request, resp
 
 // Stream one document's bytes inline. Admin/clerk may fetch any; a student may
 // fetch only a document belonging to an admission number they own.
-router.get('/:admissionNumber/:docName', ensureMongo, async (request, response) => {
+router.get('/:admissionNumber/:docName', ensurePostgres, async (request, response) => {
   const role = request.auth?.role;
   const admissionNumber = String(request.params.admissionNumber || '').trim().toUpperCase();
   const docName = String(request.params.docName || '').trim();
@@ -388,7 +416,7 @@ router.get('/:admissionNumber/:docName', ensureMongo, async (request, response) 
 // reviewed it and any note, then notify that student. Admin/clerk only.
 router.patch(
   '/:admissionNumber/:docName/status',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const admissionNumber = String(request.params.admissionNumber || '').trim().toUpperCase();
@@ -446,7 +474,7 @@ router.patch(
 
 router.delete(
   '/:admissionNumber/:docName',
-  ensureMongo,
+  ensurePostgres,
   requireRole('admin', 'clerk'),
   async (request, response) => {
     const admissionNumber = String(request.params.admissionNumber || '').trim().toUpperCase();

@@ -14,8 +14,13 @@ import {
   UserRound,
 } from 'lucide-react';
 import { MASTER_NAMESPACES, normalizeStudentForDirectory } from '../../components/common/masterData';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import schoolLogo from '../../assets/logo.png';
+import {
+  DEFAULT_SCHOOL_BRANDING,
+  DEFAULT_SCHOOL_NAME,
+  SCHOOL_BRANDING_NAMESPACE,
+} from '../../components/common/schoolBranding';
 import './CertificationPrint.css';
 
 const SETTINGS_NAMESPACE = 'admin-certification-builder-settings';
@@ -29,7 +34,7 @@ const DEFAULT_TEMPLATE = {
   academic: {
     title: 'Certificate Of Excellence',
     statement:
-      'This is to certify that {{studentName}}, S/O {{fatherName}}, a diligent student of Class {{className}} at Marigold Secondary School, Behror, has successfully completed {{examName}} for the academic year {{academicYear}} with remarkable performance of {{percentage}}%. The student has consistently demonstrated exceptional academic commitment, discipline, and perseverance throughout the year. The school takes immense pride in acknowledging this achievement and extends its heartfelt congratulations and best wishes for continued success and excellence in all future endeavours.',
+      'This is to certify that {{studentName}}, S/O {{fatherName}}, a diligent student of Class {{className}} at {{schoolName}}, has successfully completed {{examName}} for the academic year {{academicYear}} with remarkable performance of {{percentage}}%. The student has consistently demonstrated exceptional academic commitment, discipline, and perseverance throughout the year. The school takes immense pride in acknowledging this achievement and extends its heartfelt congratulations and best wishes for continued success and excellence in all future endeavours.',
     accentColor: '#174a73',
     examName: '',
     academicYear: '',
@@ -52,7 +57,7 @@ const DEFAULT_TEMPLATE = {
   bonafide: {
     title: 'Bonafide Certificate',
     statement:
-      'This is to certify that {{studentName}}, child of {{fatherName}}, is a bonafide student of Marigold Public Secondary School, Behror, studying in {{className}}. This certificate is issued for {{purpose}}.',
+      'This is to certify that {{studentName}}, child of {{fatherName}}, is a bonafide student of {{schoolName}}, studying in {{className}}. This certificate is issued for {{purpose}}.',
     accentColor: '#5b3a8c',
     purpose: '',
     signatoryName: '',
@@ -84,7 +89,7 @@ const formatDate = (value) => {
 };
 
 const createCertificateNumber = (type) =>
-  `MGPS/${type.slice(0, 4).toUpperCase()}/${new Date().getFullYear()}/${String(Date.now()).slice(-6)}`;
+  `Era Phase/${type.slice(0, 4).toUpperCase()}/${new Date().getFullYear()}/${String(Date.now()).slice(-6)}`;
 
 const getInitialForm = (type, savedTemplate = {}) => ({
   ...DEFAULT_TEMPLATE[type],
@@ -96,7 +101,12 @@ const getInitialForm = (type, savedTemplate = {}) => ({
 const escapeText = (value) => String(value ?? '');
 
 const replaceTokens = (text, values) =>
-  String(text || '').replace(/\{\{(\w+)\}\}/g, (_match, key) => escapeText(values[key] || '________________'));
+  String(text || '')
+    .replace(/\{\{(\w+)\}\}/g, (_match, key) => escapeText(values[key] || '________________'))
+    .replace(
+      /Era Phase Public Secondary School(?:, Behror)?|Era Phase(?:, Behror)?/gi,
+      () => values.schoolName
+    );
 
 const CertificateField = ({ label, value, onChange, placeholder, type = 'text', min, max, step }) => (
   <label className="block min-w-0 text-xs font-bold text-slate-600">
@@ -114,7 +124,7 @@ const CertificateField = ({ label, value, onChange, placeholder, type = 'text', 
   </label>
 );
 
-const CertificatePreview = ({ template, form, student, result, exam, type }) => {
+const CertificatePreview = ({ template, form, student, result, exam, type, schoolName, schoolLogo }) => {
   const values = {
     studentName: student?.displayName || student?.name,
     fatherName: student?.fatherName,
@@ -129,6 +139,7 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
     eventName: form.eventName,
     achievement: form.achievement,
     purpose: form.purpose,
+    schoolName,
   };
   const title = form.title || template.label;
   const statement = replaceTokens(form.statement, values);
@@ -141,12 +152,12 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
       {type.id === 'academic' ? (
         <>
           <header className="certificate-academic-topband">
-            <strong>26 Years Of Excellence</strong>
-            <strong>Since 2000</strong>
+            <strong>Academic Achievement</strong>
+            <strong>{schoolName}</strong>
           </header>
           <div className="certificate-academic-watermark" aria-hidden="true">
             {Array.from({ length: 9 }, (_, index) => (
-              <span key={index}>MARIGOLD SECONDARY SCHOOL BEHROR · 26 YEARS OF EXCELLENCE ·</span>
+              <span key={index}>{schoolName.toUpperCase()} · ACADEMIC ACHIEVEMENT ·</span>
             ))}
           </div>
           <div className="certificate-academic-identity">
@@ -154,7 +165,7 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
               <span className="certificate-academic-medal-disc" />
               <span className="certificate-academic-medal-ribbon" />
             </div>
-            <img src={schoolLogo} alt="Marigold school logo" />
+            <img src={schoolLogo} alt={`${schoolName} logo`} />
             <div className="certificate-academic-photo" aria-label="Student photo space">
             </div>
           </div>
@@ -187,17 +198,15 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
             </div>
           </main>
           <footer className="certificate-academic-bottomband">
-            www.marigoldschoolbehror.com
+            {schoolName}
           </footer>
         </>
       ) : (
       <div className="certificate-builder-frame">
         <header className="certificate-builder-header">
-          <img src={schoolLogo} alt="Marigold school logo" />
+          <img src={schoolLogo} alt={`${schoolName} logo`} />
           <div className="certificate-builder-school">
-            <h1>Marigold Public Secondary School</h1>
-            <p>Behror, Rajasthan · Reg. No. 52/ALW/2000</p>
-            <p>marigoldvijay@gmail.com · www.marigoldschoolbehror.com</p>
+            <h1>{schoolName}</h1>
           </div>
           <div className="certificate-builder-number">
             <span>Certificate No.</span>
@@ -208,7 +217,7 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
         <div className="certificate-builder-body">
           <div className="certificate-builder-kicker">
             <Sparkles aria-hidden="true" />
-            <span>MARIGOLD · {template.label.toUpperCase()}</span>
+            <span>{schoolName.toUpperCase()} · {template.label.toUpperCase()}</span>
           </div>
           <h2>{title}</h2>
           <div className="certificate-builder-rule" />
@@ -267,8 +276,11 @@ const CertificatePreview = ({ template, form, student, result, exam, type }) => 
 };
 
 const CertificationBuilder = () => {
-  const [students, , studentMeta] = useMongoState(MASTER_NAMESPACES.students, []);
-  const [savedSettings, setSavedSettings, settingsMeta] = useMongoState(SETTINGS_NAMESPACE, { templates: {} });
+  const [students, , studentMeta] = useModuleState(MASTER_NAMESPACES.students, []);
+  const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
+  const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
+  const [savedSettings, setSavedSettings, settingsMeta] = useModuleState(SETTINGS_NAMESPACE, { templates: {} });
   const [activeType, setActiveType] = useState(CERTIFICATE_TYPES[0].id);
   const activeTemplate = CERTIFICATE_TYPES.find((item) => item.id === activeType) || CERTIFICATE_TYPES[0];
   const savedTemplate = useMemo(
@@ -357,7 +369,7 @@ const CertificationBuilder = () => {
           <div>
             <div className="flex items-center gap-2 text-indigo-600">
               <FileBadge2 className="h-5 w-5" />
-              <span className="text-[10px] font-black uppercase tracking-[0.2em]">Marigold ERP · Document Studio</span>
+              <span className="text-[10px] font-black uppercase tracking-[0.2em]">{schoolName} · Document Studio</span>
             </div>
             <h1 className="mt-2 text-2xl font-black tracking-tight">Certificate Builder</h1>
             <p className="mt-1 max-w-2xl text-xs font-semibold leading-5 text-slate-500">
@@ -525,6 +537,8 @@ const CertificationBuilder = () => {
               result={result}
               exam={selectedExam}
               type={activeType}
+              schoolName={schoolName}
+              schoolLogo={currentSchoolLogo}
             />
           </div>
         </section>

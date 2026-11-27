@@ -1,58 +1,51 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  Image,
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Animated,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
 } from "react-native";
-
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-
-import { colors } from "../../../shared/theme/colors";
-import { gradients, glassColors } from "../../../shared/theme/glass";
-import AuroraBackground from "../../../shared/components/AuroraBackground";
-import GlassCard from "../../../shared/components/GlassCard";
+import { StatusBar } from "expo-status-bar";
 import { useAuth } from "../../../auth/AuthContext";
 
-const logo = require("../../../../assets/images/logo.png");
+const colors = {
+  blue: "#3737D9",
+  blueDark: "#2525B8",
+  violet: "#7777ED",
+  ink: "#24243A",
+  muted: "#85859A",
+  line: "#E9E9F1",
+  canvas: "#F0F1FB",
+  white: "#FFFFFF",
+};
 
 export default function LoginScreen() {
   const { login, loading } = useAuth();
-
+  const { height } = useWindowDimensions();
+  const [page, setPage] = useState("welcome");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  // Entrance animation (visual only)
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(24)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 550, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 550, useNativeDriver: true }),
-    ]).start();
-  }, [fadeAnim, slideAnim]);
-
   async function handleLogin() {
     try {
-      await login(username, password);
+      await login(username.trim(), password);
     } catch (error) {
       Alert.alert("Login Failed", error.message);
     }
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <AuroraBackground />
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <StatusBar style="light" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
@@ -61,241 +54,432 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             flexGrow: 1,
-            justifyContent: "center",
-            padding: 24,
+            paddingBottom: 22,
           }}
         >
-          <Animated.View
+          <LinearGradient
+            colors={[colors.blue, colors.blueDark, colors.violet]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
             style={{
-              alignItems: "center",
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }],
+              height: Math.max(330, Math.min(height * 0.48, 410)),
+              paddingTop: Platform.OS === "android" ? 48 : 64,
+              paddingHorizontal: 28,
+              borderBottomLeftRadius: 38,
+              borderBottomRightRadius: 38,
+              overflow: "hidden",
             }}
           >
             <View
+              pointerEvents="none"
               style={{
-                width: 130,
-                height: 130,
-                borderRadius: 65,
-                backgroundColor: "rgba(255,255,255,0.8)",
-                borderWidth: 1,
-                borderColor: "rgba(255,255,255,0.9)",
-                alignItems: "center",
-                justifyContent: "center",
-                shadowColor: "#4f46e5",
-                shadowOpacity: 0.15,
-                shadowRadius: 24,
-                shadowOffset: { width: 0, height: 12 },
-                elevation: 10,
+                position: "absolute",
+                width: 250,
+                height: 250,
+                borderRadius: 125,
+                top: -105,
+                right: -80,
+                backgroundColor: "rgba(255,255,255,0.09)",
               }}
-            >
-              <Image
-                source={logo}
-                resizeMode="contain"
+            />
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                width: 190,
+                height: 190,
+                borderRadius: 95,
+                bottom: -95,
+                left: -68,
+                backgroundColor: "rgba(255,255,255,0.07)",
+              }}
+            />
+
+            {page === "login" ? (
+              <TouchableOpacity
+                onPress={() => setPage("welcome")}
+                accessibilityRole="button"
+                accessibilityLabel="Back to get started"
+                hitSlop={12}
                 style={{
-                  width: 100,
-                  height: 100,
+                  width: 42,
+                  height: 42,
+                  borderRadius: 15,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "rgba(255,255,255,0.15)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.2)",
                 }}
-              />
+              >
+                <Ionicons name="arrow-back" size={22} color={colors.white} />
+              </TouchableOpacity>
+            ) : (
+              <View
+                style={{
+                  alignSelf: "flex-end",
+                  paddingHorizontal: 13,
+                  paddingVertical: 8,
+                  borderRadius: 18,
+                  backgroundColor: "rgba(255,255,255,0.15)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.18)",
+                }}
+              >
+                <Text style={{ color: colors.white, fontSize: 10, fontWeight: "800", letterSpacing: 1.4 }}>
+                  SCHOOL PORTAL
+                </Text>
+              </View>
+            )}
+
+            <View style={{ alignItems: "center", marginTop: page === "login" ? 30 : 22 }}>
+              <View
+                style={{
+                  width: 94,
+                  height: 94,
+                  borderRadius: 32,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "rgba(255,255,255,0.16)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.3)",
+                  transform: [{ rotate: "-5deg" }],
+                }}
+              >
+                <Ionicons
+                  name={page === "welcome" ? "school-outline" : "person-circle-outline"}
+                  size={52}
+                  color={colors.white}
+                />
+              </View>
+              <Text
+                style={{
+                  marginTop: 16,
+                  color: colors.white,
+                  fontSize: 28,
+                  fontWeight: "900",
+                  letterSpacing: 1.2,
+                }}
+              >
+                ERA PHASE
+              </Text>
+              <Text style={{ color: "rgba(255,255,255,0.78)", fontSize: 11, fontWeight: "700", letterSpacing: 3, marginTop: 5 }}>
+                SCHOOL ERP
+              </Text>
             </View>
 
             <Text
               style={{
-                marginTop: 24,
-                fontSize: 34,
-                fontWeight: "900",
-                color: glassColors.accentDeep,
-              }}
-            >
-              Marigold
-            </Text>
-
-            <Text
-              style={{
-                marginTop: 4,
-                fontSize: 16,
-                letterSpacing: 4,
+                position: "absolute",
+                bottom: 82,
+                alignSelf: "center",
+                color: "rgba(255,255,255,0.96)",
+                fontSize: 17,
                 fontWeight: "800",
-                color: colors.muted,
+                letterSpacing: 0.2,
               }}
             >
-              SCHOOL ERP
+              {page === "welcome" ? "Learning starts here" : "Your school, in sync"}
             </Text>
+          </LinearGradient>
 
-            <GlassCard
-              style={{
-                width: "100%",
-                borderRadius: 28,
-                marginTop: 34,
-              }}
-            >
-              <View style={{ padding: 22 }}>
-                <Text
-                  style={{
-                    fontSize: 28,
-                    fontWeight: "900",
-                    textAlign: "center",
-                    color: colors.text,
-                  }}
-                >
-                  Welcome Back
-                </Text>
+          <View
+            style={{
+              marginTop: -54,
+              marginHorizontal: 20,
+              paddingHorizontal: 23,
+              paddingTop: 26,
+              paddingBottom: 24,
+              minHeight: page === "welcome" ? 310 : 330,
+              borderRadius: 28,
+              backgroundColor: colors.white,
+              borderWidth: 1,
+              borderColor: "rgba(225,226,240,0.8)",
+              shadowColor: "#25255D",
+              shadowOpacity: 0.12,
+              shadowRadius: 22,
+              shadowOffset: { width: 0, height: 9 },
+              elevation: 6,
+            }}
+          >
+            {page === "welcome" ? (
+              <WelcomePage onGetStarted={() => setPage("login")} />
+            ) : (
+              <LoginPage
+                username={username}
+                setUsername={setUsername}
+                password={password}
+                setPassword={setPassword}
+                showPassword={showPassword}
+                setShowPassword={setShowPassword}
+                loading={loading}
+                onLogin={handleLogin}
+              />
+            )}
+          </View>
 
-                <Text
-                  style={{
-                    textAlign: "center",
-                    marginTop: 8,
-                    marginBottom: 24,
-                    color: colors.muted,
-                  }}
-                >
-                  Login to manage your school account
-                </Text>
-
-                <InputBox
-                  icon="person-outline"
-                  placeholder="Username (e.g. ADM-USER)"
-                  value={username}
-                  onChangeText={setUsername}
-                />
-
-                <InputBox
-                  icon="lock-closed-outline"
-                  placeholder="Password"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  rightIcon={
-                    <TouchableOpacity
-                      onPress={() => setShowPassword(!showPassword)}
-                    >
-                      <Ionicons
-                        name={showPassword ? "eye-off-outline" : "eye-outline"}
-                        size={24}
-                        color="#64748b"
-                      />
-                    </TouchableOpacity>
-                  }
-                />
-
-                <TouchableOpacity
-                  style={{
-                    alignSelf: "flex-end",
-                    marginBottom: 24,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: colors.primary,
-                      fontWeight: "900",
-                    }}
-                  >
-                    Forgot Password?
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={handleLogin}
-                  activeOpacity={0.85}
-                  style={{
-                    borderRadius: 18,
-                    overflow: "hidden",
-                    shadowColor: "#6366f1",
-                    shadowOpacity: 0.35,
-                    shadowRadius: 16,
-                    shadowOffset: { width: 0, height: 8 },
-                    elevation: 8,
-                  }}
-                >
-                  <LinearGradient
-                    colors={gradients.primary}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={{
-                      height: 60,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexDirection: "row",
-                    }}
-                  >
-                    {loading ? (
-                      <ActivityIndicator color="#fff" />
-                    ) : (
-                      <>
-                        <Text
-                          style={{
-                            color: "#fff",
-                            fontSize: 18,
-                            fontWeight: "900",
-                            marginRight: 10,
-                          }}
-                        >
-                          Login
-                        </Text>
-
-                        <Ionicons
-                          name="arrow-forward"
-                          size={22}
-                          color="#fff"
-                        />
-                      </>
-                    )}
-                  </LinearGradient>
-                </TouchableOpacity>
-              </View>
-            </GlassCard>
-          </Animated.View>
+          <Text
+            style={{
+              marginTop: 18,
+              textAlign: "center",
+              color: colors.muted,
+              fontSize: 10,
+              fontWeight: "700",
+              letterSpacing: 1.1,
+            }}
+          >
+            ERA PHASE  ·  SCHOOL ERP
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function InputBox({
+function WelcomePage({ onGetStarted }) {
+  return (
+    <View style={{ alignItems: "center" }}>
+      <View
+        style={{
+          width: 94,
+          height: 72,
+          marginTop: -2,
+          marginBottom: 18,
+          borderRadius: 23,
+          backgroundColor: "#F1F1FF",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <View
+          style={{
+            position: "absolute",
+            width: 58,
+            height: 58,
+            borderRadius: 29,
+            backgroundColor: "#E2E4FF",
+          }}
+        />
+        <Ionicons name="book-outline" size={33} color={colors.blue} />
+        <View
+          style={{
+            position: "absolute",
+            right: 12,
+            bottom: 9,
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: colors.blue,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 2,
+            borderColor: colors.white,
+          }}
+        >
+          <Ionicons name="checkmark" size={13} color={colors.white} />
+        </View>
+      </View>
+
+      <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.5 }}>
+        WELCOME TO
+      </Text>
+      <Text style={{ color: colors.ink, fontSize: 25, fontWeight: "900", marginTop: 6 }}>
+        ERA PHASE
+      </Text>
+      <Text
+        style={{
+          color: colors.muted,
+          fontSize: 14,
+          lineHeight: 21,
+          textAlign: "center",
+          marginTop: 10,
+          maxWidth: 280,
+        }}
+      >
+        School updates, learning, and everyday tasks — all in one place.
+      </Text>
+
+      <TouchableOpacity
+        onPress={onGetStarted}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        style={{
+          alignSelf: "stretch",
+          height: 54,
+          marginTop: 24,
+          borderRadius: 15,
+          backgroundColor: colors.blue,
+          alignItems: "center",
+          justifyContent: "center",
+          flexDirection: "row",
+          shadowColor: colors.blue,
+          shadowOpacity: 0.22,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 4,
+        }}
+      >
+        <Text style={{ color: colors.white, fontSize: 15, fontWeight: "800", marginRight: 9 }}>
+          Get Started
+        </Text>
+        <Ionicons name="arrow-forward" size={18} color={colors.white} />
+      </TouchableOpacity>
+      <Text style={{ color: "#A0A0B1", fontSize: 11, marginTop: 13 }}>
+        Sign in with your school account
+      </Text>
+    </View>
+  );
+}
+
+function LoginPage({
+  username,
+  setUsername,
+  password,
+  setPassword,
+  showPassword,
+  setShowPassword,
+  loading,
+  onLogin,
+}) {
+  return (
+    <View>
+      <View style={{ alignItems: "center", marginBottom: 23 }}>
+        <Text style={{ color: colors.ink, fontSize: 25, fontWeight: "900" }}>
+          Welcome Back
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 13, marginTop: 6 }}>
+          Enter your details below
+        </Text>
+      </View>
+
+      <InputField
+        label="Username"
+        icon="person-outline"
+        placeholder="Enter your username"
+        value={username}
+        onChangeText={setUsername}
+        autoCapitalize="characters"
+        returnKeyType="next"
+      />
+      <InputField
+        label="Password"
+        icon="lock-closed-outline"
+        placeholder="Enter your password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry={!showPassword}
+        returnKeyType="go"
+        onSubmitEditing={onLogin}
+        rightIcon={
+          <TouchableOpacity
+            onPress={() => setShowPassword((visible) => !visible)}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+            hitSlop={10}
+          >
+            <Ionicons
+              name={showPassword ? "eye-off-outline" : "eye-outline"}
+              size={20}
+              color={colors.muted}
+            />
+          </TouchableOpacity>
+        }
+      />
+
+      <TouchableOpacity
+        onPress={onLogin}
+        activeOpacity={0.85}
+        disabled={loading}
+        accessibilityRole="button"
+        style={{
+          height: 54,
+          borderRadius: 15,
+          backgroundColor: colors.blue,
+          alignItems: "center",
+          justifyContent: "center",
+          flexDirection: "row",
+          marginTop: 4,
+        }}
+      >
+        {loading ? (
+          <ActivityIndicator color={colors.white} />
+        ) : (
+          <>
+            <Text style={{ color: colors.white, fontSize: 15, fontWeight: "800", marginRight: 9 }}>
+              Sign in
+            </Text>
+            <Ionicons name="arrow-forward" size={18} color={colors.white} />
+          </>
+        )}
+      </TouchableOpacity>
+      <Text style={{ color: colors.muted, fontSize: 11, textAlign: "center", marginTop: 17 }}>
+        Sign in with your ERA PHASE school account
+      </Text>
+    </View>
+  );
+}
+
+function InputField({
+  label,
   icon,
   placeholder,
   value,
   onChangeText,
-  secureTextEntry,
+  autoCapitalize = "none",
+  secureTextEntry = false,
+  returnKeyType = "done",
+  onSubmitEditing,
   rightIcon,
 }) {
+  const [focused, setFocused] = useState(false);
+
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: "rgba(255,255,255,0.6)",
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: "rgba(255,255,255,0.85)",
-        paddingHorizontal: 14,
-        height: 60,
-        marginBottom: 16,
-      }}
-    >
-      <Ionicons
-        name={icon}
-        size={22}
-        color={colors.primary}
-        style={{ marginRight: 12 }}
-      />
-
-      <TextInput
-        placeholder={placeholder}
-        placeholderTextColor="#94a3b8"
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={secureTextEntry}
-        autoCapitalize="none"
+    <View style={{ marginBottom: 15 }}>
+      <Text style={{ color: colors.ink, fontSize: 12, fontWeight: "800", marginBottom: 7 }}>
+        {label}
+      </Text>
+      <View
         style={{
-          flex: 1,
-          fontSize: 16,
-          color: colors.text,
-          fontWeight: "700",
+          minHeight: 53,
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: colors.white,
+          borderRadius: 13,
+          borderWidth: 1,
+          borderColor: focused ? colors.blue : colors.line,
+          paddingHorizontal: 13,
         }}
-      />
-
-      {rightIcon}
+      >
+        <Ionicons
+          name={icon}
+          size={19}
+          color={focused ? colors.blue : colors.muted}
+          style={{ marginRight: 10 }}
+        />
+        <TextInput
+          accessibilityLabel={label}
+          placeholder={placeholder}
+          placeholderTextColor="#A0A0B1"
+          value={value}
+          onChangeText={onChangeText}
+          autoCapitalize={autoCapitalize}
+          autoCorrect={false}
+          secureTextEntry={secureTextEntry}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={{
+            flex: 1,
+            minHeight: 51,
+            color: colors.ink,
+            fontSize: 14,
+            fontWeight: "600",
+            paddingVertical: 0,
+          }}
+        />
+        {rightIcon}
+      </View>
     </View>
   );
 }

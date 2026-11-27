@@ -1,7 +1,7 @@
 import { apiFetch, authFetch } from './api';
 import { AUTH_STORAGE_KEY, hydrateStudentSession } from './auth';
 
-export const SESSION_UPDATED_EVENT = 'mgps-erp-session-updated';
+export const SESSION_UPDATED_EVENT = 'era-phase-erp-session-updated';
 
 export const publishSessionUpdate = (session) => {
   if (!session) return null;

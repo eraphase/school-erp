@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const participantSchema = new mongoose.Schema(
+const participantSchema = new postgres.Schema(
   {
     admissionNumber: {
       type: String,
@@ -35,7 +35,7 @@ const participantSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const eventSchema = new mongoose.Schema(
+const eventSchema = new postgres.Schema(
   {
     title: {
       type: String,
@@ -102,11 +102,10 @@ const eventSchema = new mongoose.Schema(
       type: Buffer,
       default: null,
     },
-    // 'mongo' is the legacy inline Buffer value; new files use PostgreSQL storage.
     storage: {
       type: String,
-      enum: ['mongo', 'cloudinary', 'postgres'],
-      default: 'mongo',
+      enum: ['cloudinary', 'postgres'],
+      default: 'postgres',
     },
     // External-file reference used by PostgreSQL storage and legacy Cloudinary assets.
     publicId: {
@@ -139,6 +138,6 @@ const eventSchema = new mongoose.Schema(
   }
 );
 
-const Event = mongoose.models.Event || mongoose.model('Event', eventSchema);
+const Event = postgres.models.Event || postgres.model('Event', eventSchema);
 
 export default Event;

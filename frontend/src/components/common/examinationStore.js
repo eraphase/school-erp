@@ -2,8 +2,8 @@ import { getUserProfile } from './auth';
 import { DEFAULT_CLASS_NAMES, sortClassNames } from './masterData';
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 
-export const EXAMINATION_STORAGE_KEY = 'mgps_erp_examination_module';
-export const EXAMINATION_UPDATED_EVENT = 'mgps-erp-examination-updated';
+export const EXAMINATION_STORAGE_KEY = 'erp_phase_school_examination_module';
+export const EXAMINATION_UPDATED_EVENT = 'era-phase-erp-examination-updated';
 
 export const PAPER_TYPES = ['Written', 'Oral', 'Practical', 'Worksheet'];
 export const DEFAULT_GRADE_SCALE = [
@@ -157,6 +157,12 @@ const EMPTY_EXAMINATION_STATE = {
 };
 
 let examinationStateCache = EMPTY_EXAMINATION_STATE;
+let examinationCacheAdmissionNumber = '';
+if (typeof window !== 'undefined') {
+  window.addEventListener('era-phase-erp-session-updated', () => {
+    examinationStateCache = EMPTY_EXAMINATION_STATE;
+  });
+}
 
 const normalizeExaminationState = (state = {}) => ({
   exams: Array.isArray(state.exams) ? state.exams : [],
@@ -190,9 +196,18 @@ const persistExaminationState = async (state) => {
 
 export const readExaminationState = () => examinationStateCache;
 
-export const fetchExaminationState = async ({ broadcast = false } = {}) => {
+export const fetchExaminationState = async ({ broadcast = false, admissionNumber = '' } = {}) => {
+  const requestedAdmission = String(admissionNumber || '').trim().toUpperCase();
+  if (requestedAdmission !== examinationCacheAdmissionNumber) {
+    examinationStateCache = EMPTY_EXAMINATION_STATE;
+    examinationCacheAdmissionNumber = requestedAdmission;
+  }
+
   try {
-    const response = await authFetch(EXAMINATION_API_URL);
+    const query = requestedAdmission
+      ? `?admissionNumber=${encodeURIComponent(requestedAdmission)}`
+      : '';
+    const response = await authFetch(`${EXAMINATION_API_URL}${query}`);
 
     if (response.ok) {
       examinationStateCache = normalizeExaminationState(await response.json());
@@ -201,6 +216,7 @@ export const fetchExaminationState = async ({ broadcast = false } = {}) => {
     }
 
     const errorPayload = await response.json().catch(() => ({}));
+    if (response.status === 403) examinationStateCache = EMPTY_EXAMINATION_STATE;
     throw new Error(errorPayload.message || 'Examination state could not be loaded.');
   } catch (error) {
     alert(`Examination loading failed: ${error.message}`);

@@ -1,6 +1,6 @@
 import express from 'express';
 import Application from '../models/Application.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent, isUserActiveOnErp } from '../realtime.js';
 import { resolveDisplayName } from '../utils/nameLookup.js';
 import { createNotification } from '../utils/notify.js';
@@ -10,8 +10,8 @@ const router = express.Router();
 const CLASS_APPROVAL_THRESHOLD = 80;
 const REPLY_EDIT_WINDOW_MS = 5 * 60 * 1000;
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -80,7 +80,7 @@ const updateConsensusStatus = (application) => {
   }
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const { role, username, className, identityId } = request.query;
   const query = {};
 
@@ -125,7 +125,7 @@ router.get('/', ensureMongo, async (request, response) => {
           changed = true;
         }
 
-        if (isUserActiveOnErp(username)) {
+        if (isUserActiveOnErp(username, request.auth.schoolId)) {
           application.replyRecipientActiveAt = now;
           changed = true;
         }
@@ -140,7 +140,7 @@ router.get('/', ensureMongo, async (request, response) => {
   response.json(await Promise.all(applications.map(normalizeApplication)));
 });
 
-router.post('/', ensureMongo, async (request, response) => {
+router.post('/', ensurePostgres, async (request, response) => {
   // Force sender identity from auth session; ignore client-supplied fields.
   request.body.senderUsername = request.auth.username;
   request.body.senderRole = request.auth.role;
@@ -178,7 +178,7 @@ router.post('/', ensureMongo, async (request, response) => {
     status: isClassRequest ? 'collecting_consensus' : 'pending',
   });
 
-  emitRealtimeEvent('mgps-erp-applications-updated');
+  emitRealtimeEvent('era-phase-erp-applications-updated');
 
   // Notify admin when the application goes straight to admin review (best-effort,
   // non-blocking). The 'collecting_consensus' path goes to classmates, not admin.
@@ -195,7 +195,7 @@ router.post('/', ensureMongo, async (request, response) => {
   response.status(201).json(await normalizeApplication(application));
 });
 
-router.patch('/:id/vote', ensureMongo, async (request, response) => {
+router.patch('/:id/vote', ensurePostgres, async (request, response) => {
   // Vote must be under the authenticated user's identity — no ballot stuffing.
   request.body.username = request.auth.username;
   request.body.name = request.auth.displayName || request.auth.username;
@@ -227,11 +227,11 @@ router.patch('/:id/vote', ensureMongo, async (request, response) => {
   updateConsensusStatus(application);
   await application.save();
 
-  emitRealtimeEvent('mgps-erp-applications-updated');
+  emitRealtimeEvent('era-phase-erp-applications-updated');
   response.json(await normalizeApplication(application));
 });
 
-router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.patch('/:id/admin-action', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   request.body.adminUsername = request.auth.username;
   const { action, reply, adminUsername } = request.body;
   const application = await Application.findById(request.params.id);
@@ -278,7 +278,7 @@ router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), as
   application.replyReadVersion = 0;
   await application.save();
 
-  emitRealtimeEvent('mgps-erp-applications-updated');
+  emitRealtimeEvent('era-phase-erp-applications-updated');
 
   // Notify the applicant (only them) about the admin decision.
   if (application.senderUsername) {
@@ -295,7 +295,7 @@ router.patch('/:id/admin-action', ensureMongo, requireRole('admin', 'clerk'), as
   response.json(await normalizeApplication(application));
 });
 
-router.patch('/:id/reply-read', ensureMongo, async (request, response) => {
+router.patch('/:id/reply-read', ensurePostgres, async (request, response) => {
   const application = await Application.findById(request.params.id);
 
   if (!application) {
@@ -322,7 +322,7 @@ router.patch('/:id/reply-read', ensureMongo, async (request, response) => {
   application.replyEditedAfterRead = false;
   await application.save();
 
-  emitRealtimeEvent('mgps-erp-applications-updated', {
+  emitRealtimeEvent('era-phase-erp-applications-updated', {
     applicationId: application._id.toString(),
     eventType: 'reply-read',
   });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, User, Eye, EyeOff, ShieldAlert, ArrowRight, RefreshCw, GraduationCap, Award, ClipboardList, ShieldCheck } from 'lucide-react';
 import { authenticateUser, detectRoleFromUsername } from '../../components/common/auth';
 import { apiFetch } from '../../components/common/api';
@@ -6,9 +6,18 @@ import AuroraBackground from '../../components/common/AuroraBackground';
 import Logo from "../../assets/logo.png";
 
 const Login = ({ onLoginSuccess }) => {
+  const isDesktopBuild = import.meta.env.MODE === 'desktop';
   // CORE FORM STATES
   const [username, setUsername] = useState('');
+  const [schoolCode, setSchoolCode] = useState(
+    () => (isDesktopBuild ? 'LOCAL' : new URLSearchParams(window.location.search).get('schoolCode') || '')
+  );
   const [password, setPassword] = useState('');
+  const [activationToken] = useState(
+    () => new URLSearchParams(window.location.search).get('activationToken') || ''
+  );
+  const [activationPassword, setActivationPassword] = useState('');
+  const [activationConfirmation, setActivationConfirmation] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -20,8 +29,47 @@ const Login = ({ onLoginSuccess }) => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resetError, setResetError] = useState('');
   const [forgotNotice, setForgotNotice] = useState('');
+  const [registrationStatus, setRegistrationStatus] = useState(isDesktopBuild ? 'checking' : 'complete');
+  const [registrationError, setRegistrationError] = useState('');
+  const [registrationNotice, setRegistrationNotice] = useState('');
+  const [adminName, setAdminName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
+  const [adminMobile, setAdminMobile] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [schoolCity, setSchoolCity] = useState('');
+  const [schoolState, setSchoolState] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminPasswordConfirmation, setAdminPasswordConfirmation] = useState('');
+  const [existingSchool, setExistingSchool] = useState({ schoolName: '', city: '', state: '' });
+  const [enrollmentUsername, setEnrollmentUsername] = useState('');
+  const [enrollmentPassword, setEnrollmentPassword] = useState('');
 
   const detectedRole = detectRoleFromUsername(username);
+
+  useEffect(() => {
+    if (!isDesktopBuild) return undefined;
+    let active = true;
+    apiFetch('/auth/desktop-registration-status')
+      .then(({ registrationRequired, enrollmentRequired, schoolDetails }) => {
+        if (!active) return;
+        if (schoolDetails) {
+          setExistingSchool({
+            schoolName: schoolDetails.schoolName || '',
+            city: schoolDetails.city || '',
+            state: schoolDetails.state || '',
+          });
+        }
+        setRegistrationStatus(registrationRequired ? 'required' : enrollmentRequired ? 'enrollment' : 'complete');
+      })
+      .catch((error) => {
+        if (!active) return;
+        setRegistrationError(error.message || 'Could not check the administrator setup status.');
+        setRegistrationStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isDesktopBuild]);
 
   // AUTHENTICATION MATRIX HANDLER
   const handleLoginSubmit = async (e) => {
@@ -30,11 +78,11 @@ const Login = ({ onLoginSuccess }) => {
     setForgotNotice('');
 
     const targetUser = username.trim();
-    const targetPass = password.trim();
+    const targetPass = password;
     const targetRole = detectRoleFromUsername(targetUser);
 
-    if (!targetUser || !targetPass) {
-      setErrorMessage('Please fill in all encrypted security protocols.');
+    if (!schoolCode.trim() || !targetUser || !targetPass) {
+      setErrorMessage('Enter your school code, user ID, and password.');
       return;
     }
 
@@ -45,7 +93,11 @@ const Login = ({ onLoginSuccess }) => {
 
     setIsSubmitting(true);
     try {
-      const authSession = await authenticateUser({ username: targetUser, password: targetPass });
+      const authSession = await authenticateUser({
+        schoolCode: schoolCode.trim().toUpperCase(),
+        username: targetUser,
+        password: targetPass,
+      });
 
       if (authSession.mustChangePassword) {
         setForcedResetModal({ isOpen: true, username: authSession.username, role: authSession.role, session: authSession });
@@ -57,6 +109,107 @@ const Login = ({ onLoginSuccess }) => {
       }
     } catch (error) {
       setErrorMessage(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSchoolActivation = async (event) => {
+    event.preventDefault();
+    setErrorMessage('');
+    if (activationPassword.length < 12) {
+      setErrorMessage('Choose a password with at least 12 characters.');
+      return;
+    }
+    if (activationPassword !== activationConfirmation) {
+      setErrorMessage('The password and confirmation do not match.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const authSession = await apiFetch('/auth/activate-school', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode: schoolCode.trim().toUpperCase(),
+          activationToken,
+          password: activationPassword,
+        }),
+      });
+      onLoginSuccess?.(authSession);
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDesktopAdminRegistration = async (event) => {
+    event.preventDefault();
+    setRegistrationError('');
+    setRegistrationNotice('');
+    if (adminPassword.trim().length < 8) {
+      setRegistrationError('Choose a password with at least 8 characters.');
+      return;
+    }
+    if (adminPassword !== adminPasswordConfirmation) {
+      setRegistrationError('The passwords do not match.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const result = await apiFetch('/auth/register-desktop-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: adminName,
+          schoolName,
+          mobile: adminMobile,
+          email: adminEmail,
+          city: schoolCity,
+          state: schoolState,
+          password: adminPassword,
+          confirmPassword: adminPasswordConfirmation,
+        }),
+      });
+      setUsername(result.username);
+      setSchoolCode(result.schoolCode);
+      setPassword('');
+      setAdminPassword('');
+      setAdminPasswordConfirmation('');
+      setRegistrationNotice(`${result.message} Your username is ${result.username}.`);
+      setRegistrationStatus('complete');
+      window.dispatchEvent(new Event('era-phase-desktop-license-updated'));
+    } catch (error) {
+      setRegistrationError(error.message || 'Could not register the administrator account.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDesktopEnrollment = async (event) => {
+    event.preventDefault();
+    setRegistrationError('');
+    setRegistrationNotice('');
+    setIsSubmitting(true);
+    try {
+      const result = await apiFetch('/auth/enroll-desktop-installation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: enrollmentUsername,
+          password: enrollmentPassword,
+          ...existingSchool,
+        }),
+      });
+      setEnrollmentPassword('');
+      setRegistrationNotice(result.message);
+      setRegistrationStatus('complete');
+      window.dispatchEvent(new Event('era-phase-desktop-license-updated'));
+    } catch (error) {
+      setRegistrationError(error.message || 'This desktop installation could not be enrolled.');
     } finally {
       setIsSubmitting(false);
     }
@@ -125,7 +278,7 @@ const Login = ({ onLoginSuccess }) => {
   ];
 
   return (
-    <div className="w-full min-h-screen flex flex-col lg:flex-row relative overflow-hidden font-sans select-none">
+    <div className="w-full min-h-screen flex flex-col lg:flex-row relative overflow-x-hidden overflow-y-auto font-sans select-none">
       <AuroraBackground />
 
       {/* LEFT SECTION: Premium Glass Brand Panel */}
@@ -135,18 +288,18 @@ const Login = ({ onLoginSuccess }) => {
         <div className="relative z-10 flex items-center gap-2 animate-fadeIn">
           <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs font-mono font-bold tracking-widest text-slate-500 uppercase">
-            Marigold Digital Ecosystem
+            Era Phase Digital Ecosystem
           </span>
         </div>
 
-        {/* MGHUB BRAND & MODULE EXP-PANEL */}
+        {/* Brand and product overview */}
         <div className="relative z-10 my-auto space-y-8 max-w-xl">
           <div className="space-y-3 animate-fadeInUp">
             <div className="inline-flex items-center justify-center bg-white/60 backdrop-blur-md rounded-xl px-4 py-1.5 border border-white/80 text-xs font-bold text-indigo-600 tracking-wide uppercase shadow-sm">
               🚀 Welcome to the Future
             </div>
             <h2 className="text-4xl lg:text-5xl font-black text-slate-900 tracking-tight leading-tight">
-              MGHUB <br />
+              Era Phase <br />
               <span className="text-gradient font-extrabold text-3xl lg:text-4xl">
                 Smart Way Of Education
               </span>
@@ -172,7 +325,7 @@ const Login = ({ onLoginSuccess }) => {
 
         {/* Side Panel Footer */}
         <div className="relative z-10 text-[11px] font-mono font-medium text-slate-400 uppercase tracking-wider">
-          &copy; {new Date().getFullYear()} Marigold School Behror. Powered by MGHUB.
+          &copy; {new Date().getFullYear()} Era Phase.
         </div>
       </div>
 
@@ -187,11 +340,11 @@ const Login = ({ onLoginSuccess }) => {
             <div className="w-20 h-20 bg-white/70 border border-white/80 rounded-2xl flex items-center justify-center shadow-md transition-transform duration-300 hover:scale-105 hover:rotate-2 p-2">
               <img
                 src={Logo}
-                alt="Marigold School Logo"
+                alt="Era Phase Logo"
                 className="w-full h-full object-contain"
                 onError={(e) => {
                   e.target.style.display = 'none';
-                  e.target.parentNode.innerHTML = '<div class="text-indigo-600 font-black text-2xl font-serif tracking-tighter">M</div>';
+                  e.target.parentNode.innerHTML = '<div class="text-indigo-600 font-black text-2xl font-serif tracking-tighter">EP</div>';
                 }}
               />
             </div>
@@ -199,7 +352,7 @@ const Login = ({ onLoginSuccess }) => {
             {/* Brand Title block */}
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                Marigold School, Behror
+                Era Phase ERP
               </h1>
               <p className="text-sm font-semibold text-slate-500 tracking-wide">
                 ERP Access Gate &bull; Sign In Below
@@ -207,6 +360,246 @@ const Login = ({ onLoginSuccess }) => {
             </div>
           </div>
 
+          {activationToken ? (
+            <form onSubmit={handleSchoolActivation} className="space-y-5">
+              <div className="space-y-1">
+                <h2 className="text-xl font-black text-slate-900">Activate your school admin account</h2>
+                <p className="text-sm text-slate-500">Choose a private password to finish setting up this school portal.</p>
+              </div>
+              {errorMessage && (
+                <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold px-4 py-3 rounded-xl">
+                  {errorMessage}
+                </div>
+              )}
+              <label className="space-y-1.5 block">
+                <span className="text-xs font-bold text-slate-700">School code</span>
+                <input
+                  type="text"
+                  value={schoolCode}
+                  onChange={(event) => setSchoolCode(event.target.value)}
+                  required
+                  maxLength={40}
+                  autoComplete="organization"
+                  className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm font-bold uppercase outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="space-y-1.5 block">
+                <span className="text-xs font-bold text-slate-700">New password</span>
+                <input
+                  type="password"
+                  value={activationPassword}
+                  onChange={(event) => setActivationPassword(event.target.value)}
+                  required
+                  minLength={12}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="space-y-1.5 block">
+                <span className="text-xs font-bold text-slate-700">Confirm password</span>
+                <input
+                  type="password"
+                  value={activationConfirmation}
+                  onChange={(event) => setActivationConfirmation(event.target.value)}
+                  required
+                  minLength={12}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full btn-primary text-sm font-bold uppercase tracking-wider py-4 px-4 rounded-xl flex items-center justify-center gap-2"
+              >
+                {isSubmitting ? 'Activating account…' : 'Set password and continue'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          ) : isDesktopBuild && registrationStatus === 'checking' ? (
+            <div className="rounded-2xl bg-white/70 px-5 py-8 text-center text-sm font-semibold text-slate-600">
+              <RefreshCw className="mx-auto mb-3 h-5 w-5 animate-spin text-indigo-600" />
+              Checking administrator setup…
+            </div>
+          ) : isDesktopBuild && registrationStatus === 'error' ? (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+              {registrationError}
+            </div>
+          ) : isDesktopBuild && registrationStatus === 'enrollment' ? (
+            <form onSubmit={handleDesktopEnrollment} className="space-y-4">
+              <div>
+                <h2 className="text-xl font-black text-slate-900">Register this desktop installation</h2>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  Keep your existing school database and administrator account. Verify the administrator account to link this installation to Era Phase.
+                </p>
+              </div>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-semibold text-indigo-900">
+                An internet connection is required. Existing school records are not sent to Era Phase; only school and administrator contact details are registered. New access starts OFF until manually activated.
+              </div>
+              {registrationError && (
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+                  {registrationError}
+                </div>
+              )}
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">School name</span>
+                <input required minLength={2} maxLength={160} value={existingSchool.schoolName} onChange={(event) => setExistingSchool((current) => ({ ...current, schoolName: event.target.value }))} autoComplete="organization" className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">City</span>
+                  <input required maxLength={100} value={existingSchool.city} onChange={(event) => setExistingSchool((current) => ({ ...current, city: event.target.value }))} autoComplete="address-level2" className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">State</span>
+                  <input required maxLength={100} value={existingSchool.state} onChange={(event) => setExistingSchool((current) => ({ ...current, state: event.target.value }))} autoComplete="address-level1" className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100" />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Administrator username</span>
+                <input required value={enrollmentUsername} onChange={(event) => setEnrollmentUsername(event.target.value)} autoComplete="username" className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Administrator password</span>
+                <input type="password" required value={enrollmentPassword} onChange={(event) => setEnrollmentPassword(event.target.value)} autoComplete="current-password" className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100" />
+              </label>
+              <button type="submit" disabled={isSubmitting} className="w-full rounded-xl btn-primary px-4 py-4 text-sm font-bold uppercase tracking-wider">
+                {isSubmitting ? 'Registering installation…' : 'Register this desktop'}
+              </button>
+            </form>
+          ) : isDesktopBuild && registrationStatus === 'required' ? (
+            <form onSubmit={handleDesktopAdminRegistration} className="space-y-4">
+              <div>
+                <h2 className="text-xl font-black text-slate-900">Register the first administrator</h2>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  Register this school with Era Phase and create its local administrator account.
+                </p>
+              </div>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-semibold text-indigo-900">
+                An internet connection is required to register this desktop. The local account is completed only after the company service accepts the registration. New subscriptions start OFF and require manual activation by Era Phase administration.
+              </div>
+              {registrationError && (
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+                  {registrationError}
+                </div>
+              )}
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">School name</span>
+                <input
+                  type="text"
+                  value={schoolName}
+                  onChange={(event) => setSchoolName(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  autoComplete="organization"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">City</span>
+                  <input
+                    type="text"
+                    value={schoolCity}
+                    onChange={(event) => setSchoolCity(event.target.value)}
+                    required
+                    maxLength={100}
+                    autoComplete="address-level2"
+                    className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-700">State</span>
+                  <input
+                    type="text"
+                    value={schoolState}
+                    onChange={(event) => setSchoolState(event.target.value)}
+                    required
+                    maxLength={100}
+                    autoComplete="address-level1"
+                    className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Administrator name</span>
+                <input
+                  type="text"
+                  value={adminName}
+                  onChange={(event) => setAdminName(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  autoComplete="name"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Mobile number</span>
+                <input
+                  type="tel"
+                  value={adminMobile}
+                  onChange={(event) => setAdminMobile(event.target.value)}
+                  required
+                  maxLength={24}
+                  autoComplete="tel"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Gmail or email address</span>
+                <input
+                  type="email"
+                  value={adminEmail}
+                  onChange={(event) => setAdminEmail(event.target.value)}
+                  required
+                  maxLength={254}
+                  autoComplete="email"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Password</span>
+                <input
+                  type="password"
+                  value={adminPassword}
+                  onChange={(event) => setAdminPassword(event.target.value)}
+                  required
+                  minLength={8}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">Confirm password</span>
+                <input
+                  type="password"
+                  value={adminPasswordConfirmation}
+                  onChange={(event) => setAdminPasswordConfirmation(event.target.value)}
+                  required
+                  minLength={8}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  className="w-full rounded-xl border border-white/80 bg-white/70 px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                />
+              </label>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                Username will be generated as ADM-[first name]. Email is saved for account contact; email OTP verification is not enabled yet.
+              </div>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full rounded-xl btn-primary px-4 py-4 text-sm font-bold uppercase tracking-wider"
+              >
+                {isSubmitting ? 'Creating administrator…' : 'Register administrator'}
+              </button>
+            </form>
+          ) : (
+          <>
           {/* DYNAMIC ROLE RECOGNITION BADGE */}
           {username.trim() && (
             <div className={`border text-xs font-mono font-bold uppercase px-4 py-3 rounded-xl transition-all duration-300 text-center tracking-wider shadow-inner animate-scaleUp ${detectedRole.color}`}>
@@ -240,8 +633,33 @@ const Login = ({ onLoginSuccess }) => {
             </div>
           )}
 
+          {registrationNotice && (
+            <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+              {registrationNotice}
+            </div>
+          )}
+
           {/* CREDENTIAL FORM LAYER */}
           <form onSubmit={handleLoginSubmit} className="space-y-5">
+
+            {!isDesktopBuild && <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 tracking-wide block ml-0.5">
+                School code
+              </label>
+              <div className="relative bg-white/60 border border-white/80 rounded-xl focus-within:border-indigo-400 focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-indigo-100 transition-all flex items-center px-4 py-3.5">
+                <GraduationCap className="w-5 h-5 text-slate-400 mr-3" />
+                <input
+                  type="text"
+                  value={schoolCode}
+                  onChange={(event) => setSchoolCode(event.target.value)}
+                  placeholder="e.g., MGS-001"
+                  maxLength={40}
+                  autoComplete="organization"
+                  required
+                  className="bg-transparent text-sm text-slate-800 font-bold outline-none w-full uppercase placeholder:normal-case placeholder:font-medium placeholder:text-slate-400"
+                />
+              </div>
+            </div>}
 
             {/* USERNAME FIELD */}
             <div className="space-y-1.5">
@@ -319,6 +737,8 @@ const Login = ({ onLoginSuccess }) => {
               )}
             </button>
           </form>
+          </>
+          )}
 
           {/* POLICY TERMS FOOTER */}
           <p className="text-[11px] text-slate-400 text-center lg:text-left leading-relaxed font-medium">
@@ -343,7 +763,7 @@ const Login = ({ onLoginSuccess }) => {
               </div>
               <div>
                 <h3 className="text-base font-extrabold tracking-tight text-slate-900">First-Time Token Upgrade</h3>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">Security policy requires modifying temporary admin credentials before entry to MGHUB nodes.</p>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">Security policy requires modifying temporary admin credentials before entry to Era Phase ERP.</p>
               </div>
             </div>
 

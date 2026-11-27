@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const userSchema = new mongoose.Schema(
+const userSchema = new postgres.Schema(
   {
     username: {
       type: String,
@@ -24,7 +24,7 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
     profile: {
-      type: mongoose.Schema.Types.Mixed,
+      type: postgres.Schema.Types.Mixed,
       default: {},
     },
     isActive: {
@@ -41,6 +41,6 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-const User = mongoose.models.User || mongoose.model('User', userSchema);
+const User = postgres.models.User || postgres.model('User', userSchema);
 
 export default User;

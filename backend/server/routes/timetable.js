@@ -1,15 +1,15 @@
 import express from 'express';
 import Timetable from '../models/Timetable.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { createNotification } from '../utils/notify.js';
 
 const router = express.Router();
-const TIMETABLE_UPDATED_EVENT = 'mgps-timetable-updated';
+const TIMETABLE_UPDATED_EVENT = 'era-phase-timetable-updated';
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -78,7 +78,7 @@ const filterClass = (payload, className = '') => {
   };
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const { record, requestedDate, source } = await findEffectiveTimetable(request.query.date);
 
   if (!record) {
@@ -93,12 +93,12 @@ router.get('/', ensureMongo, async (request, response) => {
   });
 });
 
-router.get('/templates', ensureMongo, async (_request, response) => {
+router.get('/templates', ensurePostgres, async (_request, response) => {
   const records = await Timetable.find().sort({ mode: 1, fromDate: -1, updatedAt: -1 });
   response.json({ timetables: records.map(toPayload) });
 });
 
-router.post('/', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   const mode = request.body.mode === 'override' ? 'override' : 'default';
   const fromDate = mode === 'override' ? normalizeDate(request.body.fromDate) : '';
   const toDate = mode === 'override' ? normalizeDate(request.body.toDate || request.body.fromDate) : '';
@@ -158,7 +158,7 @@ router.post('/', ensureMongo, requireRole('admin', 'clerk'), async (request, res
   response.status(request.body.id ? 200 : 201).json({ timetable: toPayload(record) });
 });
 
-router.delete('/:id', ensureMongo, requireRole('admin', 'clerk'), async (request, response) => {
+router.delete('/:id', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   const record = await Timetable.findByIdAndDelete(request.params.id);
   if (!record) {
     response.status(404).json({ message: 'Timetable was not found.' });

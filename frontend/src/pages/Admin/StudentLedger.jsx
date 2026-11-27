@@ -52,7 +52,7 @@ const buildReceiptMessage = (receipt) => ({
     '',
     'Regards,',
     'Accounts Department',
-    'MGPS ERP Portal',
+    'Era Phase ERP Portal',
   ].join('\n'),
 });
 
@@ -327,7 +327,7 @@ const StudentLedger = () => {
         text: [
           `Dear ${targetStudent.fatherName || 'Parent/Guardian'},`,
           '',
-          'This is an official fee assignment notice from Marigold Secondary School, Behror.',
+          'This is an official fee assignment notice from Era Phase ERP.',
           '',
           `Student: ${getStudentDisplayName(targetStudent)} (${targetAdmission})`,
           `Class: ${feeAssignmentClassName}`,
@@ -338,7 +338,7 @@ const StudentLedger = () => {
           '',
           'Regards,',
           'Accounts Department',
-          'Marigold Secondary School, Behror',
+          'Era Phase ERP',
         ]
           .filter(Boolean)
           .join('\n'),

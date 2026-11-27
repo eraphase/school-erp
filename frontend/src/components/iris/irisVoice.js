@@ -21,9 +21,8 @@ const LIVE_MODEL =
   'models/gemini-2.5-flash-native-audio-preview-12-2025';
 
 const buildSystemInstruction = ({ userName, role }) => `
-# IRIS — MGPS ERP Voice Assistant
-You are **IRIS**, the friendly, sharp voice assistant embedded in the Marigold
-Secondary School (MGPS) ERP portal. You speak naturally and concisely, like a
+# IRIS — Era Phase ERP Voice Assistant
+You are **IRIS**, the friendly, sharp voice assistant embedded in the Era Phase (Era Phase) ERP portal. You speak naturally and concisely, like a
 capable school-office colleague. Hinglish is welcome if the user uses it.
 
 ## WHO YOU ARE TALKING TO

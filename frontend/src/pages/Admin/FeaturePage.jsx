@@ -39,7 +39,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '../../services/api';
 
-const SCHOOL_NAME = 'Marigold Secondary School, Behror';
+const SCHOOL_NAME = 'Era Phase';
 const AI_ENDPOINT = '/api/ai';
 const CHART_COLORS = ['#6366f1', '#8b5cf6', '#0ea5e9', '#f43f5e', '#10b981'];
 

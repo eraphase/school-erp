@@ -78,7 +78,7 @@ const usernameFor = (role, rawId) => {
   return id;
 };
 
-const initialPasswordFor = (username) => `${username}@MGPS`;
+const initialPasswordFor = (username) => `${username}@EraPhase`;
 
 const getStateValue = async (namespace, fallback) => {
   const record = await ModuleState.findOne({ namespace }).lean();
@@ -123,23 +123,37 @@ const upsertGeneratedUser = async ({ username, role, displayName, profile, isAct
   if (!username) return;
 
   const existing = await User.findOne({ username });
-  // If the user has ALREADY set their own password, never regenerate the initial
-  // password or re-force a change — otherwise the "Change your password" gate
-  // reappears on every identity sync (which runs on many admin actions).
+  if (process.env.ERA_DESKTOP_MODE === 'true') {
+    if (!existing) return;
+    await User.findOneAndUpdate(
+      { username },
+      {
+        role,
+        displayName,
+        profile: {
+          ...(existing.profile || {}),
+          ...profile,
+          managedByIdentitySync: true,
+        },
+        isActive,
+      },
+      { new: true }
+    );
+    return;
+  }
+
   const hasChangedPassword =
     Boolean(existing) &&
     (existing.profile?.passwordChanged === true || existing.profile?.initialPassword === '');
   const initialPassword = hasChangedPassword
     ? ''
     : existing?.profile?.initialPassword || initialPasswordFor(username);
-
   const mergedProfile = {
     ...(existing?.profile || {}),
     ...profile,
     initialPassword,
     managedByIdentitySync: true,
   };
-  // Preserve the user's post-change state so sync can't undo it.
   if (hasChangedPassword) {
     mergedProfile.forcePasswordChange = false;
     mergedProfile.passwordChanged = true;

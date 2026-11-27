@@ -2,13 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, Clock, GraduationCap, Layers, Users } from 'lucide-react';
 import { fetchEffectiveTimetable, getClassDayRows, todayIsoDate } from '../../components/common/timetableStore';
 import { apiFetch } from '../../components/common/api';
-import { getClassLabel, getPortalStudent, getTimetable } from './studentPortalData';
+import { unwrapProfileValue } from '../../components/common/portalProfiles';
+import { getClassLabel, getPortalStudent } from './studentPortalData';
 
 const MyClass = ({ session }) => {
   const student = getPortalStudent(session);
   const [liveTimetable, setLiveTimetable] = useState([]);
-  const [timetableSource, setTimetableSource] = useState('default');
-  const timetable = liveTimetable.length ? liveTimetable : getTimetable(student);
+  const [timetableSource, setTimetableSource] = useState('');
+  const [timetableLoading, setTimetableLoading] = useState(true);
+  const [timetableError, setTimetableError] = useState('');
+  const timetable = liveTimetable;
 
   const [classInfo, setClassInfo] = useState(null);
   const [classInfoLoading, setClassInfoLoading] = useState(true);
@@ -19,27 +22,38 @@ const MyClass = ({ session }) => {
 
   useEffect(() => {
     let active = true;
+    setTimetableLoading(true);
+    setTimetableError('');
     fetchEffectiveTimetable({ date: todayIsoDate(), className: student.className })
       .then((payload) => {
         if (!active) return;
-        const rows = getClassDayRows(payload.timetable, student.className).filter((period) => period.subject);
+        const rows = getClassDayRows(payload.timetable, student.className)
+          .filter((period) => {
+            const subject = unwrapProfileValue(period.subject);
+            return subject && subject !== 'Free / Not assigned';
+          });
         setLiveTimetable(rows);
         setTimetableSource(payload.source || 'default');
       })
-      .catch(() => {
-        if (active) setLiveTimetable([]);
+      .catch((error) => {
+        if (!active) return;
+        setLiveTimetable([]);
+        setTimetableError(error?.message || 'Unable to load today’s timetable.');
+      })
+      .finally(() => {
+        if (active) setTimetableLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [student.className]);
+  }, [student.admissionNumber, student.className]);
 
   useEffect(() => {
     let active = true;
     setClassInfoLoading(true);
     setClassInfoError(null);
 
-    apiFetch('/class-info')
+    apiFetch(`/class-info?admissionNumber=${encodeURIComponent(student.admissionNumber || '')}`)
       .then((payload) => {
         if (!active) return;
         setClassInfo(payload);
@@ -55,7 +69,7 @@ const MyClass = ({ session }) => {
     return () => {
       active = false;
     };
-  }, [student.className]);
+  }, [student.admissionNumber, student.className]);
 
   return (
     <div className="space-y-6 pb-8 select-none font-sans text-slate-900 animate-fadeIn">
@@ -71,7 +85,7 @@ const MyClass = ({ session }) => {
 
         <div className="grid grid-cols-3 gap-2 min-w-full lg:min-w-[420px]">
           <ClassStat label="Class" value={getClassLabel(student)} icon={GraduationCap} />
-          <ClassStat label="Roll" value={student.rollNo} icon={Users} />
+          <ClassStat label="Roll" value={unwrapProfileValue(student.rollNo) || '—'} icon={Users} />
           <ClassStat label="Subjects" value={subjects.length} icon={BookOpen} />
         </div>
       </section>
@@ -86,15 +100,21 @@ const MyClass = ({ session }) => {
           </div>
 
           <div className="space-y-3">
-            {timetable.map((period) => (
+            {timetableLoading ? (
+              <p className="py-6 text-center text-xs font-semibold text-slate-500">Loading today’s timetable…</p>
+            ) : timetableError ? (
+              <p role="alert" className="py-6 text-center text-xs font-bold text-rose-600">{timetableError}</p>
+            ) : timetable.length === 0 ? (
+              <p className="py-6 text-center text-xs font-semibold text-slate-500">No timetable periods are published for this class today.</p>
+            ) : timetable.map((period) => (
               <div key={period.period} className="glass-soft rounded-2xl p-3 flex items-center gap-3">
                 <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white font-black flex items-center justify-center">
-                  {period.period}
+                  {unwrapProfileValue(period.period)}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-black truncate">{period.subject}</p>
+                  <p className="text-xs font-black truncate">{unwrapProfileValue(period.subject)}</p>
                   <p className="text-[10px] font-bold text-slate-500">
-                    {[period.time, period.teacher, period.room].filter(Boolean).join(' | ') || 'Timing not set'}
+                    {[period.time, period.teacher, period.room].map(unwrapProfileValue).filter(Boolean).join(' | ') || 'Timing not set'}
                   </p>
                 </div>
               </div>
@@ -134,19 +154,20 @@ const MyClass = ({ session }) => {
                 </thead>
                 <tbody className="divide-y divide-slate-100/80">
                   {roster.map((item) => {
+                    const itemAdmission = unwrapProfileValue(item.admissionNumber);
                     const isActive =
-                      item.admissionNumber && item.admissionNumber === student.admissionNumber;
+                      itemAdmission && itemAdmission === student.admissionNumber;
 
                     return (
                       <tr
-                        key={item.admissionNumber || item.rollNo}
+                        key={itemAdmission || unwrapProfileValue(item.rollNo)}
                         className={isActive ? 'bg-indigo-100/60' : 'hover:bg-white/60'}
                       >
-                        <td className="px-3 py-3 font-mono">{item.rollNo}</td>
-                        <td className="px-3 py-3 font-black">{item.displayName}</td>
-                        <td className="px-3 py-3 font-mono text-slate-500">{item.admissionNumber || '—'}</td>
+                        <td className="px-3 py-3 font-mono">{unwrapProfileValue(item.rollNo) || '—'}</td>
+                        <td className="px-3 py-3 font-black">{unwrapProfileValue(item.displayName) || '—'}</td>
+                        <td className="px-3 py-3 font-mono text-slate-500">{itemAdmission || '—'}</td>
                         <td className="px-3 py-3">
-                          {[item.className, item.section].filter(Boolean).join('-') || '—'}
+                          {[item.className, item.section].map(unwrapProfileValue).filter(Boolean).join('-') || '—'}
                         </td>
                         <td className="px-3 py-3">
                           <span className={`text-[9px] font-black px-2 py-1 rounded-md ${
@@ -179,10 +200,10 @@ const MyClass = ({ session }) => {
           <p className="text-xs font-bold text-slate-500 py-6 text-center">No subject-teacher mapping available yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
-            {subjects.map((subject) => (
-              <div key={subject.subject} className="glass-soft rounded-2xl p-4">
-                <p className="text-xs font-black">{subject.subject}</p>
-                <p className="text-[10px] font-bold text-slate-500 mt-1">{subject.teacher || 'Not assigned'}</p>
+            {subjects.map((subject, index) => (
+              <div key={unwrapProfileValue(subject.subject) || index} className="glass-soft rounded-2xl p-4">
+                <p className="text-xs font-black">{unwrapProfileValue(subject.subject) || '—'}</p>
+                <p className="text-[10px] font-bold text-slate-500 mt-1">{unwrapProfileValue(subject.teacher) || 'Not assigned'}</p>
               </div>
             ))}
           </div>

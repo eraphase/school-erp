@@ -432,8 +432,7 @@ All under `/api`. `A`=admin, `C`=clerk, `T`=teacher, `S`=student, `*`=any authen
 
 ## 13. Getting Started (Local Dev)
 
-**Prerequisites:** Node 22.x, npm, PostgreSQL 18 (or compatible), and (mobile) Expo Go. The API,
-web app, desktop client, and PostgreSQL database run on this computer.
+**Prerequisites:** Node 22.x, npm, PostgreSQL 18 (or compatible), and (mobile) Expo Go. The API, web app, and PostgreSQL database run on this computer.
 
 ```bash
 # from the repo root (erp-phase-school/)
@@ -459,8 +458,6 @@ npm run dev:mobile -- --lan
 | Target | Local command |
 |--------|---------------|
 | **Web + API** | `npm run dev` |
-| **Windows Clerk desktop + API** | `npm run dev:desktop` |
-| **Windows Clerk installer** | `npm run build:desktop` |
 | **Mobile in Expo Go** | `npm run dev:mobile -- --lan` |
 | **Android bundle check** | `cd frontend-mobile; npx expo export --platform android` |
 
@@ -469,31 +466,10 @@ computer as the local backend. Expo Go discovers the computer's LAN address from
 server. Keep the phone and computer on the same Wi-Fi and allow Node.js through Windows Firewall.
 The installed Android app cannot reach a computer's `127.0.0.1`; use Expo Go for this local workflow.
 
-The desktop archive feature keeps its SQLite snapshots under the current Windows user profile.
-Desktop update publishing is separate from the ERP API/database and is not required for local use.
-
-The Windows Clerk app uses an isolated Electron renderer and stores local session archives in an
-AES-256-GCM encrypted SQLite database. Windows `safeStorage` protects the encryption key. Clerk
-Settings exposes session selection with an approximate compressed archive-payload size, editable local
-past-session drafts, read-only completed snapshots, and current-session backup/rollover actions only
-inside Electron. Completed rollover snapshots include PostgreSQL-backed model data (except User
-login/account records) and stored asset bytes; the server verifies the snapshot hash before changing
-the online session. Rollover promotion, attendance/assignment/examination resets, and fee-ledger
-preservation run transactionally on the backend.
-
-While a local archive is selected, module-state and examination data are read from the local archive;
-snapshot edits are rejected, and APIs outside that archive remain connected to the local backend.
-Snapshot payloads include the database records, but dedicated file/document APIs are not served from
-local archives by the regular portal screens.
-
 Student and teacher management screens support bulk imports from `.xlsx`, `.xls`, and `.csv` in the
-web portal and Clerk desktop app. Downloadable demo templates are in `frontend/public/templates/`;
+web portal. Downloadable demo templates are in `frontend/public/templates/`;
 replace the demo rows before importing. Teacher class assignments use `Class:Subject` pairs separated
-by semicolons, and experience uses `Organization|Position|Years` pairs separated by semicolons. The
-Clerk installer and Windows app window use the school logo. When creating a local past session, the
-Clerk can optionally copy the currently selected session's classes, class order, global subjects, and
-class-to-subject mappings; student and teacher records remain empty, and old class-teacher assignments
-are cleared.
+by semicolons, and experience uses `Organization|Position|Years` pairs separated by semicolons.
 
 ---
 
@@ -520,8 +496,8 @@ repository. Copy `backend/.env.local.example` there and set the PostgreSQL passw
    in the private AppData file to prevent external file fallback.
 
 The migration needs `pg_dump` and `pg_restore` from the PostgreSQL installation. Set `PG_BIN_DIR`
-in the private AppData file if they are not on `PATH`. If the source is Neon, use its direct (non-pooler)
-connection URL. The migration does not print connection URLs or passwords.
+in the private AppData file if they are not on `PATH`. If the source database uses connection
+pooling, use a direct (non-pooled) connection URL. The migration does not print connection URLs or passwords.
 
 For online student fee collection, configure a stable backend encryption secret.
 Prefer a dedicated 64-character hex `RAZORPAY_CONFIG_ENCRYPTION_KEY` (generate
@@ -544,7 +520,7 @@ dispatched/retried by the backend; configure `BREVO_OUTBOX_ENCRYPTION_KEY` as a 
 hex secret alongside the Brevo API key and sender address. Cloudinary import tools are optional;
 the running backend uses PostgreSQL exclusively.
 
-Web and desktop no longer fall back to a hosted API. Mobile uses the Expo Go computer's LAN address
+The web portal does not fall back to a hosted API. Mobile uses the Expo Go computer's LAN address
 and local port 5001; `EXPO_PUBLIC_API_BASE_URL` may override it only with a local/private network URL.
 Email, AI, Razorpay payments, maps, meetings, and Expo push notifications still contact their
 respective providers when configured; this local setup replaces ERP hosting and data storage, not

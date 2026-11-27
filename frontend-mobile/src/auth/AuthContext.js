@@ -14,7 +14,7 @@ import {
 import { connectRealtime, disconnectRealtime } from "../notifications/realtime";
 
 const AuthContext = createContext(null);
-const SESSION_KEY = "mgps_erp_auth_session";
+const SESSION_KEY = "erp_phase_school_auth_session";
 const SESSION_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 setupNotificationHandler();
@@ -309,7 +309,7 @@ export function AuthProvider({ children }) {
       console.error("Failed to clear session:", e);
     }
     disconnectRealtime();
-    try { globalThis.__mgpsUsersCache = null; } catch { /* noop */ }
+    try { globalThis.__eraPhaseUsersCache = null; } catch { /* noop */ }
     setUser(null);
     setSelectedModule(null);
     setScreen("login");

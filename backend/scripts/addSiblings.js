@@ -10,9 +10,7 @@
 // Idempotent: re-running detects the same families and skips duplicates.
 
 import '../server/utils/loadEnv.js';
-import mongoose from 'mongoose';
-
-import { connectMongo } from '../server/db.js';
+import { closePostgres, connectPostgres } from '../server/db.js';
 import ModuleState from '../server/models/ModuleState.js';
 import User from '../server/models/User.js';
 import { syncIdentityUsersFromState } from '../server/utils/identity.js';
@@ -68,7 +66,7 @@ const dobFor = (age) => `${2026 - age}-${pad(randInt(1, 12), 2)}-${pad(randInt(1
 // Build one student record (shape identical to the main seeder), merging the
 // family-shared attributes so the identity pipeline groups them together.
 function makeSibling({ admSeq, className, shared, groupId }) {
-  const admissionNumber = `MGPS-2026-${pad(admSeq)}`;
+  const admissionNumber = `era-phase-2026-${pad(admSeq)}`;
   const age = CLASS_AGE[className];
   const yearlyFee = CLASS_FEE[className];
   const gender = rnd() < 0.5 ? 'Male' : 'Female';
@@ -182,19 +180,15 @@ function makeFamily(index) {
 }
 
 async function main() {
-  const connection = await connectMongo();
-  if (!connection || mongoose.connection.readyState !== 1) {
-    console.error('❌ Could not connect to MongoDB. Check MONGODB_URI in backend/.env');
-    process.exit(1);
-  }
-  console.log('🔗 MongoDB connected.');
+  await connectPostgres();
+  console.log('🔗 PostgreSQL connected.');
 
   const rec = await ModuleState.findOne({ namespace: STUDENT_NS });
   const students = Array.isArray(rec?.value) ? [...rec.value] : [];
 
   if (students.some((s) => s.siblingGroupId || s.familyId)) {
     console.log('ℹ️  Sibling students already present — nothing to add. Exiting.');
-    await mongoose.disconnect();
+    await closePostgres();
     process.exit(0);
   }
 
@@ -262,7 +256,7 @@ async function main() {
   console.log(`Family (sibling) login accounts: ${familyLogins.length}`);
   console.log('============================================\n');
 
-  await mongoose.disconnect();
+  await closePostgres();
   console.log('✅ Done. Disconnected.');
   process.exit(0);
 }
@@ -270,7 +264,7 @@ async function main() {
 main().catch(async (error) => {
   console.error('❌ Failed:', error?.name || 'Unknown error');
   try {
-    await mongoose.disconnect();
+    await closePostgres();
   } catch {
     /* ignore */
   }

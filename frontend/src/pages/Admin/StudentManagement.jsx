@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { IS_DESKTOP_BUILD } from '../../components/common/runtimeMode';
 import { read, utils } from '@e965/xlsx';
 import {
   AlertCircle,
@@ -12,8 +13,9 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData, sortClassNames } from '../../components/common/masterData';
+import { exportRosterData } from '../../components/common/rosterExport';
 
 const normalizeCell = (value) => String(value || '').trim();
 const normalizeDateCell = (value) => {
@@ -214,15 +216,16 @@ const StudentManagement = ({ setActivePage }) => {
   const [selectedClassView, setSelectedClassView] = useState(null);
 
   // Active Structural Pool
-  const [classCards] = useMongoState('admin-student-management-class-cards', []);
-  const [managedClasses] = useMongoState('admin-class-management-classes', []);
+  const [classCards] = useModuleState('admin-student-management-class-cards', []);
+  const [managedClasses] = useModuleState('admin-class-management-classes', []);
   const { classes: derivedClasses, classNames } = useMasterData();
 
   // Updated Roster Pool matching Student Assigning parameters exactly
-  const [studentsDb, setStudentsDb] = useMongoState('admin-student-management-students', []);
+  const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
+  const [isExporting, setIsExporting] = useState(false);
   // Alumni/pending bucket: admission numbers parked here (passed-out / left with
   // dues) are still "in use" and must not be silently re-created by a bulk import.
-  const [alumniPending] = useMongoState('admin-finance-alumni-pending', []);
+  const [alumniPending] = useModuleState('admin-finance-alumni-pending', []);
   const bulkFileInputRef = useRef(null);
 
   // Operational Filters State Layout
@@ -283,11 +286,25 @@ const StudentManagement = ({ setActivePage }) => {
   const downloadSampleWorkbook = (format = 'xlsx') => {
     const extension = format === 'csv' ? 'csv' : 'xlsx';
     const link = document.createElement('a');
-    link.href = `/templates/mgps-student-bulk-import-template.${extension}`;
-    link.download = `mgps-student-bulk-import-template.${extension}`;
+    link.href = `/templates/era-phase-student-bulk-import-template.${extension}`;
+    link.download = `era-phase-student-bulk-import-template.${extension}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
+  };
+
+  const exportStudentRecords = async () => {
+    setIsExporting(true);
+    try {
+      const result = await exportRosterData('student');
+      window.alert(
+        `Exported ${result.records} student records, ${result.attendanceRecords} attendance records, and ${result.examMarkSets} exam mark sets.`
+      );
+    } catch (error) {
+      window.alert(`Student export failed: ${error.message}`);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleAutoRollAllClasses = () => {
@@ -447,6 +464,18 @@ const StudentManagement = ({ setActivePage }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {IS_DESKTOP_BUILD && (
+            <button
+              type="button"
+              onClick={exportStudentRecords}
+              disabled={isExporting}
+              className="btn-primary flex items-center gap-1.5 transition-all px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-60"
+              title="Export complete student profiles, attendance and exam results"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isExporting ? 'Preparing export…' : 'Export Complete Data'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => downloadSampleWorkbook('xlsx')}

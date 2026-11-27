@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
-const biometricProfileSchema = new mongoose.Schema(
+const biometricProfileSchema = new postgres.Schema(
   {
     entityType: {
       type: String,
@@ -77,7 +77,7 @@ biometricProfileSchema.index({ biometricToken: 1 }, { unique: true });
 biometricProfileSchema.index({ className: 1, section: 1 });
 
 const BiometricProfile =
-  mongoose.models.BiometricProfile ||
-  mongoose.model('BiometricProfile', biometricProfileSchema);
+  postgres.models.BiometricProfile ||
+  postgres.model('BiometricProfile', biometricProfileSchema);
 
 export default BiometricProfile;

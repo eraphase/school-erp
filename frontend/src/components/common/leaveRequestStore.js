@@ -1,8 +1,8 @@
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 import { sortClassNames } from './masterData';
 
-export const LEAVE_REQUEST_STORAGE_KEY = 'mgps_erp_leave_requests';
-export const LEAVE_REQUEST_UPDATED_EVENT = 'mgps-erp-leave-requests-updated';
+export const LEAVE_REQUEST_STORAGE_KEY = 'erp_phase_school_leave_requests';
+export const LEAVE_REQUEST_UPDATED_EVENT = 'era-phase-erp-leave-requests-updated';
 const LEAVE_REQUEST_API_URL = `${API_BASE_URL}/leave-requests`;
 
 export const LEAVE_STATUS = {

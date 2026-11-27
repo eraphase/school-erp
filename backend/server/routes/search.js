@@ -1,11 +1,11 @@
 import express from 'express';
 import ModuleState from '../models/ModuleState.js';
-import { isMongoConnected } from '../db.js';
+import { isPostgresConnected } from '../db.js';
 
 const router = express.Router();
 
-const ensureMongo = (_request, response, next) => {
-  if (!isMongoConnected()) {
+const ensurePostgres = (_request, response, next) => {
+  if (!isPostgresConnected()) {
     response.status(503).json({
       message: 'Data service is not connected. Please restart the API server or contact support.',
     });
@@ -213,7 +213,7 @@ const studentMatchesClasses = (student, allottedClasses) => {
   return classKeysFor(student).some((key) => key && allowed.includes(normalize(key)));
 };
 
-router.get('/', ensureMongo, async (request, response) => {
+router.get('/', ensurePostgres, async (request, response) => {
   const query = toText(request.query.q);
   const needle = query.trim().toLowerCase();
 

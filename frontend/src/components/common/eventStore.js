@@ -1,7 +1,7 @@
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
 
-export const EVENT_STORAGE_KEY = 'mgps_erp_events';
-export const EVENT_UPDATED_EVENT = 'mgps-erp-events-updated';
+export const EVENT_STORAGE_KEY = 'erp_phase_school_events';
+export const EVENT_UPDATED_EVENT = 'era-phase-erp-events-updated';
 
 const EVENTS_API_URL = `${API_BASE_URL}/events`;
 

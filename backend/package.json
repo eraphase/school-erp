@@ -1,5 +1,5 @@
 {
-  "name": "mgps-erp-backend",
+  "name": "erp-phase-school-backend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,15 +7,18 @@
     "dev": "node server/index.js",
     "start": "node server/index.js",
     "seed:demo": "node scripts/seedDemoData.js",
-    "migrate:mongo-to-postgres": "node scripts/migrateMongoToPostgres.js",
-    "sync:mongo-to-postgres": "node scripts/syncMongoToPostgres.js",
-    "db:initialize-postgres": "node scripts/initializePostgresErpSchema.js",
-    "migrate:cloudinary-to-postgres": "node scripts/migrateCloudinaryToPostgres.js"
+    "db:migrate-local": "node scripts/migratePostgresToLocal.js",
+    "db:initialize-postgres": "node scripts/initializeEmptyPostgresSchema.js",
+    "db:verify-tenant-isolation": "node scripts/verifyTenantIsolation.js",
+    "db:seed-demo-school": "node scripts/seedTunnelDemoSchool.js",
+    "migrate:cloudinary-to-postgres": "node scripts/migrateCloudinaryToPostgres.js",
+    "db:initialize-empty-postgres": "node scripts/initializeEmptyPostgresSchema.js"
   },
   "engines": {
     "node": "22.x"
   },
   "dependencies": {
+    "bson": "^7.3.3",
     "cloudinary": "^2.10.0",
     "compression": "^1.8.1",
     "connect-pg-simple": "^10.0.0",
@@ -25,7 +28,6 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",
     "express-session": "^1.19.0",
-    "mongoose": "^9.6.2",
     "multer": "^2.1.1",
     "pg": "^8.23.1",
     "socket.io": "^4.8.3"

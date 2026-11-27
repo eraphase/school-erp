@@ -1,0 +1,16 @@
+.git
+.vercel
+node_modules
+**/node_modules
+release
+release/
+release-print-1.0.3
+release-print-1.0.3-final
+frontend-mobile
+desktop
+backend
+coverage
+logs
+.expo
+.env*
+**/.env*

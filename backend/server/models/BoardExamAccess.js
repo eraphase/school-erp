@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
+import postgres from '../modelRegistry.js';
 
 // Tracks a clerk's access request/grant status for the Board Examination desk.
 // A clerk must be 'approved' by an admin before the desk opens. One doc per
 // clerk, keyed by their username.
-const boardExamAccessSchema = new mongoose.Schema(
+const boardExamAccessSchema = new postgres.Schema(
   {
     clerkUsername: {
       type: String,
@@ -37,7 +37,7 @@ const boardExamAccessSchema = new mongoose.Schema(
 );
 
 const BoardExamAccess =
-  mongoose.models.BoardExamAccess ||
-  mongoose.model('BoardExamAccess', boardExamAccessSchema);
+  postgres.models.BoardExamAccess ||
+  postgres.model('BoardExamAccess', boardExamAccessSchema);
 
 export default BoardExamAccess;

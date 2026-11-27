@@ -1,0 +1,67 @@
+{
+  "name": "era-phase-local-desktop",
+  "private": true,
+  "version": "1.0.3",
+  "description": "Windows desktop shell for the local Era Phase school ERP",
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "npm --prefix ../frontend run build -- --mode desktop && node scripts/prepare-runtime.cjs && electron .",
+    "build": "npm --prefix ../frontend run build -- --mode desktop && node scripts/prepare-runtime.cjs --production && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "bson": "^7.3.3",
+    "cloudinary": "^2.10.0",
+    "compression": "^1.8.1",
+    "connect-pg-simple": "^10.0.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "express-session": "^1.19.0",
+    "multer": "^2.1.1",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.3"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.eraphase.schoolerp",
+    "productName": "Era Phase ERP",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "postgresSetup.cjs",
+      "setup.html",
+      "setup.js",
+      "splash.html",
+      "era-phase.ico",
+      "package.json",
+      "runtime/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "start-era-phase.bat",
+        "to": "start-era-phase.bat"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "era-phase.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "era-phase.ico",
+      "uninstallerIcon": "era-phase.ico",
+      "installerHeaderIcon": "era-phase.ico"
+    }
+  }
+}

@@ -192,15 +192,15 @@ export function computeReportRows({ student, exams, marks, className, examId, gr
 // Printing
 // ---------------------------------------------------------------------------
 
-/** Default school identity (Marigold) — used when schoolInfo fields are missing. */
+/** Default school identity (Era Phase) — used when schoolInfo fields are missing. */
 const DEFAULT_SCHOOL_INFO = {
-  name: 'MARIGOLD PUBLIC SECONDARY SCHOOL, BEHROR, KOTPUTLI-BEHROR',
-  line1: '(Recognized by Govt. of Rajasthan / Affiliated to RBSE Board)',
-  line2: 'NEAR NAGARPALIKA BOARD, HAMINDPUR ROAD BEHROR',
+  name: 'Era Phase ERP',
+  line1: '',
+  line2: '',
   semisCode: '',
-  regNo: '52/ALW/2000',
-  email: 'marigoldvijay@gmail.com',
-  website: 'www.marigoldschoolbehror.com',
+  regNo: '',
+  email: '',
+  website: '',
   academicYear: '2025-2026',
 };
 
@@ -419,7 +419,7 @@ function buildReportCardSheet({
       <!-- Top bar -->
       <div class="topbar">
         <div style="display:flex;align-items:center;gap:8px;">
-          <div class="logo-box"><img src="${esc(schoolLogo)}" alt="Marigold school logo" /></div>
+          <div class="logo-box"><img src="${esc(info.logoDataUrl || schoolLogo)}" alt="${esc(info.name)} logo" /></div>
           <div class="semis">SEMIS CODE:<br/>${esc(info.semisCode || '—')}</div>
         </div>
         <div class="school">

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Layers, Users, UserCheck } from 'lucide-react';
 import ClassDetail from './ClassDetail';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { getClassName, sortClassNames, useMasterData } from '../../components/common/masterData';
 
 const getTeacherId = (teacher = {}) => teacher.id || teacher.teacherId || teacher.empId || teacher.employeeId || '';
@@ -30,8 +30,8 @@ const ClassManagement = () => {
   const [selectedClassContext, setSelectedClassContext] = useState(null);
 
   // Main Dashboard Workspace State
-  const [classes] = useMongoState('admin-class-management-classes', []);
-  const [orderedClasses] = useMongoState('admin-class-preferences', []);
+  const [classes] = useModuleState('admin-class-management-classes', []);
+  const [orderedClasses] = useModuleState('admin-class-preferences', []);
   const { classes: derivedClasses, teachers } = useMasterData();
   const hierarchySequence = orderedClasses.length
     ? orderedClasses.map(getClassName).filter(Boolean)

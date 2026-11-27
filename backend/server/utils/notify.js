@@ -7,7 +7,7 @@ import User from '../models/User.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { sendExpoPush } from './push.js';
 
-const NOTIFICATIONS_UPDATED_EVENT = 'mgps-erp-notifications-updated';
+const NOTIFICATIONS_UPDATED_EVENT = 'era-phase-erp-notifications-updated';
 
 // Per-type presentation for the push (NOT the stored notification): a leading
 // emoji makes the tray/heads-up banner instantly scannable, and categoryId maps

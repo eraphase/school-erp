@@ -1,7 +1,7 @@
 import { apiFetch } from './api';
 import { getActiveStudentProfile, getSessionStudentProfiles, normalizeStudentProfile } from './portalProfiles';
 
-export const AUTH_STORAGE_KEY = 'mgps_erp_auth_session';
+export const AUTH_STORAGE_KEY = 'erp_phase_school_auth_session';
 
 export const ROLE_DASHBOARD_PATHS = {
   admin: '/admin/dashboard',
@@ -97,6 +97,14 @@ export const getUserProfile = (username = '', role = '') => {
 export const detectRoleFromUsername = (input = '') => {
   const upperInput = input.trim().toUpperCase();
 
+  if (upperInput === 'DEMO') {
+    return {
+      id: 'admin',
+      label: 'Demo School Administrator',
+      color: 'text-rose-600 bg-rose-50 border-rose-200',
+    };
+  }
+
   if (upperInput.startsWith('FAM-') || upperInput.startsWith('STD-')) {
     return {
       id: 'student',
@@ -188,13 +196,13 @@ export const getStoredSession = () => {
   }
 };
 
-export const authenticateUser = async ({ username, password }) =>
+export const authenticateUser = async ({ schoolCode, username, password }) =>
   apiFetch('/auth/login', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ schoolCode, username, password }),
   });
 
 export const fetchCurrentSession = async () => {

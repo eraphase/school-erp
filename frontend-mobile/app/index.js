@@ -18,12 +18,12 @@ function SplashScreen() {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#0F172A" }}>
       <Text style={{ fontSize: 28, fontWeight: "900", color: "#fff", marginBottom: 8 }}>
-        MGPS ERP
+        ERA PHASE
       </Text>
       <Text style={{ fontSize: 14, color: "#94A3B8", marginBottom: 24 }}>
         Loading your session...
       </Text>
-      <ActivityIndicator size="large" color="#4F46E5" />
+      <ActivityIndicator size="large" color="#2563EB" />
     </View>
   );
 }

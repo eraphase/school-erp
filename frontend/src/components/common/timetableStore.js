@@ -1,6 +1,6 @@
 import { API_BASE_URL, apiFetch } from './api';
 
-export const TIMETABLE_UPDATED_EVENT = 'mgps-timetable-updated';
+export const TIMETABLE_UPDATED_EVENT = 'era-phase-timetable-updated';
 export const TIMETABLE_API_URL = `${API_BASE_URL}/timetable`;
 
 export const todayIsoDate = () => new Date().toISOString().slice(0, 10);

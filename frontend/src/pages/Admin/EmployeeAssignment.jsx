@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BriefcaseBusiness, FileText, Upload, UserPlus } from 'lucide-react';
-import { useMongoState } from '../../components/common/mongoState';
+import { useModuleState } from '../../components/common/moduleState';
 import { apiFetch } from '../../components/common/api';
 
 const EMPLOYEES_NAMESPACE = 'admin-employee-management-list';
@@ -13,9 +13,9 @@ const emptyForm = {
 };
 
 const EmployeeAssignment = () => {
-  const [employees, , employeeState] = useMongoState(EMPLOYEES_NAMESPACE, []);
-  const [designations, , designationState] = useMongoState(DESIGNATIONS_NAMESPACE, []);
-  const [roleDocuments, , documentState] = useMongoState(DOCUMENT_REQUIREMENTS_NAMESPACE, { Employee: [] });
+  const [employees, , employeeState] = useModuleState(EMPLOYEES_NAMESPACE, []);
+  const [designations, , designationState] = useModuleState(DESIGNATIONS_NAMESPACE, []);
+  const [roleDocuments, , documentState] = useModuleState(DOCUMENT_REQUIREMENTS_NAMESPACE, { Employee: [] });
   const [form, setForm] = useState(emptyForm);
   const [uploadedFiles, setUploadedFiles] = useState({});
   const [notice, setNotice] = useState('');
@@ -72,10 +72,10 @@ const EmployeeAssignment = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ value: nextEmployees }),
     }).then((payload) => {
-      window.dispatchEvent(new CustomEvent(`mgps-erp-module-state:${EMPLOYEES_NAMESPACE}`, {
+      window.dispatchEvent(new CustomEvent(`era-phase-erp-module-state:${EMPLOYEES_NAMESPACE}`, {
         detail: payload?.value ?? nextEmployees,
       }));
-      setNotice(`Employee created. Login ID: ${id} · Initial password: ${id}@MGPS`);
+      setNotice(`Employee created. Login ID: ${id} · Initial password: ${id}@EraPhase`);
       setForm(emptyForm);
       setUploadedFiles({});
     }).catch((saveError) => setNotice(`Could not save employee: ${saveError.message}`));
