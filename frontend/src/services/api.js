@@ -29,9 +29,7 @@ export const API_BASE_URL = IS_DESKTOP_BUILD
   ? '/api'
   : configuredApiBaseUrl
     ? normalizeApiBaseUrl(configuredApiBaseUrl)
-    : import.meta.env.PROD
-      ? LOCAL_API_BASE_URL
-      : '/api';
+    : '/api';
 
 export const API_ORIGIN = (() => {
   if (typeof window === 'undefined') return '';

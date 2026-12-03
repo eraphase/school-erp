@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const getAuthSecret = () => {
@@ -8,12 +8,7 @@ const getAuthSecret = () => {
     process.env.SESSION_SECRET;
 
   if (secret) return secret;
-
-  const fallbackSecret = randomBytes(32).toString('hex');
-  console.warn(
-    'JWT_SECRET/AUTH_TOKEN_SECRET is not set. Using an ephemeral token secret; tokens will be invalidated on restart.'
-  );
-  return fallbackSecret;
+  throw new Error('Set JWT_SECRET (or SESSION_SECRET) in the backend environment.');
 };
 
 const SECRET = getAuthSecret();

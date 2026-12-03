@@ -1,6 +1,5 @@
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
-import { randomBytes } from 'node:crypto';
 import { getPostgresPool } from '../db.js';
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -16,12 +15,10 @@ const getSessionSecret = () => {
     process.env.AUTH_TOKEN_SECRET;
 
   if (secret) return secret;
-
-  const fallbackSecret = randomBytes(32).toString('hex');
-  console.warn(
-    'SESSION_SECRET is not set. Using an ephemeral session secret; all sessions will be invalidated on restart.'
-  );
-  return fallbackSecret;
+  if (isProductionLike()) {
+    throw new Error('Set SESSION_SECRET (or JWT_SECRET) in the production backend environment.');
+  }
+  throw new Error('Set SESSION_SECRET (or JWT_SECRET) in the backend environment.');
 };
 
 export const createSessionMiddleware = () => {

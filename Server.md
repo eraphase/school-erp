@@ -392,6 +392,7 @@ Yeh **example template hai, ise jaisa-ka-taisa mat chalao**:
 NODE_ENV=production
 PORT=5000
 DATABASE_URL=postgresql://era_phase_app:APNA_HEX_DATABASE_PASSWORD@127.0.0.1:5432/erp_phase_school
+ERP_HOSTED_DATABASE=true
 
 FRONTEND_URL=https://www.your-domain.example
 CLIENT_ORIGIN=https://www.your-domain.example
@@ -580,8 +581,9 @@ backend par rahenge.
    features test karo. Upload karke file dobara kholna bhi check karo. Test DB
    ka data baad mein final live database par copy nahi hoga.
 
-Project ke web frontend mein production variable set na ho to woh default se
-purane Render API ko use karta hai:
+Project ke web frontend mein `VITE_API_BASE_URL` set na ho to woh same-origin
+`/api` use karta hai; Vercel rewrite ise Render API tak bhejti hai. Separate API
+origin par deploy karne par hi `VITE_API_BASE_URL` set karo:
 [frontend/src/services/api.js](./frontend/src/services/api.js).
 
 ### Mobile app — alag naya APK build lagega
