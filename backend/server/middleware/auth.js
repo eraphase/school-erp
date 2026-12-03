@@ -103,6 +103,25 @@ const tenantAccessOptions = (auth) => ({
   allowMaintenance: Boolean(auth.superAdminImpersonation),
 });
 
+const rejectAuthentication = (request, response, reason) => {
+  const authorization = request.get?.('authorization') || request.headers?.authorization || '';
+  const sessionAuth = request.session?.auth;
+  const bearerPresent = /^Bearer\s+\S+/i.test(authorization);
+  const sessionAuthPresent = Boolean(sessionAuth?.username && sessionAuth?.role);
+
+  if (bearerPresent || sessionAuthPresent) {
+    console.warn('[auth:rejected]', {
+      method: request.method,
+      path: request.path,
+      reason,
+      bearerPresent,
+      sessionAuthPresent,
+    });
+  }
+
+  response.status(401).json({ message: 'Authentication is required.' });
+};
+
 export const requireAuth = async (request, response, next) => {
   if (request.auth?.username && request.auth?.role) {
     next();
@@ -111,7 +130,7 @@ export const requireAuth = async (request, response, next) => {
 
   const auth = getRequestAuth(request);
   if (!auth) {
-    response.status(401).json({ message: 'Authentication is required.' });
+    rejectAuthentication(request, response, 'request-identity-unresolved');
     return;
   }
 
@@ -120,7 +139,7 @@ export const requireAuth = async (request, response, next) => {
     await withSchoolId(schoolId, async (school) => {
       request.auth = await hydrateAuthFromDatabase(auth, school);
       if (!request.auth) {
-        response.status(401).json({ message: 'Authentication is required.' });
+        rejectAuthentication(request, response, 'identity-hydration-failed');
         return;
       }
       next();
@@ -138,7 +157,7 @@ export const optionalAuth = async (request, response, next) => {
       await withSchoolId(schoolId, async (school) => {
         request.auth = await hydrateAuthFromDatabase(auth, school);
         if (!request.auth) {
-          response.status(401).json({ message: 'Authentication is required.' });
+          rejectAuthentication(request, response, 'identity-hydration-failed');
           return;
         }
         next();
