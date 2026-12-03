@@ -203,6 +203,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     status: ['admin', 'clerk'].includes(role) ? 'loading' : 'loaded',
     lockedPageIds: [],
     error: '',
+    errorStatus: null,
   });
   const [moduleAccessRetry, setModuleAccessRetry] = useState(0);
   const [roleAccess, setRoleAccess] = useState({
@@ -247,7 +248,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   useEffect(() => {
     if (!['admin', 'clerk'].includes(role)) return undefined;
     let active = true;
-    setModuleAccess({ status: 'loading', lockedPageIds: [], error: '' });
+    setModuleAccess({ status: 'loading', lockedPageIds: [], error: '', errorStatus: null });
     apiFetch('/era-school/modules')
       .then((payload) => {
         if (active) {
@@ -255,12 +256,18 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
             status: 'loaded',
             lockedPageIds: payload.lockedPageIds || [],
             error: '',
+            errorStatus: null,
           });
         }
       })
       .catch((error) => {
         if (active) {
-          setModuleAccess({ status: 'error', lockedPageIds: [], error: error.message });
+          setModuleAccess({
+            status: 'error',
+            lockedPageIds: [],
+            error: error.message,
+            errorStatus: error.status || null,
+          });
         }
       });
     return () => {
@@ -402,9 +409,23 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   } else if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'error') {
     employeePageContent = (
       <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
-        <p className="text-sm font-black text-red-800">Unable to load your school’s module access.</p>
-        <p className="mt-1 text-xs font-semibold text-red-700">{moduleAccess.error}</p>
-        <button type="button" onClick={() => setModuleAccessRetry((value) => value + 1)} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">Try again</button>
+        <p className="text-sm font-black text-red-800">
+          {moduleAccess.errorStatus === 401
+            ? 'Your school sign-in needs to be refreshed.'
+            : 'Unable to load your school’s module access.'}
+        </p>
+        <p className="mt-1 text-xs font-semibold text-red-700">
+          {moduleAccess.errorStatus === 401
+            ? 'Your school account and membership are not changed. Sign in again with your school code and administrator credentials to continue.'
+            : moduleAccess.error}
+        </p>
+        {moduleAccess.errorStatus === 401 ? (
+          <button type="button" onClick={() => { void onLogout(); }} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">
+            Return to sign in
+          </button>
+        ) : (
+          <button type="button" onClick={() => setModuleAccessRetry((value) => value + 1)} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">Try again</button>
+        )}
       </div>
     );
   } else if (['admin', 'clerk'].includes(role) && moduleAccess.lockedPageIds.includes(activePage)) {

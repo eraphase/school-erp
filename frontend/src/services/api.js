@@ -183,7 +183,11 @@ export const apiFetch = async (path, options = {}) => {
 
   if (!response.ok) {
     const detail = payload?.detail ? ` ${payload.detail}` : '';
-    throw new Error(`${payload?.message || `API request failed with status ${response.status}`}${detail}`);
+    const error = new Error(
+      `${payload?.message || `API request failed with status ${response.status}`}${detail}`
+    );
+    error.status = response.status;
+    throw error;
   }
 
   return payload;

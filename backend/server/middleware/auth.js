@@ -1,7 +1,7 @@
-import { verifyAuthToken } from '../utils/authToken.js';
 import { isPostgresConnected } from '../db.js';
 import { withSchoolId } from '../utils/tenantContext.js';
 import User from '../models/User.js';
+import { getRequestAuth } from '../utils/requestAuth.js';
 
 const normalizeStudent = (student = {}, index = 0) => ({
   id: student.id || student.admissionNumber || `student-${index + 1}`,
@@ -109,64 +109,30 @@ export const requireAuth = async (request, response, next) => {
     return;
   }
 
-  const header = request.get('authorization') || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-
-  if (token) {
-    const auth = verifyAuthToken(token);
-    if (!auth) {
-      response.status(401).json({ message: 'Authentication is required.' });
-      return;
-    }
-    try {
-      const schoolId = auth.tenantId || auth.schoolId;
-      await withSchoolId(schoolId, async (school) => {
-        request.auth = await hydrateAuthFromDatabase(auth, school);
-        if (!request.auth) {
-          response.status(401).json({ message: 'Authentication is required.' });
-          return;
-        }
-        next();
-      }, tenantAccessOptions(auth));
-    } catch (error) {
-      handleTenantAuthError(response, error);
-      return;
-    }
+  const auth = getRequestAuth(request);
+  if (!auth) {
+    response.status(401).json({ message: 'Authentication is required.' });
     return;
   }
 
-  const sessionAuth = request.session?.auth;
-  if (sessionAuth?.username && sessionAuth?.role) {
-    try {
-      const schoolId = sessionAuth.tenantId || sessionAuth.schoolId;
-      await withSchoolId(schoolId, async (school) => {
-        request.auth = await hydrateAuthFromDatabase(sessionAuth, school);
-        if (!request.auth) {
-          response.status(401).json({ message: 'Authentication is required.' });
-          return;
-        }
-        next();
-      }, tenantAccessOptions(sessionAuth));
-    } catch (error) {
-      handleTenantAuthError(response, error);
-      return;
-    }
-    return;
+  try {
+    const schoolId = auth.tenantId || auth.schoolId;
+    await withSchoolId(schoolId, async (school) => {
+      request.auth = await hydrateAuthFromDatabase(auth, school);
+      if (!request.auth) {
+        response.status(401).json({ message: 'Authentication is required.' });
+        return;
+      }
+      next();
+    }, tenantAccessOptions(auth));
+  } catch (error) {
+    handleTenantAuthError(response, error);
   }
-
-  response.status(401).json({ message: 'Authentication is required.' });
 };
 
 export const optionalAuth = async (request, response, next) => {
-  const header = request.get('authorization') || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-
-  if (token) {
-    const auth = verifyAuthToken(token);
-    if (!auth) {
-      response.status(401).json({ message: 'Authentication is required.' });
-      return;
-    }
+  const auth = getRequestAuth(request);
+  if (auth) {
     const schoolId = auth.tenantId || auth.schoolId;
     try {
       await withSchoolId(schoolId, async (school) => {
@@ -177,24 +143,6 @@ export const optionalAuth = async (request, response, next) => {
         }
         next();
       }, tenantAccessOptions(auth));
-    } catch (error) {
-      handleTenantAuthError(response, error);
-    }
-    return;
-  }
-
-  const sessionAuth = request.session?.auth;
-  if (sessionAuth?.username && sessionAuth?.role) {
-    const schoolId = sessionAuth.tenantId || sessionAuth.schoolId;
-    try {
-      await withSchoolId(schoolId, async (school) => {
-        request.auth = await hydrateAuthFromDatabase(sessionAuth, school);
-        if (!request.auth) {
-          response.status(401).json({ message: 'Authentication is required.' });
-          return;
-        }
-        next();
-      }, tenantAccessOptions(sessionAuth));
     } catch (error) {
       handleTenantAuthError(response, error);
     }
