@@ -1,4 +1,4 @@
-import { parseAmount, formatCurrency } from './financeData';
+import { parseAmount, formatCurrency } from './financeData.js';
 
 /* ============================================================================
    PAYROLL  (staff salary — teachers & clerks)  — manual, admin-driven.
@@ -113,6 +113,196 @@ export const salaryRateForMonth = (staff = {}, month) => {
   return rate;
 };
 
+export const setStaffPayrollRules = (
+  staff = {},
+  { fromMonth, monthlyLeaveAllowance = 0, leaveDeductionType = 'percentage', leaveDeductionValue = 100 } = {}
+) => {
+  const history = (Array.isArray(staff.payrollRuleHistory) ? staff.payrollRuleHistory : [])
+    .filter((entry) => entry && typeof entry === 'object' &&
+      /^\d{4}-\d{2}$/.test(String(entry.fromMonth || '')) && entry.fromMonth !== fromMonth);
+  history.push({
+    fromMonth,
+    monthlyLeaveAllowance: Math.max(0, parseAmount(monthlyLeaveAllowance)),
+    leaveDeductionType: leaveDeductionType === 'fixed' ? 'fixed' : 'percentage',
+    leaveDeductionValue: Math.max(0, parseAmount(leaveDeductionValue)),
+  });
+  history.sort((a, b) => a.fromMonth.localeCompare(b.fromMonth));
+  return {
+    ...staff,
+    payrollRuleHistory: history,
+    monthlyLeaveAllowance: Math.max(0, parseAmount(monthlyLeaveAllowance)),
+    leaveDeductionType: leaveDeductionType === 'fixed' ? 'fixed' : 'percentage',
+    leaveDeductionValue: Math.max(0, parseAmount(leaveDeductionValue)),
+  };
+};
+
+export const setSharedPayrollRule = (
+  history = [],
+  { fromMonth, monthlyLeaveAllowance = 0, leaveDeductionType = 'percentage', leaveDeductionValue = 100 } = {}
+) => {
+  if (!/^\d{4}-\d{2}$/.test(String(fromMonth || ''))) {
+    throw new Error('A valid effective month is required for the shared payroll rule.');
+  }
+  const nextHistory = (Array.isArray(history) ? history : [])
+    .filter((entry) => entry && typeof entry === 'object' &&
+      /^\d{4}-\d{2}$/.test(String(entry.fromMonth || '')) && entry.fromMonth !== fromMonth);
+  nextHistory.push({
+    fromMonth,
+    monthlyLeaveAllowance: Math.max(0, parseAmount(monthlyLeaveAllowance)),
+    leaveDeductionType: leaveDeductionType === 'fixed' ? 'fixed' : 'percentage',
+    leaveDeductionValue: Math.max(0, parseAmount(leaveDeductionValue)),
+  });
+  return nextHistory.sort((a, b) => a.fromMonth.localeCompare(b.fromMonth));
+};
+
+const effectiveRulesFromHistory = (history, month, fallback) => {
+  let rules = fallback;
+  for (const entry of history) {
+    if (entry.fromMonth > month) break;
+    rules = entry;
+  }
+  return rules;
+};
+
+const payrollRulesForMonth = (staff = {}, month, sharedRuleHistory = []) => {
+  const legacyHistory = (Array.isArray(staff.payrollRuleHistory) ? staff.payrollRuleHistory : [])
+    .filter((entry) => entry && typeof entry === 'object' && /^\d{4}-\d{2}$/.test(String(entry.fromMonth || '')))
+    .sort((a, b) => a.fromMonth.localeCompare(b.fromMonth));
+  const legacyRules = {
+    monthlyLeaveAllowance: staff.monthlyLeaveAllowance,
+    leaveDeductionType: staff.leaveDeductionType,
+    leaveDeductionValue: staff.leaveDeductionValue,
+  };
+  const sharedHistory = (Array.isArray(sharedRuleHistory) ? sharedRuleHistory : [])
+    .filter((entry) => entry && typeof entry === 'object' && /^\d{4}-\d{2}$/.test(String(entry.fromMonth || '')))
+    .sort((a, b) => a.fromMonth.localeCompare(b.fromMonth));
+  if (!sharedHistory.length || month < sharedHistory[0].fromMonth) {
+    const defaultLegacyRules = legacyHistory.length
+      ? { monthlyLeaveAllowance: 0, leaveDeductionType: 'percentage', leaveDeductionValue: 100 }
+      : legacyRules;
+    return effectiveRulesFromHistory(legacyHistory, month, defaultLegacyRules);
+  }
+  return effectiveRulesFromHistory(
+    sharedHistory,
+    month,
+    { monthlyLeaveAllowance: 0, leaveDeductionType: 'percentage', leaveDeductionValue: 100 }
+  );
+};
+
+export const getDaysInPayrollMonth = (month) => {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
+  if (!match) return 0;
+  const year = Number(match[1]);
+  const monthNumber = Number(match[2]);
+  if (monthNumber < 1 || monthNumber > 12) return 0;
+  return new Date(year, monthNumber, 0).getDate();
+};
+
+export const calculatePayrollPeriod = (staff = {}, month, leaveDaysTaken = 0, sharedRuleHistory = []) => {
+  const rules = payrollRulesForMonth(staff, month, sharedRuleHistory);
+  const grossSalary = salaryRateForMonth(staff, month);
+  const calendarDays = getDaysInPayrollMonth(month);
+  const exactDailySalary = calendarDays ? grossSalary / calendarDays : 0;
+  const dailySalary = Math.round((exactDailySalary + Number.EPSILON) * 100) / 100;
+  const allowedLeaveDays = Math.max(0, parseAmount(rules.monthlyLeaveAllowance));
+  const leaveDays = Math.max(0, parseAmount(leaveDaysTaken));
+  const excessLeaveDays = Math.max(0, leaveDays - allowedLeaveDays);
+  const deductionType = rules.leaveDeductionType === 'fixed' ? 'fixed' : 'percentage';
+  const deductionValue = Math.max(0, parseAmount(rules.leaveDeductionValue ?? 100));
+  const deductionPerDay = deductionType === 'fixed'
+    ? deductionValue
+    : exactDailySalary * Math.min(deductionValue, 100) / 100;
+  const deduction = Math.round((Math.min(grossSalary, excessLeaveDays * deductionPerDay) + Number.EPSILON) * 100) / 100;
+  const netPay = Math.max(0, Math.round((grossSalary - deduction + Number.EPSILON) * 100) / 100);
+
+  return {
+    month,
+    calendarDays,
+    grossSalary,
+    dailySalary,
+    allowedLeaveDays,
+    leaveDays,
+    excessLeaveDays,
+    deductionType,
+    deductionValue,
+    deduction,
+    netPay,
+  };
+};
+
+export const getPayrollRecordForMonth = (staff = {}, month) =>
+  (Array.isArray(staff.payrollRecords) ? staff.payrollRecords : [])
+    .find((record) => record.month === month) || null;
+
+export const generatePayrollPeriod = (staff = {}, month, leaveDaysTaken = 0, sharedRuleHistory = []) => {
+  const record = {
+    ...calculatePayrollPeriod(staff, month, leaveDaysTaken, sharedRuleHistory),
+    generatedAt: new Date().toISOString(),
+  };
+  const records = (Array.isArray(staff.payrollRecords) ? staff.payrollRecords : [])
+    .filter((entry) => entry.month !== month);
+  records.push(record);
+  records.sort((a, b) => a.month.localeCompare(b.month));
+
+  return applyPayrollMirrors({ ...staff, payrollRecords: records });
+};
+
+export const calculatePayrollYear = (staff = {}, year, leaveDaysByMonth = {}, sharedRuleHistory = []) => {
+  const selectedYear = Number(year);
+  if (!Number.isInteger(selectedYear) || selectedYear < 1900 || selectedYear > 9999) {
+    return { year: selectedYear, months: [], grossSalary: 0, deduction: 0, netPay: 0, paid: 0, pending: 0 };
+  }
+  const lastMonth = selectedYear < Number(currentMonthKey().slice(0, 4))
+    ? `${selectedYear}-12`
+    : selectedYear > Number(currentMonthKey().slice(0, 4))
+      ? ''
+      : currentMonthKey();
+  const months = lastMonth
+    ? monthRange(`${selectedYear}-01`, lastMonth, 12).map((month) => {
+        const savedRecord = getPayrollRecordForMonth(staff, month);
+        const leaveDays = leaveDaysByMonth instanceof Map
+          ? leaveDaysByMonth.get(month) || 0
+          : leaveDaysByMonth[month] || 0;
+        const calculated = savedRecord || calculatePayrollPeriod(staff, month, leaveDays, sharedRuleHistory);
+        const ledgerRow = buildPayrollLedger(staff, month).find((row) => row.month === month);
+        const paid = ledgerRow?.paid || 0;
+        const due = savedRecord ? parseAmount(savedRecord.netPay) : calculated.netPay;
+        return {
+          ...calculated,
+          due,
+          paid,
+          pending: Math.max(0, due - paid),
+        };
+      })
+    : [];
+  return months.reduce(
+    (total, month) => ({
+      year: selectedYear,
+      months,
+      grossSalary: total.grossSalary + month.grossSalary,
+      allowedLeaveDays: total.allowedLeaveDays + month.allowedLeaveDays,
+      leaveDays: total.leaveDays + month.leaveDays,
+      excessLeaveDays: total.excessLeaveDays + month.excessLeaveDays,
+      deduction: total.deduction + month.deduction,
+      netPay: total.netPay + month.netPay,
+      paid: total.paid + month.paid,
+      pending: total.pending + month.pending,
+    }),
+    {
+      year: selectedYear,
+      months,
+      grossSalary: 0,
+      allowedLeaveDays: 0,
+      leaveDays: 0,
+      excessLeaveDays: 0,
+      deduction: 0,
+      netPay: 0,
+      paid: 0,
+      pending: 0,
+    }
+  );
+};
+
 const paymentsByMonth = (staff = {}) => {
   const map = new Map();
   (Array.isArray(staff.salaryPayments) ? staff.salaryPayments : []).forEach((p) => {
@@ -138,7 +328,8 @@ export const buildPayrollLedger = (staff = {}, throughMonth = currentMonthKey())
   const payMap = paymentsByMonth(staff);
 
   return months.map((month) => {
-    const due = salaryRateForMonth(staff, month);
+    const savedPayroll = getPayrollRecordForMonth(staff, month);
+    const due = savedPayroll ? parseAmount(savedPayroll.netPay) : salaryRateForMonth(staff, month);
     const payments = payMap.get(month) || [];
     const paid = payments.reduce((sum, p) => sum + p.amount, 0);
     const pending = Math.max(0, due - paid);
@@ -212,9 +403,10 @@ export const recordSalaryPayment = (staff = {}, month, amount, mode = 'Bank', no
 };
 
 // Pay the whole outstanding balance, oldest month first (waterfall), for one staff.
-export const settleStaffOutstanding = (staff = {}, amount, mode = 'Bank', note = '') => {
+export const settleStaffOutstanding = (staff = {}, amount, mode = 'Bank', note = '', eligibleMonths = null) => {
   let remaining = Math.max(0, parseAmount(amount));
-  const ledger = buildPayrollLedger(staff);
+  const allowedMonths = Array.isArray(eligibleMonths) ? new Set(eligibleMonths) : null;
+  const ledger = buildPayrollLedger(staff).filter((row) => !allowedMonths || allowedMonths.has(row.month));
   let next = staff;
   const applied = [];
   for (const row of ledger) {

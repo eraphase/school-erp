@@ -27,10 +27,19 @@ const base64UrlDecode = (value) =>
 const sign = (payload) =>
   createHmac('sha256', SECRET).update(payload).digest('base64url');
 
-export const createAuthToken = (user, school = {}) => {
+export const createAuthToken = (user, school = {}, options = {}) => {
   if (!school.id || !school.school_code) {
     throw new Error('School identity is required to create an authenticated session.');
   }
+  const ttlMs = Number.isFinite(options.ttlMs)
+    ? Math.max(1000, Math.min(options.ttlMs, TOKEN_TTL_MS))
+    : TOKEN_TTL_MS;
+  const superAdminImpersonation = options.superAdminImpersonation &&
+    typeof options.superAdminImpersonation.actorUsername === 'string' &&
+    typeof options.superAdminImpersonation.inspectionId === 'string' &&
+    Number.isFinite(options.superAdminImpersonation.expiresAt)
+    ? options.superAdminImpersonation
+    : null;
   const payload = base64UrlEncode({
     sub: user._id.toString(),
     username: user.username,
@@ -38,7 +47,8 @@ export const createAuthToken = (user, school = {}) => {
     tenantId: school.id,
     schoolCode: school.school_code,
     iat: Date.now(),
-    exp: Date.now() + TOKEN_TTL_MS,
+    exp: Date.now() + ttlMs,
+    ...(superAdminImpersonation ? { superAdminImpersonation } : {}),
   });
   return `${payload}.${sign(payload)}`;
 };
@@ -64,7 +74,15 @@ export const verifyAuthToken = (token = '') => {
       !decoded?.role ||
       !decoded?.tenantId ||
       !decoded?.schoolCode ||
-      Number(decoded.exp) < Date.now()
+      Number(decoded.exp) <= Date.now() ||
+      (
+        decoded.superAdminImpersonation &&
+        (
+          !decoded.superAdminImpersonation.actorUsername ||
+          !decoded.superAdminImpersonation.inspectionId ||
+          Number(decoded.superAdminImpersonation.expiresAt) <= Date.now()
+        )
+      )
     ) {
       return null;
     }

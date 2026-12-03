@@ -1,17 +1,7 @@
 import { sortClassNames } from './masterData';
+import { unwrapProfileValue } from './profileValues';
 
-export const unwrapProfileValue = (value) => {
-  let normalized = value;
-  while (
-    normalized &&
-    typeof normalized === 'object' &&
-    !Array.isArray(normalized) &&
-    Object.prototype.hasOwnProperty.call(normalized, 'value')
-  ) {
-    normalized = normalized.value;
-  }
-  return normalized;
-};
+export { unwrapProfileValue } from './profileValues';
 
 const clean = (value = '') => String(unwrapProfileValue(value) || '').trim();
 

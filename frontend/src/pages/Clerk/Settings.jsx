@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { getClerkProfile } from './clerkPortalData';
 import { apiFetch } from '../../components/common/api';
+import AcademicSessionRenewal from '../../components/common/AcademicSessionRenewal';
 
 const Settings = ({ session }) => {
   const profile = getClerkProfile(session);
@@ -93,6 +94,8 @@ const Settings = ({ session }) => {
           Configure clerk desk notifications, security, print controls, and table preferences.
         </p>
       </section>
+
+      <AcademicSessionRenewal />
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <aside className="xl:col-span-4 space-y-6">

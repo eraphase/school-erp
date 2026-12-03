@@ -132,7 +132,7 @@ const StudentAssigning = () => {
         fatherName: submissionPayload.fatherName,
         motherName: submissionPayload.motherName,
         guardianName: submissionPayload.guardianName,
-        guardianPhone: submissionPayload.guardianMobile || submissionPayload.mobileNo,
+        guardianPhone: submissionPayload.guardianMobile,
         guardianEmail: submissionPayload.email,
         address: submissionPayload.permAddress || submissionPayload.tempAddress,
         paidFees: Number(submissionPayload.paidFees || 0),
@@ -377,16 +377,16 @@ const StudentAssigning = () => {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-amber-900">Guardian Mobile <span className="text-red-500">*</span></label>
-                <input type="tel" name="guardianMobile" required={studentForm.livingWith === 'Guardian'} maxLength="10" placeholder="Primary Phone" value={studentForm.guardianMobile} onChange={handleInputChange} className="w-full p-3 bg-white border border-amber-300 rounded-xl outline-none focus:border-amber-600 text-slate-900" />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
                 <label className="text-amber-900">Guardian Aadhaar ID <span className="text-red-500">*</span></label>
                 <input type="text" name="guardianAadhar" required={studentForm.livingWith === 'Guardian'} placeholder="XXXX XXXX XXXX" value={studentForm.guardianAadhar} onChange={handleInputChange} className="w-full p-3 bg-white border border-amber-300 rounded-xl outline-none focus:border-amber-600 font-mono text-slate-900" />
               </div>
             </div>
           )}
+          <div className="flex flex-col gap-1.5 text-xs font-semibold">
+            <label className="text-slate-500">Parent/Guardian Mobile</label>
+            <input type="tel" name="guardianMobile" required={studentForm.livingWith === 'Guardian'} maxLength="15" placeholder="Use the number to contact the parent or guardian" value={studentForm.guardianMobile} onChange={handleInputChange} className="w-full md:max-w-md p-3 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl" autoComplete="tel" />
+            <p className="text-slate-500">AI calling uses the Student Management Contact Connection first; this is a backup parent/guardian contact.</p>
+          </div>
         </div>
 
         {/* SECTION 5: DYNAMIC DOCUMENTS UPLOADER */}

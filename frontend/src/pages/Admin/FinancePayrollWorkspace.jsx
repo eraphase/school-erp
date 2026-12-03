@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowRight,
   Banknote,
-  BriefcaseBusiness,
   CreditCard,
   ExternalLink,
   LockKeyhole,
@@ -68,7 +67,7 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
   const [retry, setRetry] = useState(0);
   const title = view === 'transactions' ? 'Payment Transactions'
     : view === 'online' ? 'Online Fee Payments'
-      : 'Finance and Payroll Dashboard';
+      : 'Finance Dashboard';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -148,7 +147,7 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             <Wallet className="h-5 w-5 text-indigo-600" />{title}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Manual fee collection, payroll and online student fee payments in one module.
+            School fee collection, reconciliation, and online student fee payments.
           </p>
         </div>
         <Button className="bg-slate-800 hover:bg-slate-900" onClick={() => setRetry((value) => value + 1)}>
@@ -168,20 +167,13 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             <Metric title="Awaiting payment" value={summary?.pending_transactions ?? (loading ? '…' : '0')} detail="Orders not yet verified" icon={AlertCircle} />
             <Metric title="Failed transactions" value={summary?.failed_transactions ?? (loading ? '…' : '0')} detail="No fee ledger entry created" icon={Banknote} />
           </div>
-          <section className="grid gap-4 lg:grid-cols-2">
+          <section className="grid gap-4">
             <article className="glass-card rounded-3xl p-6">
               <div className="flex items-center gap-3">
                 <span className="rounded-xl bg-indigo-50 p-3 text-indigo-700"><Wallet className="h-5 w-5" /></span>
                 <div><h2 className="font-bold">Manual Finance</h2><p className="mt-1 text-xs text-slate-500">Continue using the existing school fee ledger and counter-payment workflow.</p></div>
               </div>
               <Button className="mt-5" onClick={() => go('Manual Finance')}>Open manual finance <ArrowRight className="h-4 w-4" /></Button>
-            </article>
-            <article className="glass-card rounded-3xl p-6">
-              <div className="flex items-center gap-3">
-                <span className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><BriefcaseBusiness className="h-5 w-5" /></span>
-                <div><h2 className="font-bold">Manual Payroll</h2><p className="mt-1 text-xs text-slate-500">Maintain staff salaries, manual disbursements and salary slips.</p></div>
-              </div>
-              <Button className="mt-5" onClick={() => go('Manual Payroll')}>Open manual payroll <ArrowRight className="h-4 w-4" /></Button>
             </article>
           </section>
           <section className={`rounded-2xl border p-5 ${gateway?.configured ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>

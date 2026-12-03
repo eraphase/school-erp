@@ -13,6 +13,7 @@ import {
   ClipboardList,
   CreditCard,
   Computer,
+  Contact,
   FileCheck2,
   FileText,
   GitCommit,
@@ -45,7 +46,7 @@ import {
 } from 'lucide-react';
 
 export const ADMIN_DESKTOP_HIDDEN_PAGES = new Set([
-  'AI Assistant',
+  'AI Feature',
   'Academic Calender',
   'Notification Desk',
   'Application',
@@ -65,7 +66,25 @@ export const ADMIN_DESKTOP_HIDDEN_PAGES = new Set([
 
 const allAdminMenuItems = [
   { name: 'Dashboard', icon: LayoutGrid },
-  { name: 'AI Assistant', icon: Sparkles },
+  {
+    name: 'Reception Desk',
+    icon: Contact,
+    hasSub: true,
+    subItems: [
+      { name: 'Gate Pass', icon: LogOut },
+      { name: 'Enquiry Form', icon: UserPlus },
+    ],
+  },
+  {
+    name: 'AI Feature',
+    icon: Sparkles,
+    hasSub: true,
+    subItems: [
+      { name: 'AI Assistant', icon: Sparkles },
+      { name: 'AI Management', icon: Settings },
+      { name: 'AI Calling Agent', icon: Contact },
+    ],
+  },
   { name: 'Academic Calender', icon: Calendar },
   { name: 'Application', icon: FileText },
   { name: 'Assignment', icon: ClipboardList },
@@ -78,6 +97,7 @@ const allAdminMenuItems = [
     hasSub: true,
     subItems: [
       { name: 'Class Management', icon: Settings },
+      { name: 'Complaint Board', icon: ClipboardCheck },
       { name: 'Class Preferences', icon: GitCommit },
       { name: 'Section Management', icon: Layers },
       { name: 'Stream Management', icon: BookOpen },
@@ -156,15 +176,23 @@ const allAdminMenuItems = [
     ],
   },
   {
-    name: 'Finance and Payroll Module',
+    name: 'Finance Desk',
     icon: Wallet,
     hasSub: true,
     subItems: [
       { name: 'Finance Dashboard', icon: TrendingUp },
       { name: 'Manual Finance', icon: Wallet },
-      { name: 'Manual Payroll', icon: BriefcaseBusiness },
       { name: 'Online Fee Payments', icon: CreditCard },
       { name: 'Payment Transactions', icon: History },
+    ],
+  },
+  {
+    name: 'Payroll Desk',
+    icon: BriefcaseBusiness,
+    hasSub: true,
+    subItems: [
+      { name: 'Payroll Management', icon: Settings },
+      { name: 'Payroll', icon: Wallet },
     ],
   },
   { name: 'Timetable', icon: CalendarClock },
@@ -209,6 +237,7 @@ const allAdminMenuItems = [
   { name: 'Modules Store', icon: Sparkles },
   { name: 'Certification', icon: Award },
   { name: 'About Us', icon: Info },
+  { name: 'Integration Settings', icon: Settings },
   { name: 'Settings', icon: Settings },
 ];
 

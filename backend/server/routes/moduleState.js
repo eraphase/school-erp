@@ -19,10 +19,24 @@ const STUDENT_BLOCKED_NAMESPACES = new Set([
   'admin-finance-class-ledgers',
   'admin-finance-alumni-pending',
   'admin-communication-messages',
+  'admin-student-complaints',
+  'admin-reception-gate-passes',
+  'admin-reception-enquiries',
 ]);
 const BACK_OFFICE_ONLY_NAMESPACES = new Set([
   'admin-employee-management-list',
   'admin-employee-designations',
+]);
+const SERVER_ONLY_NAMESPACES = new Set([
+  'admin-ai-provider-config',
+  'admin-ai-calling-config',
+  'admin-ai-calling-campaigns',
+  'admin-communication-integrations',
+]);
+const ADMIN_CLERK_ONLY_NAMESPACES = new Set([
+  'admin-student-complaints',
+  'admin-reception-gate-passes',
+  'admin-reception-enquiries',
 ]);
 
 const ensurePostgres = (_request, response, next) => {
@@ -37,6 +51,14 @@ const ensurePostgres = (_request, response, next) => {
 };
 
 const guardSensitiveRead = (request, response, next) => {
+  if (
+    ADMIN_CLERK_ONLY_NAMESPACES.has(request.params.namespace) &&
+    !['admin', 'clerk'].includes(request.auth?.role)
+  ) {
+    response.status(403).json({ message: 'You do not have permission to read this data.' });
+    return;
+  }
+
   if (
     BACK_OFFICE_ONLY_NAMESPACES.has(request.params.namespace) &&
     !['admin', 'clerk'].includes(request.auth?.role) &&
@@ -55,6 +77,10 @@ const guardSensitiveRead = (request, response, next) => {
 };
 
 router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, response) => {
+  if (SERVER_ONLY_NAMESPACES.has(request.params.namespace)) {
+    response.status(404).json({ message: 'This data is not available through module state.' });
+    return;
+  }
   const record = await ModuleState.findOne({ namespace: request.params.namespace });
   response.json({ value: record?.value ?? null });
 });
@@ -63,6 +89,17 @@ router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, re
 // identity namespace also triggers user provisioning (syncIdentityUsersFromState),
 // so gating this closes the privilege-escalation / roster-corruption vectors.
 router.put('/:namespace', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
+  if (SERVER_ONLY_NAMESPACES.has(request.params.namespace)) {
+    response.status(403).json({ message: 'This data can only be managed through its protected API.' });
+    return;
+  }
+  if (
+    request.params.namespace === 'admin-payroll-rules' &&
+    request.auth?.role !== 'admin'
+  ) {
+    response.status(403).json({ message: 'Only administrators can change the shared payroll rule.' });
+    return;
+  }
   if (
     request.params.namespace === 'admin-school-branding' &&
     request.auth?.role !== 'admin'

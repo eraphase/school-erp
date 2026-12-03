@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Lock, User, Eye, EyeOff, ShieldAlert, ArrowRight, RefreshCw, GraduationCap, Award, ClipboardList, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { authenticateUser, detectRoleFromUsername } from '../../components/common/auth';
 import { apiFetch } from '../../components/common/api';
 import AuroraBackground from '../../components/common/AuroraBackground';
@@ -43,8 +44,31 @@ const Login = ({ onLoginSuccess }) => {
   const [existingSchool, setExistingSchool] = useState({ schoolName: '', city: '', state: '' });
   const [enrollmentUsername, setEnrollmentUsername] = useState('');
   const [enrollmentPassword, setEnrollmentPassword] = useState('');
+  const handoffStarted = useRef(false);
 
   const detectedRole = detectRoleFromUsername(username);
+
+  useEffect(() => {
+    if (isDesktopBuild) return;
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const handoffToken = fragment.get('signup-handoff');
+    if (!handoffToken || handoffStarted.current) return;
+    handoffStarted.current = true;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}`
+    );
+    setIsSubmitting(true);
+    apiFetch('/auth/signup-handoff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handoffToken }),
+    })
+      .then((authSession) => onLoginSuccess?.(authSession))
+      .catch((error) => setErrorMessage(error.message || 'Could not complete the school administrator sign-in.'))
+      .finally(() => setIsSubmitting(false));
+  }, [isDesktopBuild, onLoginSuccess]);
 
   useEffect(() => {
     if (!isDesktopBuild) return undefined;
@@ -311,10 +335,10 @@ const Login = ({ onLoginSuccess }) => {
 
           {/* THE 4 CORE MODULES */}
           <div className="grid grid-cols-2 gap-4 pt-4 stagger">
-            {coreModules.map(({ icon: ModuleIcon, tint, title, body }) => (
+            {coreModules.map(({ icon, tint, title, body }) => (
               <div key={title} className="glass-card glass-hover rounded-2xl p-4 space-y-2">
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${tint}`}>
-                  <ModuleIcon className="w-4.5 h-4.5" />
+                  {React.createElement(icon, { className: 'w-4.5 h-4.5' })}
                 </div>
                 <h3 className="text-sm font-bold text-slate-800">{title}</h3>
                 <p className="text-xs text-slate-500 leading-normal">{body}</p>
@@ -673,6 +697,7 @@ const Login = ({ onLoginSuccess }) => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="e.g., STD-102, TCH-405, ADM-901"
+                  autoComplete="username"
                   className="bg-transparent text-sm text-slate-800 font-bold outline-none w-full uppercase placeholder:normal-case placeholder:font-medium placeholder:text-slate-400"
                 />
               </div>
@@ -699,6 +724,7 @@ const Login = ({ onLoginSuccess }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
+                  autoComplete="current-password"
                   className="bg-transparent text-sm text-slate-800 font-mono font-bold outline-none w-full tracking-widest placeholder:tracking-normal placeholder:font-sans placeholder:font-medium placeholder:text-slate-400"
                 />
                 <button
@@ -738,6 +764,15 @@ const Login = ({ onLoginSuccess }) => {
             </button>
           </form>
           </>
+          )}
+
+          {!isDesktopBuild && !activationToken && (
+            <div className="text-center text-xs font-semibold text-slate-500">
+              New school?{' '}
+              <Link to="/create-account" className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline">
+                Create an account
+              </Link>
+            </div>
           )}
 
           {/* POLICY TERMS FOOTER */}

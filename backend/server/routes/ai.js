@@ -7,7 +7,12 @@ import Meeting from '../models/Meeting.js';
 import ModuleState from '../models/ModuleState.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
+import { requireRole } from '../middleware/auth.js';
 import { isPostgresConnected } from '../db.js';
+import {
+  decryptAiProviderCredential,
+  encryptAiProviderCredential,
+} from '../utils/aiProviderCredentials.js';
 import {
   closeMailTransporter,
   createMailTransporter,
@@ -43,14 +48,6 @@ const SYSTEM_INSTRUCTION = [
   'Never modify ERP records without explicit admin confirmation.',
 ].join(' ');
 
-const ERP_GROUNDING_RULES = [
-  'ERP grounding rules: For private/internal ERP data, treat the JSON below as the only source of truth.',
-  'Conversation history is only for resolving short follow-up references; never use it as a source of ERP facts.',
-  'If the user asks for student, class, finance, attendance, exam, staff, notice, event, meeting, notification, or document records and the requested data is absent from JSON context, say it is not available in ERP context.',
-  'For general questions outside private ERP records, answer normally using your general knowledge while staying concise and school-friendly.',
-  'Keep answers focused, but complete. Include the records, steps, or explanation needed to fully answer the question.',
-].join(' ');
-
 const STUDENT_NAMESPACE = 'admin-student-management-students';
 const CLASS_NAMESPACE = 'admin-class-management-classes';
 const FINANCE_NAMESPACE = 'admin-finance-class-ledgers';
@@ -61,9 +58,8 @@ const CLERK_NAMESPACE = 'admin-clerk-management-list';
 const SUBJECT_NAMESPACE = 'admin-subjects-global';
 const CLASS_SUBJECT_NAMESPACE = 'admin-subjects-class-mapping';
 const CLASS_PREFERENCES_NAMESPACE = 'admin-class-preferences';
-const DEFAULT_TTS_MODEL = 'ai4bharat/indic-parler-tts';
-const DEFAULT_TTS_DESCRIPTION =
-  "Divya's Hindi voice is clear, natural, close to the microphone, moderately paced, and easy to understand, with very clear audio and almost no background noise.";
+const AI_PROVIDER_CONFIG_NAMESPACE = 'admin-ai-provider-config';
+const AI_PROVIDERS = new Set(['anthropic', 'groq', 'openai', 'gemini']);
 
 const SENSITIVE_ACTIONS = new Set([
   'finance_payment',
@@ -171,6 +167,24 @@ const setModuleValue = async (namespace, value) => {
   return record.value;
 };
 
+const getAiProviderConfig = async () => {
+  const config = await getModuleValue(AI_PROVIDER_CONFIG_NAMESPACE, null);
+  if (!config || !AI_PROVIDERS.has(config.provider)) return null;
+  return config;
+};
+
+const getAiProviderCredential = async (auth) => {
+  const config = await getAiProviderConfig();
+  if (!config) return null;
+  return {
+    provider: config.provider,
+    apiKey: decryptAiProviderCredential(
+      config.credential,
+      auth?.schoolId || auth?.tenantId
+    ),
+  };
+};
+
 const normalizeText = (value = '') => String(value || '').trim().toLowerCase();
 const QUERY_STOPWORDS = new Set([
   'student',
@@ -256,14 +270,8 @@ const compactAssistantText = (text = '') => {
   return compact.length > 2500 ? `${compact.slice(0, 2497).trimEnd()}...` : compact;
 };
 
-const buildProviderPrompt = ({ message, history, context }) =>
-  [
-    ERP_GROUNDING_RULES,
-    `ERP context: ${JSON.stringify(context).slice(0, 50000)}`,
-    `Conversation history for reference only: ${JSON.stringify(sanitizeHistory(history)).slice(0, 2500)}`,
-    getResponseLanguageInstruction(message),
-    `User message: ${message}`,
-  ].join('\n\n');
+const buildProviderPrompt = ({ message }) =>
+  `${getResponseLanguageInstruction(message)}\n\nUser message: ${message}`;
 
 const getStudentAdmissionNumber = (student = {}) =>
   student.admissionNumber || student.admNo || student.id || student.rawProfile?.admissionNumber || '';
@@ -284,21 +292,6 @@ const getGuardianPhone = (student = {}) =>
 
 const getGuardianEmail = (student = {}) =>
   student.guardianEmail || student.email || student.rawProfile?.email || '';
-
-const getFamilyKey = (student = {}) => {
-  const explicit = student.familyId || student.parentId || student.siblingGroupId || student.rawProfile?.familyId;
-  if (explicit) return String(explicit);
-
-  const parts = [
-    student.fatherName || student.rawProfile?.fatherName,
-    student.motherName || student.rawProfile?.motherName,
-    getGuardianPhone(student),
-  ]
-    .filter(Boolean)
-    .map((part) => String(part).trim().toLowerCase());
-
-  return parts.length ? parts.join('|') : getStudentAdmissionNumber(student);
-};
 
 const getPaidFees = (student = {}) =>
   getFirstAmount(student, ['paidFees', 'collectedFees', 'feesPaid', 'paid']);
@@ -1014,31 +1007,22 @@ const shouldLookupStudentForContext = (message = '') => {
   ].some((term) => lower.includes(term));
 };
 
-const buildRelevantStudentContext = async (message = '', auth = {}) => {
-  if (!shouldLookupStudentForContext(message)) return [];
-
-  const students = await getStudents();
-  const matches = findStudents(students, message)
-    .filter((student) => canReadStudent(auth, student, 'full'))
-    .slice(0, 5);
-
-  return Promise.all(
-    matches.map(async (student) => {
-      const details = await buildStudentDetails(student);
-      return {
-        profile: details.profile,
-        finance: {
-          assignedFees: details.finance.assignedFees,
-          paidFees: details.finance.paidFees,
-          pendingFees: details.finance.pendingFees,
-          recentPayments: details.finance.paymentHistory.slice(-5),
-        },
-        attendance: details.attendance,
-        examinations: Array.isArray(details.examinations) ? details.examinations.slice(-10) : [],
-        documents: Array.isArray(details.documents) ? details.documents : [],
-      };
-    })
-  );
+const hasPrivateErpIntent = (message = '') => {
+  const lower = normalizeText(message);
+  const privateTerms = [
+    'erp', 'school', 'student', 'parent', 'guardian', 'child', 'sibling',
+    'class', 'grade', 'teacher', 'clerk', 'employee', 'staff', 'fee',
+    'finance', 'salary', 'payroll', 'attendance', 'marks', 'exam',
+    'result', 'notice', 'announcement', 'notification', 'document', 'admission',
+    'mobile', 'phone', 'address', 'email', 'ledger', 'transport',
+    'library', 'hostel', 'student', 'छात्र', 'अभिभावक', 'फीस',
+    'उपस्थिति', 'अंक', 'परीक्षा', 'कक्षा',
+  ];
+  return privateTerms.some((term) => lower.includes(term)) ||
+    shouldLookupStudentForContext(message) ||
+    /[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(message) ||
+    /\b(?:\+?\d[\d\s().-]{8,}\d)\b/.test(message) ||
+    /\b(?:adm|admission|std|student|emp|teacher|receipt)[-_]?[a-z0-9-]{3,}\b/i.test(message);
 };
 
 const getFinanceRecordClassName = (record = {}) =>
@@ -1205,7 +1189,58 @@ const buildModuleLookupResponse = async (message = '', auth = {}) => {
     };
   }
 
-  if (wantsAnyTerm(message, ['notice', 'notices'])) {
+  if (wantsAnyTerm(message, ['notice', 'notices', 'announcement', 'announcements'])) {
+    const requestText = normalizeText(message);
+    const isNoticeAction =
+      /\b(?:notice|announcement)\b/i.test(requestText) &&
+      /\b(?:send|publish|broadcast|create|post|share|bhej(?:o|na|do)?)\b/i.test(requestText);
+    if (isNoticeAction) {
+      if (!hasAdminActionAccess(auth)) {
+        return {
+          grounded: true,
+          text: 'Publishing a school notice through AI is available only to Admin users.',
+          elements: [],
+          actions: [],
+        };
+      }
+
+      const targetClass = extractClassName(message);
+      const title = message
+        .replace(/^\s*(?:please\s+)?/i, '')
+        .replace(/\b(?:send|publish|broadcast|create|post|share|bhej(?:o|na|do)?|notice|announcement|a|the)\b/gi, '')
+        .replace(/^\s*(?:about|regarding|on|for)\s+/i, '')
+        .replace(/\s+(?:to|for)\s+(?:class|grade|std\.?)\s*[-:_]?\s*(?:[0-9]{1,2}|nursery|lkg|ukg)\b.*$/i, '')
+        .replace(/\s+(?:please|do|dijiye|dena|ka|ki|ke)\s*$/i, '')
+        .replace(/[.!?]+$/, '')
+        .trim();
+
+      if (!title) {
+        return {
+          grounded: true,
+          text: 'Please tell me the notice title or what it should be about.',
+          elements: [],
+          actions: [],
+        };
+      }
+
+      return {
+        grounded: true,
+        text: `I can publish “${title}”${targetClass ? ` for ${targetClass}` : ' for all classes'} after your confirmation.`,
+        elements: [],
+        actions: [{
+          id: `notice-${Date.now()}`,
+          type: 'notice_send',
+          label: `Publish “${title}”${targetClass ? ` for ${targetClass}` : ' for all classes'}`,
+          sensitive: true,
+          payload: {
+            title: title.slice(0, 120),
+            description: title.slice(0, 1000),
+            targetClass,
+          },
+        }],
+      };
+    }
+
     const snapshot = await readSchoolSnapshot();
     const notices = snapshot.notices.slice(-10).reverse().map((notice = {}) => ({
       title: notice.title || notice.subject || notice.heading || 'Notice',
@@ -1688,37 +1723,27 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
   };
 };
 
-const getProviderSequence = (requestedProvider = '') => {
-  const requested = normalizeProvider(requestedProvider);
-  if (requested === 'gemini') return [requested];
+const PROVIDER_SYSTEM_INSTRUCTION = [
+  'You are a helpful school ERP assistant for general questions and portal guidance.',
+  'You do not have access to school records, student or parent information, or internal ERP data.',
+  'Never claim to have looked up school records or completed an ERP action.',
+  'When the user writes Hindi or Hinglish, respond naturally in that language and use feminine first-person wording.',
+  'Never ask the user to provide API keys, passwords, or other credentials.',
+].join(' ');
 
-  const values = [
-    process.env.DEFAULT_AI_PROVIDER,
-    'gemini',
-  ]
-    .map((value) => normalizeProvider(value))
-    .filter((value) => value === 'gemini');
-  return [...new Set(values)];
-};
-
-const callGemini = async ({ message, history, context }) => {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Gemini API key is not configured.');
-  }
-
+const callGemini = async ({ message, apiKey }) => {
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const prompt = buildProviderPrompt({ message, history, context });
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
+        'x-goog-api-key': apiKey,
       },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }],
+          parts: [{ text: PROVIDER_SYSTEM_INSTRUCTION }],
         },
         generationConfig: {
           temperature: 0.1,
@@ -1730,7 +1755,7 @@ const callGemini = async ({ message, history, context }) => {
             role: 'user',
             parts: [
               {
-                text: prompt,
+                text: buildProviderPrompt({ message }),
               },
             ],
           },
@@ -1740,8 +1765,7 @@ const callGemini = async ({ message, history, context }) => {
   );
 
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Gemini request failed with status ${response.status}: ${detail.slice(0, 300)}`);
+    throw new Error(`Gemini request failed with status ${response.status}.`);
   }
 
   const payload = await response.json();
@@ -1749,87 +1773,86 @@ const callGemini = async ({ message, history, context }) => {
   return compactAssistantText(text || '');
 };
 
-const callProvider = async ({ provider, message, history, context }) => {
-  const attempts = [];
-  for (const candidate of getProviderSequence(provider)) {
-    try {
-      const text = await callGemini({ message, history, context });
-      if (text) return { provider: candidate, text, attempts };
-      attempts.push({ provider: candidate, error: 'Provider returned an empty response.' });
-    } catch (error) {
-      attempts.push({ provider: candidate, error: error.message });
-    }
+const callOpenAiCompatibleProvider = async ({ provider, message, apiKey }) => {
+  const isGroq = provider === 'groq';
+  const endpoint = isGroq
+    ? 'https://api.groq.com/openai/v1/chat/completions'
+    : 'https://api.openai.com/v1/chat/completions';
+  const model = isGroq
+    ? process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
+    : process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      max_tokens: 900,
+      messages: [
+        { role: 'system', content: PROVIDER_SYSTEM_INSTRUCTION },
+        { role: 'user', content: buildProviderPrompt({ message }) },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`${isGroq ? 'Groq' : 'OpenAI'} request failed with status ${response.status}.`);
   }
-
-  return { provider: 'development-fallback', text: '', attempts };
+  const payload = await response.json();
+  return compactAssistantText(payload?.choices?.[0]?.message?.content || '');
 };
 
-const getHuggingFaceToken = () =>
-  process.env.HUGGINGFACE_API_TOKEN || process.env.HF_TOKEN || process.env.HUGGING_FACE_TOKEN || '';
-
-const callHuggingFaceTts = async ({ text, description }) => {
-  const token = getHuggingFaceToken();
-  if (!token) {
-    throw new Error('Hugging Face API token is not configured.');
-  }
-
-  const model = process.env.HF_TTS_MODEL || process.env.HUGGINGFACE_TTS_MODEL || DEFAULT_TTS_MODEL;
-  const endpoint =
-    process.env.HF_TTS_ENDPOINT ||
-    process.env.HUGGINGFACE_TTS_ENDPOINT ||
-    `https://api-inference.huggingface.co/models/${model}`;
-  const requestBodies = [
-    {
-      inputs: {
-        prompt: text,
-        description,
-      },
-      options: { wait_for_model: true },
+const callAnthropic = async ({ message, apiKey }) => {
+  const model = process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest';
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'Content-Type': 'application/json',
     },
-    {
-      inputs: text,
-      parameters: { description },
-      options: { wait_for_model: true },
-    },
-  ];
-  const errors = [];
-
-  for (const body of requestBodies) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), Number(process.env.HF_TTS_TIMEOUT_MS || 45000));
-
-    try {
-      const hfResponse = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'audio/wav, audio/mpeg, audio/*, application/octet-stream',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      const contentType = hfResponse.headers.get('content-type') || 'audio/wav';
-
-      if (hfResponse.ok && !contentType.includes('application/json')) {
-        const audioBuffer = Buffer.from(await hfResponse.arrayBuffer());
-        return {
-          audioBase64: audioBuffer.toString('base64'),
-          mimeType: contentType.split(';')[0] || 'audio/wav',
-          model,
-        };
-      }
-
-      const detail = await hfResponse.text();
-      errors.push(`status ${hfResponse.status}: ${detail.slice(0, 220)}`);
-    } catch (error) {
-      errors.push(error.name === 'AbortError' ? 'request timed out' : error.message);
-    } finally {
-      clearTimeout(timeout);
-    }
+    body: JSON.stringify({
+      model,
+      max_tokens: 900,
+      system: PROVIDER_SYSTEM_INSTRUCTION,
+      messages: [{ role: 'user', content: buildProviderPrompt({ message }) }],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Claude request failed with status ${response.status}.`);
   }
+  const payload = await response.json();
+  const text = (Array.isArray(payload?.content) ? payload.content : [])
+    .filter((item) => item.type === 'text')
+    .map((item) => item.text)
+    .join('\n');
+  return compactAssistantText(text);
+};
 
-  throw new Error(`Hugging Face TTS failed: ${errors.join(' | ')}`);
+const callProvider = async ({ provider, message, apiKey }) => {
+  if (!AI_PROVIDERS.has(provider)) {
+    throw new Error('Choose a supported AI provider in AI Management.');
+  }
+  try {
+    const text = provider === 'gemini'
+      ? await callGemini({ message, apiKey })
+      : provider === 'anthropic'
+        ? await callAnthropic({ message, apiKey })
+        : await callOpenAiCompatibleProvider({ provider, message, apiKey });
+    return {
+      provider,
+      text,
+      attempts: text ? [] : [{ provider, error: 'Provider returned an empty response.' }],
+    };
+  } catch (error) {
+    return {
+      provider,
+      text: '',
+      attempts: [{ provider, error: error.message || 'Provider request failed.' }],
+    };
+  }
 };
 
 const createAuditLog = async ({ actionType, status, auth, target = {}, payload = {}, result = {}, error = '' }) =>
@@ -2098,27 +2121,92 @@ const sendReceipt = async ({ receiptNo, channels = ['gmail', 'whatsapp'] }, auth
   return { receiptNo, result };
 };
 
-router.get('/config', (request, response) => {
-  const defaultProvider = normalizeProvider(process.env.DEFAULT_AI_PROVIDER);
+router.get('/management-config', requireRole('admin'), async (_request, response) => {
+  const config = await getAiProviderConfig();
+  response.json({
+    provider: config?.provider || '',
+    keyConfigured: Boolean(config?.credential?.ciphertext),
+    updatedAt: config?.updatedAt || '',
+  });
+});
+
+router.put('/management-config', requireRole('admin'), async (request, response) => {
+  const provider = String(request.body?.provider || '').trim().toLowerCase();
+  const apiKey = String(request.body?.apiKey || '').trim();
+  const clearKey = request.body?.clearKey === true;
+  const existing = await getAiProviderConfig();
+
+  if (!AI_PROVIDERS.has(provider)) {
+    response.status(400).json({ message: 'Choose Claude, Groq, OpenAI, or Gemini.' });
+    return;
+  }
+  if (apiKey.length > 2000) {
+    response.status(400).json({ message: 'The provider API key is too long.' });
+    return;
+  }
+  if (clearKey) {
+    await setModuleValue(AI_PROVIDER_CONFIG_NAMESPACE, null);
+    await createAuditLog({
+      actionType: 'ai_provider_config',
+      status: 'completed',
+      auth: request.auth,
+      payload: { provider, keyRemoved: true },
+    });
+    response.json({ provider: '', keyConfigured: false });
+    return;
+  }
+  if (!apiKey && (!existing || existing.provider !== provider)) {
+    response.status(400).json({ message: 'Enter the selected provider API key before saving.' });
+    return;
+  }
+
+  let credential = existing?.credential;
+  if (apiKey) {
+    try {
+      credential = encryptAiProviderCredential(
+        apiKey,
+        request.auth?.schoolId || request.auth?.tenantId
+      );
+    } catch (error) {
+      response.status(error.statusCode || 503).json({ message: error.message });
+      return;
+    }
+  }
+  const updatedAt = new Date().toISOString();
+  await setModuleValue(AI_PROVIDER_CONFIG_NAMESPACE, {
+    provider,
+    credential,
+    updatedAt,
+    updatedBy: request.auth?.username || '',
+  });
+  await createAuditLog({
+    actionType: 'ai_provider_config',
+    status: 'completed',
+    auth: request.auth,
+    payload: { provider, keyUpdated: Boolean(apiKey) },
+  });
+  response.json({ provider, keyConfigured: Boolean(credential?.ciphertext), updatedAt });
+});
+
+router.get('/config', async (request, response) => {
+  const config = await getAiProviderConfig();
   response.json({
     schoolName: SCHOOL_NAME,
     schoolWebsite: SCHOOL_WEBSITE,
     schoolWebsiteUrl: SCHOOL_WEBSITE_URL,
-    defaultProvider: defaultProvider === 'gemini' ? defaultProvider : 'gemini',
-    providers: {
-      gemini: Boolean(process.env.GEMINI_API_KEY),
-    },
-    providerRoles: {
-      gemini: 'brain',
-    },
+    defaultProvider: config?.provider || '',
+    providers: Object.fromEntries([...AI_PROVIDERS].map((provider) => [
+      provider,
+      config?.provider === provider && Boolean(config?.credential?.ciphertext),
+    ])),
+    providerRoles: config ? { [config.provider]: 'assistant' } : {},
     tts: {
-      provider: getHuggingFaceToken() ? 'huggingface-ai4bharat' : 'browser-fallback',
-      model: process.env.HF_TTS_MODEL || process.env.HUGGINGFACE_TTS_MODEL || DEFAULT_TTS_MODEL,
-      ready: Boolean(getHuggingFaceToken()),
+      provider: 'browser-speech-synthesis',
+      ready: true,
     },
     databaseAccess: {
       connected: true,
-      mode: 'read-only',
+      mode: 'school-scoped-local',
       filteredByRole: true,
     },
     role: request.auth?.role || '',
@@ -2126,8 +2214,7 @@ router.get('/config', (request, response) => {
 });
 
 router.post('/chat', async (request, response) => {
-  const message = String(request.body.message || '').trim();
-  const provider = request.body.provider;
+  const message = String(request.body?.message || '').trim();
   const history = sanitizeHistory(request.body.history);
 
   if (!message) {
@@ -2136,90 +2223,54 @@ router.post('/chat', async (request, response) => {
   }
 
   const local = await buildLocalAssistantResponse(message, request.auth, history);
-  const snapshot = await readSchoolSnapshot();
-  const relevantStudents = await buildRelevantStudentContext(message, request.auth);
-  const requestedClassName = extractClassName(message);
-  const canSeeFinance = hasFinanceLookupAccess(request.auth);
-  const financeTotals = canSeeFinance ? (await buildClassAnalytics()).summary : null;
-  const requestedClassAnalytics =
-    requestedClassName && canSeeFinance ? await buildClassAnalytics(requestedClassName) : null;
-  const realtimeContext = await buildRealtimeErpContext(request.auth);
-  const authorizedDatabaseContext = buildAuthorizedDatabaseContext({
-    snapshot,
-    realtimeContext,
-    auth: request.auth,
-  });
-  const providerContext = {
-    schoolProfile: snapshot.schoolProfile,
-    schoolName: SCHOOL_NAME,
-    schoolWebsite: SCHOOL_WEBSITE,
-    role: request.auth?.role,
-    databaseAccess: {
-      connected: true,
-      mode: 'read-only',
-      note: 'This context was read from PostgreSQL ModuleState and examination records for the authenticated ERP user.',
-    },
-    studentCount: snapshot.students.length,
-    classCount: snapshot.classes.length,
-    teacherCount: snapshot.teachers.length,
-    clerkCount: snapshot.clerks.length,
-    noticeCount: snapshot.notices.length,
-    eventCount: realtimeContext.events.length,
-    notificationCount: realtimeContext.notifications.length,
-    meetingCount: realtimeContext.meetings.length,
-    availableModules: {
-      students: snapshot.students.length > 0,
-      classes: snapshot.classes.length > 0,
-      finance: canSeeFinance,
-      attendance: snapshot.students.some((student) => student.totalWorkingDays > 0 || student.presentDays > 0),
-      examinations: Boolean(snapshot.examinationState?.marks?.length),
-      notices: snapshot.notices.length > 0,
-      events: realtimeContext.events.length > 0,
-      meetings: realtimeContext.meetings.length > 0,
-      notifications: realtimeContext.notifications.length > 0,
-      documents: Object.values(snapshot.documents || {}).some((value) => Array.isArray(value) && value.length > 0),
-    },
-    classes: snapshot.classes,
-    recentEvents: realtimeContext.events.slice(0, 8),
-    recentNotifications: realtimeContext.notifications.slice(0, 8),
-    recentMeetings: realtimeContext.meetings.slice(0, 8),
-    databaseTables: authorizedDatabaseContext,
-    financeTotals,
-    requestedClassAnalytics: requestedClassAnalytics
-      ? {
-          className: requestedClassAnalytics.className,
-          studentCount: requestedClassAnalytics.studentCount,
-          summary: requestedClassAnalytics.summary,
-          summarySource: requestedClassAnalytics.summarySource,
-          studentFinanceRows: requestedClassAnalytics.table.slice(0, 20),
-          financeLedgerRows: requestedClassAnalytics.financeRecords.slice(0, 20),
-        }
-      : null,
-    relevantStudents,
-  };
   const useLocalOnly = Boolean(
     local.grounded ||
     local.elements?.length ||
     local.actions?.length ||
-    detectOtherSchoolQuestion(message)
+    detectOtherSchoolQuestion(message) ||
+    hasPrivateErpIntent(message)
   );
-  const providerResult = useLocalOnly
-    ? { provider: 'erp-grounded', text: '', attempts: [] }
-    : await callProvider({ provider, message, history, context: providerContext });
-  const providerText = providerResult.text && !detectOtherSchoolQuestion(message) ? providerResult.text : '';
+  let providerResult = { provider: 'school-local', text: '', attempts: [] };
+  if (!useLocalOnly) {
+    let credential;
+    try {
+      credential = await getAiProviderCredential(request.auth);
+    } catch (error) {
+      response.status(error.statusCode || 503).json({ message: error.message || 'AI provider credential is unavailable.' });
+      return;
+    }
+    if (!credential) {
+      response.status(503).json({ message: 'Configure an AI provider in AI Management before using general AI chat.' });
+      return;
+    }
+    providerResult = await callProvider({
+      provider: credential.provider,
+      apiKey: credential.apiKey,
+      message,
+    });
+  }
+  const providerText = providerResult.text && !useLocalOnly ? providerResult.text : '';
+  const safeLocalText = local.grounded || local.elements?.length || local.actions?.length
+    ? local.text
+    : prefersHindiResponse(message)
+      ? 'मैं ERP records को school के secure database में ही check कर सकती हूँ. कृपया student, class, fee, attendance या marks के बारे में साफ़ पूछें.'
+      : 'I can check ERP records locally in this school database. Ask specifically about a student, class, fees, attendance, or marks.';
 
   await createAuditLog({
     actionType: 'ai_chat',
     status: 'completed',
     auth: request.auth,
-    payload: { provider: provider || '', message },
+    payload: {
+      provider: providerResult.provider,
+      mode: useLocalOnly ? 'school-local' : 'general-provider',
+      messageLength: message.length,
+    },
     result: { provider: providerResult.provider, fallbackAttempts: providerResult.attempts },
   });
 
   response.json({
     provider: providerResult.provider,
-    text: providerText || local.text,
-    schoolInstruction: SYSTEM_INSTRUCTION,
+    text: providerText || safeLocalText,
     elements: local.elements,
     actions: local.actions,
     fallbackAttempts: providerResult.attempts,
@@ -2240,53 +2291,21 @@ router.post('/voice/transcribe', async (request, response) => {
 });
 
 router.post('/voice/speak', async (request, response) => {
-  const text = String(request.body.text || '').slice(0, 1200);
-  const description = String(
-    request.body.description || process.env.HF_TTS_DESCRIPTION || DEFAULT_TTS_DESCRIPTION
-  ).slice(0, 600);
-
+  const text = String(request.body?.text || '').slice(0, 1200);
   if (!text) {
     response.status(400).json({ message: 'Text is required.' });
     return;
   }
-
-  try {
-    const tts = await callHuggingFaceTts({ text, description });
-    await createAuditLog({
-      actionType: 'voice_speak',
-      status: 'completed',
-      auth: request.auth,
-      payload: { textLength: text.length, provider: 'huggingface-ai4bharat' },
-      result: { model: tts.model, mimeType: tts.mimeType },
-    });
-    response.json({
-      text,
-      voice: 'huggingface-ai4bharat-indic-tts',
-      ...tts,
-    });
-    return;
-  } catch (error) {
-    if (getHuggingFaceToken()) {
-      await createAuditLog({
-        actionType: 'voice_speak',
-        status: 'failed',
-        auth: request.auth,
-        payload: { textLength: text.length, provider: 'huggingface-ai4bharat' },
-        error: error.message,
-      });
-    }
-  }
-
   await createAuditLog({
     actionType: 'voice_speak',
     status: 'completed',
     auth: request.auth,
-    payload: { textLength: text.length, provider: 'browser-fallback' },
+    payload: { textLength: text.length, provider: 'browser-speech-synthesis' },
   });
   response.json({
     text,
     voice: 'browser-speech-synthesis',
-    message: 'Hugging Face TTS is not configured or unavailable. Use browser SpeechSynthesis as fallback.',
+    message: 'Speech synthesis runs locally in the browser; this endpoint does not send text to a speech provider.',
   });
 });
 
@@ -2443,6 +2462,53 @@ router.post('/actions/execute', async (request, response) => {
   }
 
   try {
+    if (action === 'notice_send') {
+      const title = String(payload.title || '').trim().slice(0, 120);
+      const description = String(payload.description || '').trim().slice(0, 1000);
+      const targetClass = String(payload.targetClass || '').trim().slice(0, 80);
+      if (!title) {
+        response.status(400).json({ message: 'A notice title is required.' });
+        return;
+      }
+
+      const notice = {
+        id: `NTC-${Date.now()}`,
+        title,
+        description,
+        category: 'General',
+        date: new Date().toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+        targetClasses: targetClass ? [targetClass] : ['ALL CLASSES'],
+      };
+      const existingNotices = await getModuleValue(NOTICE_NAMESPACE, []);
+      await setModuleValue(NOTICE_NAMESPACE, [
+        notice,
+        ...(Array.isArray(existingNotices) ? existingNotices : []),
+      ]);
+      await Notification.create({
+        recipientRole: 'student',
+        recipientClassName: targetClass,
+        title: 'New Notice',
+        description: description || title,
+        type: 'notice',
+        linkPage: 'Notices',
+        createdByRole: request.auth?.role || '',
+        createdByUsername: request.auth?.username || '',
+      });
+      await createAuditLog({
+        actionType: action,
+        status: 'completed',
+        auth: request.auth,
+        target: { noticeId: notice.id, targetClass },
+        payload: { title, description },
+      });
+      response.json({ action, result: { noticeId: notice.id } });
+      return;
+    }
+
     if (action === 'finance_payment') {
       const previousStudents = await getStudents();
       const result = await applyPayment(payload, request.auth);

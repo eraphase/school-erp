@@ -46,7 +46,7 @@ import {
 } from './schoolBranding';
 
 // --- Main Sidebar Component ---
-const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions = {}, session }) => {
+const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions = {}, session, lockedPageIds = [] }) => {
   // Screen width track controllers
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -58,6 +58,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
   const [openSubMenus, setOpenSubMenus] = useState({
     'Class Desk': false,
     'Clerk Desk': false,
+    'Reception Desk': false,
     'Faculty Desk': false,
     'Student Desk': false,
     'Examination Desk': false
@@ -81,6 +82,15 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
 
   const clerkMenuItems = [
     { name: 'Dashboard', icon: LayoutGrid },
+    {
+      name: 'Reception Desk',
+      icon: Contact,
+      hasSub: true,
+      subItems: [
+        { name: 'Gate Pass', icon: LogOut },
+        { name: 'Enquiry Form', icon: UserPlus },
+      ],
+    },
     { name: 'Academic Calender', icon: Calendar },
     { name: 'Application', icon: FileText },
     { name: 'Assignment', icon: ClipboardList },
@@ -91,6 +101,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
       hasSub: true,
       subItems: [
         { name: 'Class Management', icon: Settings },
+        { name: 'Complaint Board', icon: ClipboardCheck },
         { name: 'Class Preferences', icon: GitCommit },
         { name: 'Section Management', icon: Layers },
         { name: 'Stream Management', icon: BookOpen },
@@ -224,7 +235,10 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
 
   const getEmployeeAccess = (pageName) => {
     const parentByPage = {
+      'Gate Pass': 'Reception Desk',
+      'Enquiry Form': 'Reception Desk',
       'Class Management': 'Class Desk',
+      'Complaint Board': 'Class Desk',
       'Class Preferences': 'Class Desk',
       'Section Management': 'Class Desk',
       'Stream Management': 'Class Desk',
@@ -251,11 +265,13 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
       'Hostel Ledger': 'Hostel Management',
       'Transportation Desk': 'Transport Management',
       'Transport Students': 'Transport Management',
-      'Finance Dashboard': 'Finance and Payroll Module',
-      'Manual Finance': 'Finance and Payroll Module',
-      'Manual Payroll': 'Finance and Payroll Module',
-      'Online Fee Payments': 'Finance and Payroll Module',
-      'Payment Transactions': 'Finance and Payroll Module',
+      'Finance Dashboard': 'Finance Desk',
+      'Manual Finance': 'Finance Desk',
+      'Online Fee Payments': 'Finance Desk',
+      'Payment Transactions': 'Finance Desk',
+      'Payroll Management': 'Payroll Desk',
+      Payroll: 'Payroll Desk',
+      'Manual Payroll': 'Payroll Desk',
       'Clerk Management': 'Clerk Desk',
       'Exam Creation': 'Examination Desk',
       'Paper Creation': 'Examination Desk',
@@ -275,6 +291,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
       'Finance Dashboard': 'Finance',
       'Manual Finance': 'Finance',
       'Manual Payroll': 'Payroll',
+      'Payroll Management': 'Payroll',
     };
     return rolePermissions[pageName]
       || rolePermissions[parentByPage[pageName]]
@@ -286,7 +303,14 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
     'Roles Management',
     'Users Management',
     'Employee Assignment Management',
+    'Complaint Board',
+    'Gate Pass',
+    'Enquiry Form',
+    'Reception Desk',
+    'Integration Settings',
     'Settings',
+    'Payroll Management',
+    'Manual Payroll',
   ]);
   const filterEmployeeMenu = (items) => items.flatMap((item) => {
     if (item.hasSub) {
@@ -309,6 +333,9 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
   const navigationItems = menuItems.filter((item) => !['Settings', 'Profile'].includes(item.name));
   const quickLinks = navigationItems.slice(0, 4);
   const profilePhoto = session?.activeStudent?.photoDataUrl || session?.photoDataUrl || '';
+  const lockedPages = new Set(lockedPageIds);
+  const isLocked = (item) => lockedPages.has(item.name) ||
+    (item.hasSub && item.subItems.length > 0 && item.subItems.every((subItem) => lockedPages.has(subItem.name)));
 
   const isGroupActive = (item) => {
     if (!item.hasSub) return currentActive === item.name;
@@ -329,6 +356,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
     const IconComponent = item.icon;
     const isActive = isSubChild ? currentActive === item.name : isGroupActive(item);
     const isDropdownOpen = openSubMenus[item.name] || isActive;
+    const locked = isLocked(item);
 
     return (
       <div key={item.name} className="relative w-full">
@@ -336,6 +364,8 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
           type="button"
           onClick={() => handleItemClick(item)}
           aria-expanded={item.hasSub ? isDropdownOpen : undefined}
+          aria-label={locked ? `${item.name}, locked by membership` : item.name}
+          title={locked ? `${item.name} · Locked by membership` : item.name}
           className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left text-[14px] font-medium transition-colors duration-200
             ${isActive
               ? 'bg-[#17191b] font-semibold text-white'
@@ -350,6 +380,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
               strokeWidth={2.2}
             />
             <span className="truncate">{item.name}</span>
+            {locked && <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />}
             {item.badge && (
               <span className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-black uppercase text-blue-700">
                 {item.badge}
@@ -378,6 +409,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
   const renderRailButton = (item) => {
     const IconComponent = item.icon;
     const isActive = isGroupActive(item);
+    const locked = isLocked(item);
 
     return (
       <button
@@ -385,14 +417,17 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
         type="button"
         onClick={() => handleItemClick(item)}
         aria-label={item.name}
-        title={item.name}
+        title={locked ? `${item.name} · Locked by membership` : item.name}
         className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-all duration-200
           ${isActive
             ? 'border border-slate-200 bg-white text-slate-950 shadow-[0_5px_15px_rgba(15,23,42,0.08)]'
             : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700'
           }`}
       >
-        <IconComponent className="h-[21px] w-[21px]" strokeWidth={2.2} />
+        <span className="relative">
+          <IconComponent className="h-[21px] w-[21px]" strokeWidth={2.2} />
+          {locked && <Lock className="absolute -right-2 -top-1 h-3 w-3 text-amber-600" aria-hidden="true" />}
+        </span>
       </button>
     );
   };

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, User, CheckCircle, BookOpen, Users, Square, CheckSquare, Trash2, GraduationCap } from 'lucide-react';
+import { ArrowLeft, User, CheckCircle, BookOpen, Users, Square, CheckSquare, Trash2, GraduationCap, Pencil, Save, X } from 'lucide-react';
 import StudentProfile from './StudentProfile'; // Profile preview screen navigation target
 import { useModuleState } from '../../components/common/moduleState';
 import { studentHasPending } from '../../components/common/financeData';
+import { assignStreamRollNumbers, getClassStreamGroups, normalizeAcademicStructure } from '../../components/common/classStreams';
+import { normalizeStudentProfile, unwrapProfileValue } from '../../components/common/portalProfiles';
 import {
   readExaminationState,
   fetchExaminationState,
@@ -25,8 +27,31 @@ const ClassDetail = ({ classContext, onBack }) => {
 
   const [globalSubjects] = useModuleState('admin-subjects-global', []);
   const [classSubjectMappings, setClassSubjectMappings] = useModuleState('admin-subjects-class-mapping', []);
+  const [classPreferences] = useModuleState('admin-class-preferences', []);
+  const [streamDefinitions] = useModuleState('admin-class-streams', []);
+  const [allStudents, setAllStudents] = useModuleState('admin-student-management-students', []);
+  const [, setAlumniPending] = useModuleState('admin-finance-alumni-pending', []);
   const availableSubjects = globalSubjects.map((subject) => subject.name).filter(Boolean);
-  const classSubjectMapping = classSubjectMappings.find((item) => item.className === classContext.name);
+  const normalizedClassData = useMemo(() => normalizeAcademicStructure({
+    preferences: classPreferences,
+    students: allStudents,
+    subjectMappings: classSubjectMappings,
+    teachers: allTeachers,
+    streams: streamDefinitions,
+  }), [allStudents, allTeachers, classPreferences, classSubjectMappings, streamDefinitions]);
+  const classPreference = normalizedClassData.preferences.find((item) => item.name === classContext.name)
+    || classContext;
+  const streamGroups = getClassStreamGroups(classPreference, normalizedClassData.streams);
+  const classStreamIds = streamGroups.flatMap((group) => group.streamIds);
+  const [selectedStreamGroupId, setSelectedStreamGroupId] = useState('');
+  const [streamChoices, setStreamChoices] = useState({});
+  const [editingStreamStudentId, setEditingStreamStudentId] = useState('');
+  const [editedStreamId, setEditedStreamId] = useState('');
+  const [streamAssignmentError, setStreamAssignmentError] = useState('');
+  const normalizedClassMappings = normalizedClassData.subjectMappings;
+  const classSubjectMapping = normalizedClassMappings.find(
+    (item) => item.className === classContext.name && !item.streamId
+  );
   const persistedSubjectNames = useMemo(
     () => (Array.isArray(classSubjectMapping?.subjects) ? classSubjectMapping.subjects : []),
     [classSubjectMapping]
@@ -83,23 +108,47 @@ const ClassDetail = ({ classContext, onBack }) => {
     setIsBoard(next); // optimistic
     try {
       setBoardClassEnabled(classContext.name, next);
-    } catch (error) {
+    } catch {
       setIsBoard(!next);
       window.alert('Could not update board-class status. Please try again.');
     }
   };
 
-  // Live Student Roster state containing the new retention flag rule
-  const [allStudents, setAllStudents] = useModuleState('admin-student-management-students', []);
-  // Alumni / left-student bucket that still retains a fee ledger for pending dues tracking
-  const [, setAlumniPending] = useModuleState('admin-finance-alumni-pending', []);
-  const studentsList = allStudents.filter(
-    (student) => student.class === classContext.name || student.className === classContext.name
+  const classStudents = normalizedClassData.students
+    .map((student, index) => {
+      const profile = normalizeStudentProfile(student, index);
+      return {
+        ...profile,
+        streamId: String(unwrapProfileValue(student.streamId) || ''),
+        streamName: String(unwrapProfileValue(student.streamName) || ''),
+        attendedClasses: unwrapProfileValue(student.attendedClasses) || 0,
+        totalClasses: unwrapProfileValue(student.totalClasses) || 0,
+        attendancePercentage: unwrapProfileValue(student.attendancePercentage) || '0%',
+      };
+    })
+    .filter((student) => student.className === classContext.name);
+  const selectedStreamGroup = streamGroups.find((group) => group.id === selectedStreamGroupId) || null;
+  const unassignedStreamStudents = classStudents.filter(
+    (student) => !classStreamIds.includes(student.streamId)
   );
-  const subjectTeacherRows = allTeachers
+  const studentsList = streamGroups.length
+    ? selectedStreamGroup
+      ? classStudents.filter((student) => selectedStreamGroup.streamIds.includes(student.streamId))
+      : []
+    : classStudents;
+  const mappedStreamSubjects = selectedStreamGroup
+    ? [...new Set(normalizedClassMappings
+      .filter((mapping) => mapping.className === classContext.name && selectedStreamGroup.streamIds.includes(mapping.streamId))
+      .flatMap((mapping) => mapping.subjects))]
+    : [];
+  const subjectTeacherRows = normalizedClassData.teachers
     .flatMap((teacher) =>
       (teacher.classAssignments || [])
-        .filter((assignment) => assignment.className === classContext.name)
+        .filter((assignment) =>
+          assignment.className === classContext.name &&
+          (!streamGroups.length || !selectedStreamGroup || !assignment.streamId ||
+            selectedStreamGroup.streamIds.includes(assignment.streamId))
+        )
         .map((assignment) => ({
           subject: assignment.subject || 'Subject',
           teacherId: getTeacherId(teacher),
@@ -182,6 +231,78 @@ const ClassDetail = ({ classContext, onBack }) => {
     }
   };
 
+  const persistStreamAssignment = (studentId, streamId) => {
+    const stream = normalizedClassData.streams.find((item) => item.id === streamId);
+    if (!stream) {
+      setStreamAssignmentError('Select a stream that is assigned to this class.');
+      return;
+    }
+    const nextRoster = normalizedClassData.students.map((student) => {
+      if ((student.id || student.admissionNumber) !== studentId) return student;
+      return {
+        ...student,
+        class: classContext.name,
+        className: classContext.name,
+        streamId,
+        streamName: stream.name,
+        streamSelectionPending: false,
+        rawProfile: {
+          ...(student.rawProfile || {}),
+          targetClass: classContext.name,
+          streamId,
+          streamName: stream.name,
+        },
+      };
+    });
+    setAllStudents(assignStreamRollNumbers(
+      nextRoster,
+      classContext.name,
+      classPreference,
+      normalizedClassData.streams
+    ));
+    setStreamAssignmentError('');
+    setEditingStreamStudentId('');
+    setEditedStreamId('');
+  };
+
+  const savePendingStreamAssignments = () => {
+    const missingChoice = unassignedStreamStudents.find(
+      (student) => !classStreamIds.includes(streamChoices[student.id || student.admissionNumber])
+    );
+    if (missingChoice) {
+      setStreamAssignmentError(`Select a stream for ${missingChoice.name || missingChoice.displayName || 'each student'} before saving.`);
+      return;
+    }
+    const nextRoster = normalizedClassData.students.map((student) => {
+      const studentId = student.id || student.admissionNumber;
+      const streamId = streamChoices[studentId];
+      if (!streamId || (student.className !== classContext.name)) return student;
+      const stream = normalizedClassData.streams.find((item) => item.id === streamId);
+      return {
+        ...student,
+        class: classContext.name,
+        className: classContext.name,
+        streamId,
+        streamName: stream.name,
+        streamSelectionPending: false,
+        rawProfile: {
+          ...(student.rawProfile || {}),
+          targetClass: classContext.name,
+          streamId,
+          streamName: stream.name,
+        },
+      };
+    });
+    setAllStudents(assignStreamRollNumbers(
+      nextRoster,
+      classContext.name,
+      classPreference,
+      normalizedClassData.streams
+    ));
+    setStreamChoices({});
+    setStreamAssignmentError('');
+  };
+
   const persistClassTeacher = (teacher) => {
     const teacherId = getTeacherId(teacher);
     const teacherName = getTeacherName(teacher);
@@ -252,12 +373,14 @@ const ClassDetail = ({ classContext, onBack }) => {
           >
             Assign Class Teacher
           </button>
-          <button
-            onClick={() => setIsSubjectModalOpen(true)}
-            className="px-4 py-2 font-bold text-xs rounded-full transition-all btn-primary"
-          >
-            Map Subjects
-          </button>
+          {!streamGroups.length && (
+            <button
+              onClick={() => setIsSubjectModalOpen(true)}
+              className="px-4 py-2 font-bold text-xs rounded-full transition-all btn-primary"
+            >
+              Map Subjects
+            </button>
+          )}
           <button
             onClick={handleToggleBoardClass}
             className={`flex items-center gap-1.5 px-4 py-2 font-bold text-xs rounded-full transition-all border ${
@@ -303,7 +426,7 @@ const ClassDetail = ({ classContext, onBack }) => {
 
         {/* Mapped Subjects Preview Pipeline */}
         <div className="flex flex-wrap gap-1.5 max-w-md">
-          {assignedSubjects.map((sub, idx) => (
+          {(streamGroups.length ? mappedStreamSubjects : assignedSubjects).map((sub, idx) => (
             <span key={idx} className="text-[10px] bg-white/50 border border-slate-200/70 text-slate-900 px-2.5 py-1 rounded-lg font-bold">
               {sub}
             </span>
@@ -354,16 +477,103 @@ const ClassDetail = ({ classContext, onBack }) => {
             <Users className="w-4 h-4 text-slate-900" /> Active Enrolled Roll Roster
           </h4>
           <span className="text-[10px] bg-white/50 font-bold text-slate-500 px-2 py-0.5 rounded-md border border-slate-200/70">
-            Count: {studentsList.length}
+            Count: {streamGroups.length ? classStudents.length : studentsList.length}
           </span>
         </div>
 
+        {streamGroups.length > 0 && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {streamGroups.map((group) => {
+                const count = classStudents.filter((student) => group.streamIds.includes(student.streamId)).length;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => setSelectedStreamGroupId(group.id)}
+                    className={`rounded-2xl border p-4 text-left transition ${selectedStreamGroupId === group.id ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-100' : 'border-slate-200 bg-white/60 hover:border-indigo-300'}`}
+                  >
+                    <span className="block text-sm font-black text-slate-900">{group.label}</span>
+                    <span className="mt-1 block text-[11px] font-semibold text-slate-500">
+                      {count} student{count === 1 ? '' : 's'} · {group.streamIds.length > 1 ? 'combined classroom' : 'stream'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {unassignedStreamStudents.length > 0 && (
+              <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h5 className="text-sm font-black text-amber-950">Students awaiting stream selection</h5>
+                    <p className="mt-1 text-[11px] text-amber-800">
+                      Select a stream for each newly promoted or unassigned student, then save the class list.
+                    </p>
+                  </div>
+                  <button type="button" onClick={savePendingStreamAssignments} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white">
+                    <Save className="h-4 w-4" />Save stream selections
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[700px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-amber-200 text-[10px] uppercase text-amber-900">
+                        <th className="px-2 py-2">Admission No.</th>
+                        <th className="px-2 py-2">Student</th>
+                        <th className="px-2 py-2">Choose stream</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-100">
+                      {unassignedStreamStudents.map((student) => {
+                        const studentId = student.id || student.admissionNumber;
+                        return (
+                          <tr key={studentId}>
+                            <td className="px-2 py-3 font-mono">{student.admissionNumber || studentId}</td>
+                            <td className="px-2 py-3 font-bold">{student.name || student.displayName || 'Student'}</td>
+                            <td className="px-2 py-3">
+                              <div className="flex flex-wrap gap-2">
+                                {normalizedClassData.streams
+                                  .filter((stream) => classStreamIds.includes(stream.id))
+                                  .map((stream) => (
+                                    <label key={stream.id} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 ${streamChoices[studentId] === stream.id ? 'border-indigo-400 bg-indigo-100 text-indigo-800' : 'border-slate-200 bg-white text-slate-700'}`}>
+                                      <input
+                                        type="radio"
+                                        name={`stream-choice-${studentId}`}
+                                        value={stream.id}
+                                        checked={streamChoices[studentId] === stream.id}
+                                        onChange={() => setStreamChoices((current) => ({ ...current, [studentId]: stream.id }))}
+                                      />
+                                      {stream.name}
+                                    </label>
+                                  ))}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
+            {streamAssignmentError && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+                {streamAssignmentError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {(!streamGroups.length || selectedStreamGroup) ? (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="text-slate-500 font-bold uppercase tracking-wider border-b border-slate-100/80">
                 <th className="pb-3 pl-2">Student ID</th>
                 <th className="pb-3">Student Name</th>
+                <th className="pb-3">{streamGroups.length ? 'Stream' : 'Roll No.'}</th>
                 <th className="pb-3 text-center">Session Progress Tracking</th>
                 <th className="pb-3 text-center">Attendance Status</th>
                 <th className="pb-3 text-right pr-2">Administrative Action</th>
@@ -378,6 +588,31 @@ const ClassDetail = ({ classContext, onBack }) => {
                 <tr key={studentId} className="hover:bg-white/70 transition-colors">
                   <td className="py-3.5 font-mono text-slate-500 pl-2">{studentId}</td>
                   <td className="py-3.5 text-sm">{studentName}</td>
+                  <td className="py-3.5">
+                    {streamGroups.length ? (
+                      editingStreamStudentId === studentId ? (
+                        <div className="flex items-center gap-1">
+                          <select value={editedStreamId} onChange={(event) => setEditedStreamId(event.target.value)} className="max-w-32 rounded-lg border border-slate-200 bg-white px-2 py-1">
+                            {normalizedClassData.streams.filter((stream) => classStreamIds.includes(stream.id)).map((stream) => (
+                              <option key={stream.id} value={stream.id}>{stream.name}</option>
+                            ))}
+                          </select>
+                          <button type="button" onClick={() => persistStreamAssignment(studentId, editedStreamId)} title="Save stream" className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-50"><Save className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => setEditingStreamStudentId('')} title="Cancel" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span>{normalizedClassData.streams.find((stream) => stream.id === st.streamId)?.name || st.streamName}</span>
+                          <button type="button" onClick={() => {
+                            setEditingStreamStudentId(studentId);
+                            setEditedStreamId(st.streamId || classStreamIds[0] || '');
+                          }} title="Edit student stream" aria-label={`Edit stream for ${studentName}`} className="rounded-lg p-1 text-indigo-600 hover:bg-indigo-50">
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )
+                    ) : st.rollNo || '—'}
+                  </td>
                   <td className="py-3.5 text-center text-slate-500">
                     <span className="text-emerald-700">{st.attendedClasses || 0}</span> / <span className="text-gray-400">{st.totalClasses || 0} Periods</span>
                   </td>
@@ -422,6 +657,11 @@ const ClassDetail = ({ classContext, onBack }) => {
             </tbody>
           </table>
         </div>
+        ) : (
+          <p className="rounded-2xl bg-white/60 p-5 text-center text-xs font-semibold text-slate-500">
+            Choose a stream card above to view its students. Combined streams share one class roster and roll-number sequence.
+          </p>
+        )}
       </div>
 
       {/* MODAL: ASSIGN TEACHER FACULTY */}

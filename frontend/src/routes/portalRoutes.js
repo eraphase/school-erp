@@ -22,38 +22,31 @@ const TransportWorkspace = lazyPage('../pages/Admin/TransportWorkspace');
 const TransportPage = (view) => () => createElement(TransportWorkspace, { view });
 const FinancePayrollWorkspace = lazyPage('../pages/Admin/FinancePayrollWorkspace');
 const FinancePayrollPage = (view) => () => createElement(FinancePayrollWorkspace, { view });
+const PayrollManagement = lazyPage('../pages/Admin/PayrollManagement');
 const StudentCertificatePage = lazyPage('../pages/common/StudentCertificate');
 const TransferCertificatePage = () =>
   createElement(StudentCertificatePage, { type: 'transfer' });
 const StudyCertificatePage = () =>
   createElement(StudentCertificatePage, { type: 'study' });
-const ComingSoon = lazyPage('../pages/common/ComingSoon');
-const ApplicationsComingSoon = () =>
-  createElement(ComingSoon, {
-    title: 'Applications',
-    description: 'The Applications module is being prepared for your school portal. Please check back soon.',
-  });
-const AssignmentsComingSoon = () =>
-  createElement(ComingSoon, {
-    title: 'Assignments',
-    description: 'The Assignments module is being prepared for your school portal. Please check back soon.',
-  });
 
 export const portalRoutes = {
   admin: {
     defaultPage: 'Dashboard',
     pages: {
       Dashboard: lazyPage('../pages/Admin/Dashboard'),
+      'Gate Pass': lazyPage('../pages/Admin/GatePass'),
+      'Enquiry Form': lazyPage('../pages/Admin/EnquiryForm'),
       'AI Assistant': lazyPage('../pages/Admin/AiAssistant'),
+      'AI Management': lazyPage('../pages/Admin/AiManagement'),
+      'AI Calling Agent': lazyPage('../pages/Admin/AiCallingAgent'),
       'Academic Calender': lazyPage('../pages/Admin/AcademicCalender'),
-      // Application: lazyPage('../pages/Admin/Application'),
-      Application: ApplicationsComingSoon,
-      // Assignment: lazyPage('../pages/Admin/Assignment'),
-      Assignment: AssignmentsComingSoon,
+      Application: lazyPage('../pages/Admin/Application'),
+      Assignment: lazyPage('../pages/Admin/Assignment'),
       Attendance: lazyPage('../pages/Admin/Attendance'),
       'Admin Management': lazyPage('../pages/Admin/AdminManagement'),
       'Roles Management': lazyPage('../pages/Admin/RolesManagement'),
       'Class Management': lazyPage('../pages/Admin/ClassManagement'),
+      'Complaint Board': lazyPage('../pages/Admin/ComplaintBoard'),
       'Stock Dashboard': StockPage('dashboard'),
       'Stock Item Register': StockPage('items'),
       'Stock Categories': StockPage('categories'),
@@ -93,10 +86,11 @@ export const portalRoutes = {
       'Finance Dashboard': FinancePayrollPage('dashboard'),
       'Manual Finance': lazyPage('../pages/Admin/Finance'),
       'Manual Payroll': lazyPage('../pages/Admin/Payroll'),
+      'Payroll Management': PayrollManagement,
+      Payroll: lazyPage('../pages/Admin/Payroll'),
       'Online Fee Payments': FinancePayrollPage('online'),
       'Payment Transactions': FinancePayrollPage('transactions'),
       Finance: lazyPage('../pages/Admin/Finance'),
-      Payroll: lazyPage('../pages/Admin/Payroll'),
       'Id Card': lazyPage('../pages/Admin/IdCard'),
       'Transfer Certificate': TransferCertificatePage,
       'Study Certificate': StudyCertificatePage,
@@ -120,6 +114,7 @@ export const portalRoutes = {
       'Student Management': lazyPage('../pages/Admin/StudentManagement'),
       'Sibling Assigning': lazyPage('../pages/Admin/SiblingAssigning'),
       'Class Preferences': lazyPage('../pages/Admin/ClassPreferences'),
+      'Integration Settings': lazyPage('../pages/Admin/IntegrationSettings'),
       'Fees Receipt': lazyPage('../pages/Admin/FeesReceipt'),
       'Users Management': lazyPage('../pages/Admin/UsersManagement'),
       Vault: lazyPage('../pages/Admin/Vault'),
@@ -131,13 +126,14 @@ export const portalRoutes = {
     defaultPage: 'Dashboard',
     pages: {
       Dashboard: lazyPage('../pages/Clerk/Dashboard'),
+      'Gate Pass': lazyPage('../pages/Admin/GatePass'),
+      'Enquiry Form': lazyPage('../pages/Admin/EnquiryForm'),
       'Academic Calender': lazyPage('../pages/Clerk/AcademicCalender'),
-      // Application: lazyPage('../pages/Clerk/Application'),
-      Application: ApplicationsComingSoon,
-      // Assignment: lazyPage('../pages/Clerk/Assignment'),
-      Assignment: AssignmentsComingSoon,
+      Application: lazyPage('../pages/Clerk/Application'),
+      Assignment: lazyPage('../pages/Clerk/Assignment'),
       Attendance: lazyPage('../pages/Clerk/Attendance'),
       'Class Management': lazyPage('../pages/Clerk/ClassManagement'),
+      'Complaint Board': lazyPage('../pages/Admin/ComplaintBoard'),
       'Class Preferences': lazyPage('../pages/Clerk/ClassPreferences'),
       'Section Management': lazyPage('../pages/Admin/SectionManagement'),
       'Stream Management': lazyPage('../pages/Admin/StreamManagement'),
@@ -205,10 +201,8 @@ export const portalRoutes = {
       'Academic Calender': lazyPage('../pages/Teacher/AcademicCalender'),
       'My Class': lazyPage('../pages/Teacher/MyClass'),
       Timetable: lazyPage('../pages/Teacher/Timetable'),
-      // Application: lazyPage('../pages/Teacher/Application'),
-      Application: ApplicationsComingSoon,
-      // Assignment: lazyPage('../pages/Teacher/Assignment'),
-      Assignment: AssignmentsComingSoon,
+      Application: lazyPage('../pages/Teacher/Application'),
+      Assignment: lazyPage('../pages/Teacher/Assignment'),
       Attendance: lazyPage('../pages/Teacher/Attendance'),
       Events: lazyPage('../pages/Teacher/Events'),
       Examinations: lazyPage('../pages/Teacher/Examinations'),

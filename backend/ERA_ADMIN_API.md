@@ -2,10 +2,53 @@
 
 Company endpoints use the existing Era-admin cookie session created by
 `POST /api/era-admin/login`; include credentials on cross-origin requests.
-School registration remains `POST /api/era-admin/register`. Its existing
-required fields are unchanged; `address`, `alternatePhone`, and `logoUrl` are
-optional. Module IDs returned by `GET /api/era-admin/modules` are the canonical
-catalog IDs below. Previously shipped IDs are accepted as registration aliases.
+The company-admin-reviewed registry endpoint remains `POST /api/era-admin/register`;
+self-service school checkout is documented below.
+Module IDs returned by `GET /api/era-admin/modules` are the canonical catalog
+IDs. Previously shipped IDs are accepted as registration aliases.
+
+## Self-service school signup
+
+These public routes are rate-limited and use only
+`ERA_ADMIN_RAZORPAY_KEY_ID` / `ERA_ADMIN_RAZORPAY_KEY_SECRET`:
+
+- `GET /api/era-admin/signup/config` — returns the registration URL used by the
+  school login page. Set `ERA_ADMIN_ORIGIN` to the company portal origin.
+- `GET /api/era-admin/signup/packages` — returns Essential (₹9,999, admin and
+  clerk portals), Premium (₹14,000, admin/clerk/student/teacher portals with
+  AI Assistant and all modules except Employee Desk), and Ultimate (₹17,999,
+  all portals and full ERP) with included modules.
+- `POST /api/era-admin/signup/orders` — validates administrator/school details
+  and creates a 30-minute Razorpay order. The server chooses the amount and
+  stores the administrator password only as a salted hash.
+- `POST /api/era-admin/signup/verify` — accepts Razorpay's order, payment, and
+  signature fields. The backend verifies the HMAC and confirms the captured
+  INR payment with Razorpay before creating the school, current academic
+  session, administrator, and session membership. A successful response
+  contains a short-lived, single-use `handoffToken`; pass it to the ERP login
+  page in the URL fragment, not as a query parameter or an auth JWT.
+
+Membership covers one academic session. A school must purchase or renew a
+package before moving student data into its next session. Non-included
+modules remain visible but are locked in the portal, and the backend denies
+their module APIs for that school/session. Existing registry schools retain
+their existing access unless `membership_required` is explicitly enabled.
+
+Authenticated session routes allow both admins and clerks to start and verify
+renewal orders. `POST /api/academic-sessions/next/orders` creates the order,
+`POST /api/academic-sessions/next/verify` marks a captured payment verified,
+and `POST /api/academic-sessions/next` requires the paid `membershipOrderId`
+before moving data for membership-enabled schools.
+
+The authenticated school-admin profile displays the assigned `schoolCode` and
+registry `schoolId` from `GET /api/auth/session`. Only the admin can change
+their own login ID with `PATCH /api/auth/profile/username`, supplying the new
+username (with or without the `ADM-` prefix) and current password. The backend
+retains the required `ADM-` prefix and updates the school registry mapping.
+The admin can check `GET /api/auth/profile/school-code-availability?code=...`
+before changing it with `PATCH /api/auth/profile/school-code` and
+`{schoolCode, currentPassword}`. Codes are case-insensitively unique; the save
+checks again atomically and updates the login code for the entire school.
 
 ## Catalog and school registry
 

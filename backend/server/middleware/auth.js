@@ -98,6 +98,11 @@ const handleTenantAuthError = (response, error) => {
   response.status(503).json({ message: 'School data service is temporarily unavailable.' });
 };
 
+const tenantAccessOptions = (auth) => ({
+  allowDisabled: Boolean(auth.superAdminImpersonation),
+  allowMaintenance: Boolean(auth.superAdminImpersonation),
+});
+
 export const requireAuth = async (request, response, next) => {
   if (request.auth?.username && request.auth?.role) {
     next();
@@ -122,7 +127,7 @@ export const requireAuth = async (request, response, next) => {
           return;
         }
         next();
-      });
+      }, tenantAccessOptions(auth));
     } catch (error) {
       handleTenantAuthError(response, error);
       return;
@@ -141,7 +146,7 @@ export const requireAuth = async (request, response, next) => {
           return;
         }
         next();
-      });
+      }, tenantAccessOptions(sessionAuth));
     } catch (error) {
       handleTenantAuthError(response, error);
       return;
@@ -171,7 +176,7 @@ export const optionalAuth = async (request, response, next) => {
           return;
         }
         next();
-      });
+      }, tenantAccessOptions(auth));
     } catch (error) {
       handleTenantAuthError(response, error);
     }
@@ -189,7 +194,7 @@ export const optionalAuth = async (request, response, next) => {
           return;
         }
         next();
-      });
+      }, tenantAccessOptions(sessionAuth));
     } catch (error) {
       handleTenantAuthError(response, error);
     }

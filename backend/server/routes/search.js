@@ -1,6 +1,7 @@
 import express from 'express';
 import ModuleState from '../models/ModuleState.js';
 import { isPostgresConnected } from '../db.js';
+import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 
 const router = express.Router();
 
@@ -227,9 +228,15 @@ router.get('/', ensurePostgres, async (request, response) => {
   const results = [];
 
   if (role === 'admin' || role === 'clerk') {
+    const membership = await getSchoolMembershipAccess(
+      auth.schoolId,
+      request.currentAcademicSessionId
+    );
     const [students, teachers, classes] = await Promise.all([
       readState(STUDENTS_NAMESPACE),
-      readState(TEACHERS_NAMESPACE),
+      membership.required && !membership.moduleIds.has('faculty-desk')
+        ? Promise.resolve([])
+        : readState(TEACHERS_NAMESPACE),
       readState(CLASSES_NAMESPACE),
     ]);
 

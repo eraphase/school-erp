@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { UserSquare2, Plus, Trash2, GraduationCap, Briefcase, FileText, Upload, BookOpen } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
+import { getClassStreamIds } from '../../components/common/classStreams';
 
 const TeacherAssignment = () => {
-  const { classNames, subjectsByClass } = useMasterData();
+  const { classNames, classPreferences, streams, subjectsByClass } = useMasterData();
   // CORE MASTER REGISTER STATE FORM INITIALIZER
   const [teacherForm, setTeacherForm] = useState({
     name: '',
@@ -22,7 +23,7 @@ const TeacherAssignment = () => {
     
     // Dynamic Repeater Sub-Pools
     experience: [{ organization: '', position: '', years: '' }],
-    classAssignments: [{ className: '', subject: '' }],
+    classAssignments: [{ className: '', streamId: '', subject: '' }],
     
     // Class Teacher Conditional Node
     isClassTeacher: 'No',
@@ -65,8 +66,10 @@ const TeacherAssignment = () => {
   // =========================================================
   // DYNAMIC REPEATER LOGIC CHANNEL 2: CLASS & SUBJECT SCHEDULER
   // =========================================================
-  const getLinkedSubjectNames = (className = '') =>
-    (subjectsByClass[className] || [])
+  const getLinkedSubjectNames = (className = '', streamId = '') => [
+    ...(subjectsByClass[className] || []),
+    ...(streamId ? subjectsByClass[`${className}::${streamId}`] || [] : []),
+  ]
       .map((item) => item.subject)
       .filter((value, optionIndex, values) => value && values.indexOf(value) === optionIndex);
 
@@ -74,6 +77,12 @@ const TeacherAssignment = () => {
     const updatedAssign = [...teacherForm.classAssignments];
     updatedAssign[index][field] = value;
     if (field === 'className') {
+      updatedAssign[index].streamId = '';
+      updatedAssign[index].streamName = '';
+      updatedAssign[index].subject = '';
+    }
+    if (field === 'streamId') {
+      updatedAssign[index].streamName = streams.find((stream) => stream.id === value)?.name || '';
       updatedAssign[index].subject = '';
     }
     setTeacherForm(prev => ({ ...prev, classAssignments: updatedAssign }));
@@ -82,7 +91,7 @@ const TeacherAssignment = () => {
   const addAssignmentBlock = () => {
     setTeacherForm(prev => ({
       ...prev,
-      classAssignments: [...prev.classAssignments, { className: '', subject: '' }]
+      classAssignments: [...prev.classAssignments, { className: '', streamId: '', subject: '' }]
     }));
   };
 
@@ -160,7 +169,7 @@ const TeacherAssignment = () => {
       name: '', email: '', mobile: '', gender: '', dob: '', maritalStatus: '', category: '', address: '', aadharNumber: '',
       fatherName: '', husbandName: '', dateOfJoining: '',
       experience: [{ organization: '', position: '', years: '' }],
-      classAssignments: [{ className: '', subject: '' }],
+      classAssignments: [{ className: '', streamId: '', subject: '' }],
       isClassTeacher: 'No', assignedClassTeacherFor: ''
     });
     setUploadedFiles({});
@@ -358,10 +367,12 @@ const TeacherAssignment = () => {
             {teacherForm.classAssignments.map((assign, index) => (
               <div key={index} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end glass-soft p-4 rounded-2xl">
                 {(() => {
-                  const linkedSubjects = getLinkedSubjectNames(assign.className);
+                  const classPreference = classPreferences.find((item) => item.name === assign.className);
+                  const streamIds = getClassStreamIds(classPreference, streams);
+                  const linkedSubjects = getLinkedSubjectNames(assign.className, assign.streamId);
                   return (
                     <>
-                <div className="md:col-span-5 flex flex-col gap-1">
+                <div className="md:col-span-4 flex flex-col gap-1">
                   <label className="text-[10px] text-slate-500 uppercase">Target Class Bracket</label>
                   <select required value={assign.className} onChange={(e) => handleAssignmentChange(index, 'className', e.target.value)} className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl">
                     <option value="">-- Choose Grade --</option>
@@ -370,11 +381,35 @@ const TeacherAssignment = () => {
                     ))}
                   </select>
                 </div>
-                <div className="md:col-span-6 flex flex-col gap-1">
+                {streamIds.length > 0 && (
+                  <div className="md:col-span-3 flex flex-col gap-1">
+                    <label className="text-[10px] text-slate-500 uppercase">Stream</label>
+                    <select
+                      required
+                      value={assign.streamId || ''}
+                      onChange={(e) => handleAssignmentChange(index, 'streamId', e.target.value)}
+                      className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                    >
+                      <option value="">-- Choose Stream --</option>
+                      {streams.filter((stream) => streamIds.includes(stream.id)).map((stream) => (
+                        <option key={stream.id} value={stream.id}>{stream.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="md:col-span-4 flex flex-col gap-1">
                   <label className="text-[10px] text-slate-500 uppercase">Assigned Subject Domain</label>
-                  <select required value={assign.subject} onChange={(e) => handleAssignmentChange(index, 'subject', e.target.value)} className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl">
+                  <select
+                    required
+                    value={assign.subject}
+                    onChange={(e) => handleAssignmentChange(index, 'subject', e.target.value)}
+                    disabled={streamIds.length > 0 && !assign.streamId}
+                    className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl disabled:bg-slate-100/60"
+                  >
                     <option value="">
-                      {assign.className
+                      {streamIds.length > 0 && !assign.streamId
+                        ? '-- Choose stream first --'
+                        : assign.className
                         ? linkedSubjects.length
                           ? '-- Choose Subject --'
                           : '-- No linked subjects for this class --'

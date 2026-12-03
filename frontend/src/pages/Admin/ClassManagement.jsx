@@ -3,25 +3,37 @@ import { Layers, Users, UserCheck } from 'lucide-react';
 import ClassDetail from './ClassDetail';
 import { useModuleState } from '../../components/common/moduleState';
 import { getClassName, sortClassNames, useMasterData } from '../../components/common/masterData';
+import { unwrapProfileValue } from '../../components/common/portalProfiles';
 
-const getTeacherId = (teacher = {}) => teacher.id || teacher.teacherId || teacher.empId || teacher.employeeId || '';
+const normalizeClassName = (record) => {
+  const value = unwrapProfileValue(record);
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'object') return String(value).trim();
+  return String(unwrapProfileValue(getClassName(value)) || '').trim();
+};
+
+const getTeacherId = (teacher = {}) => unwrapProfileValue(
+  teacher?.id || teacher?.teacherId || teacher?.empId || teacher?.employeeId || ''
+);
 
 const resolveClassTeacher = (classRecord = {}, teachers = []) => {
-  const storedTeacherId = classRecord.classTeacherId || classRecord.teacherId || '';
-  const storedTeacherName = classRecord.classTeacherName || classRecord.teacher || '';
+  const record = classRecord && typeof classRecord === 'object' ? classRecord : {};
+  const teacherRecords = Array.isArray(teachers) ? teachers.filter(Boolean) : [];
+  const storedTeacherId = unwrapProfileValue(record.classTeacherId || record.teacherId) || '';
+  const storedTeacherName = String(unwrapProfileValue(record.classTeacherName || record.teacher) || '');
   const byStoredId = storedTeacherId
-    ? teachers.find((teacher) => getTeacherId(teacher) === storedTeacherId)
+    ? teacherRecords.find((teacher) => getTeacherId(teacher) === storedTeacherId)
     : null;
-  const byCharge = teachers.find(
+  const byCharge = teacherRecords.find(
     (teacher) =>
-      teacher.isClassTeacher === 'Yes' &&
-      teacher.assignedClassTeacherFor === classRecord.name
+      unwrapProfileValue(teacher.isClassTeacher) === 'Yes' &&
+      normalizeClassName(teacher.assignedClassTeacherFor) === normalizeClassName(record)
   );
   const teacher = byStoredId || byCharge;
 
   return {
     id: teacher ? getTeacherId(teacher) : storedTeacherId,
-    name: teacher?.name || storedTeacherName || '',
+    name: String(unwrapProfileValue(teacher?.name) || storedTeacherName || ''),
   };
 };
 
@@ -33,24 +45,35 @@ const ClassManagement = () => {
   const [classes] = useModuleState('admin-class-management-classes', []);
   const [orderedClasses] = useModuleState('admin-class-preferences', []);
   const { classes: derivedClasses, teachers } = useMasterData();
-  const hierarchySequence = orderedClasses.length
-    ? orderedClasses.map(getClassName).filter(Boolean)
-    : sortClassNames([...(derivedClasses.length ? derivedClasses : classes).map(getClassName)]);
+  const safeClasses = Array.isArray(classes) ? classes : [];
+  const safeOrderedClasses = Array.isArray(orderedClasses) ? orderedClasses : [];
+  const safeDerivedClasses = Array.isArray(derivedClasses) ? derivedClasses : [];
+  const hierarchySequence = safeOrderedClasses.length
+    ? safeOrderedClasses.map(normalizeClassName).filter(Boolean)
+    : sortClassNames([...(safeDerivedClasses.length ? safeDerivedClasses : safeClasses).map(normalizeClassName)]);
   const rankClass = (className = '') => {
     const index = hierarchySequence.indexOf(className);
     return index === -1 ? Number.MAX_SAFE_INTEGER : index;
   };
-  const sourceClasses = derivedClasses.length ? derivedClasses : classes;
-  const displayClasses = [...sourceClasses]
-    .map((classRecord) => {
+  const sourceClasses = safeDerivedClasses.length ? safeDerivedClasses : safeClasses;
+  const displayClasses = sourceClasses
+    .map((sourceRecord) => {
+      const name = normalizeClassName(sourceRecord);
+      if (!name) return null;
+      const classRecord = sourceRecord && typeof sourceRecord === 'object'
+        ? sourceRecord
+        : { name };
       const classTeacher = resolveClassTeacher(classRecord, teachers);
       return {
         ...classRecord,
+        id: classRecord.id || classRecord.classId || name,
+        name,
         classTeacherId: classTeacher.id,
         classTeacherName: classTeacher.name,
         teacher: classTeacher.name,
       };
     })
+    .filter(Boolean)
     .sort((a, b) => rankClass(a.name) - rankClass(b.name) || String(a.name).localeCompare(String(b.name)));
 
   // If a card was triggered, swap engine to detail component view dynamically
@@ -110,7 +133,7 @@ const ClassManagement = () => {
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <Users className="w-3.5 h-3.5 text-slate-900" />
                 <span className="font-medium">Strength:</span>
-                <span className="font-bold text-slate-900">{cls.studentCount} Students</span>
+                <span className="font-bold text-slate-900">{Number(cls.studentCount) || 0} Students</span>
               </div>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { getUserProfile } from './auth';
 import { DEFAULT_CLASS_NAMES, sortClassNames } from './masterData';
 import { API_BASE_URL, authFetch, withAuthHeaders } from './api';
+import { filterStudentsBySubject } from './classStreams';
 
 export const EXAMINATION_STORAGE_KEY = 'erp_phase_school_examination_module';
 export const EXAMINATION_UPDATED_EVENT = 'era-phase-erp-examination-updated';
@@ -49,25 +50,45 @@ export const configureExaminationMasterData = (masterData = {}) => {
 const withTeacherUsername = (items) =>
   items.map((item) => ({
     ...item,
-    teacherUsername: teacherDirectory[item.teacherName] || '',
+    teacherUsername: teacherDirectory[item.teacherName] || item.teacherUsername || '',
   }));
 
 export const getSubjectsForClass = (className = '') => {
   if (!className) return [];
-  const configuredSubjects = examMasterData.subjectsByClass[className] || [];
-  if (configuredSubjects.length) return withTeacherUsername(configuredSubjects);
+  const configuredRows = Object.entries(examMasterData.subjectsByClass)
+    .filter(([key]) => key === className || key.startsWith(`${className}::`))
+    .flatMap(([key, rows]) => {
+      const streamId = key === className ? '' : key.slice(className.length + 2);
+      return (Array.isArray(rows) ? rows : []).map((row) => ({
+        ...row,
+        ...(streamId ? { streamId } : {}),
+      }));
+    });
 
   const teacherAssignments = examMasterData.teachers.flatMap((teacher) =>
     (teacher.classAssignments || [])
       .filter((assignment) => assignment.className === className && assignment.subject)
       .map((assignment) => ({
         subject: assignment.subject,
+        ...(assignment.streamId ? { streamId: assignment.streamId } : {}),
         teacherName: teacher.name || '',
         teacherUsername: teacher.id || teacher.empId || '',
       }))
   );
 
-  return withTeacherUsername(teacherAssignments);
+  const subjectsByName = new Map();
+  [...configuredRows, ...teacherAssignments].forEach((item) => {
+    const existing = subjectsByName.get(item.subject);
+    const streamIds = [...new Set([...(existing?.streamIds || []), item.streamId].filter(Boolean))];
+    subjectsByName.set(item.subject, {
+      ...(existing || {}),
+      ...item,
+      streamIds,
+      teacherName: item.teacherName || existing?.teacherName || '',
+      teacherUsername: item.teacherUsername || existing?.teacherUsername || '',
+    });
+  });
+  return withTeacherUsername([...subjectsByName.values()]);
 };
 
 export const getSubjectTeacher = (className, subjectName) =>
@@ -103,6 +124,8 @@ const normalizeExamStudent = (student = {}, index = 0, className = '') => ({
   id: student.id || student.admissionNumber || `student-${className}-${index + 1}`,
   displayName: student.displayName || student.name || `Student ${index + 1}`,
   className: student.className || className,
+  streamId: student.streamId || '',
+  streamName: student.streamName || '',
   section: student.section || 'A',
   rollNo: student.rollNo || index + 1,
   admissionNumber: student.admissionNumber || '',
@@ -113,12 +136,18 @@ const normalizeExamStudent = (student = {}, index = 0, className = '') => ({
   address: student.address || '',
 });
 
-export const getStudentsForClass = (className = '') => {
+export const getStudentsForClass = (className = '', subjectName = '') => {
   if (!className) return [];
   const directory = examMasterData.students.length ? examMasterData.students : studentDirectory;
-  const students = directory
+  let students = directory
     .filter((student) => student.className === className)
     .map((student, index) => normalizeExamStudent(student, index, className));
+  students = filterStudentsBySubject(
+    students,
+    className,
+    subjectName,
+    examMasterData.subjectsByClass
+  );
 
   if (students.length) return students.sort((a, b) => Number(a.rollNo) - Number(b.rollNo));
 

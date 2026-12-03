@@ -10,6 +10,8 @@ import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
 import { withSchoolCode } from '../utils/tenantContext.js';
 import { desktopLicenseManager } from '../utils/desktopLicense.js';
+import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
+import { resolveAcademicSession } from '../utils/academicSessionContext.js';
 import {
   buildMailErrorPayload,
   closeMailTransporter,
@@ -30,6 +32,8 @@ import {
 } from '../utils/rolePermissions.js';
 
 const router = express.Router();
+const schoolCodePattern = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
+const normalizeSchoolCode = (value) => String(value || '').trim().toUpperCase();
 
 const ROLE_PERMISSION_KEYS = new Set([
   'Dashboard', 'AI Assistant', 'Academic Calender', 'Application', 'Assignment', 'Attendance',
@@ -41,7 +45,8 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Issue & Return', 'Circulation Ledger', 'Fine Management', 'Library Settings',
   'Hostel Management', 'Hostel Dashboard', 'Hostel Register', 'Room Management',
   'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger',
-  'Finance and Payroll Module', 'Finance Dashboard', 'Manual Finance', 'Manual Payroll',
+  'Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Manual Payroll',
+  'Payroll Desk', 'Payroll Management',
   'Online Fee Payments', 'Payment Transactions',
   'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk',
   'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected',
@@ -54,7 +59,7 @@ const ROLE_PERMISSION_KEYS = new Set([
 ]);
 const ADMIN_ONLY_PERMISSION_KEYS = new Set([
   'Admin Management', 'Roles Management', 'Users Management',
-  'Employee Assignment Management', 'Settings',
+  'Employee Assignment Management', 'Payroll Desk', 'Payroll Management', 'Settings',
 ]);
 
 // Rate limits: block credential-stuffing on /login and OTP abuse on password reset.
@@ -271,9 +276,15 @@ const buildCredentialMessage = (user = {}) => {
   ].filter((line) => line !== '').join('\n');
 };
 
-const toSessionPayload = (user, school) => {
+const toSessionPayload = (user, school, superAdminImpersonation = null) => {
   const profile = user.profile || {};
   const displayName = profile.displayName || user.displayName || user.username;
+  const impersonationOptions = superAdminImpersonation
+    ? {
+        ttlMs: Math.max(1000, Number(superAdminImpersonation.expiresAt) - Date.now()),
+        superAdminImpersonation,
+      }
+    : {};
   const session = {
     username: user.username,
     role: user.role,
@@ -289,8 +300,9 @@ const toSessionPayload = (user, school) => {
     assignedClassTeacherFor: profile.teacherProfile?.assignedClassTeacherFor || profile.assignedClassTeacherFor || '',
     photoDataUrl: profile.photoDataUrl || '',
     createdAt: new Date().toISOString(),
-    token: createAuthToken(user, school),
+    token: createAuthToken(user, school, impersonationOptions),
     mustChangePassword: Boolean(user.profile?.forcePasswordChange),
+    ...(superAdminImpersonation ? { superAdminImpersonation } : {}),
   };
 
   if (user.role === 'student') {
@@ -716,6 +728,16 @@ router.post('/login', loginLimiter, ensurePostgres, async (request, response, ne
         return;
       }
 
+      const currentSession = await resolveAcademicSession(school.id);
+      const membership = await getSchoolMembershipAccess(school.id, currentSession.id);
+      if (membership.required && !membership.allowedRoles.has(user.role)) {
+        response.status(403).json({
+          code: 'MEMBERSHIP_PORTAL_LOCKED',
+          message: 'This portal is not included in the school’s current membership.',
+        });
+        return;
+      }
+
       const assignedHardwareId = String(
         user.profile?.assignedHardwareId || user.profile?.hardwareDeviceId || user.profile?.deviceId || ''
       ).trim();
@@ -737,6 +759,68 @@ router.post('/login', loginLimiter, ensurePostgres, async (request, response, ne
     });
   } catch (error) {
     if (response.headersSent) return;
+    if (error.statusCode) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+router.post('/signup-handoff', activationLimiter, ensurePostgres, async (request, response, next) => {
+  const token = String(request.body?.handoffToken || '').trim();
+  if (token.length < 32 || token.length > 200) {
+    response.status(400).json({ message: 'This signup login link is invalid or expired.' });
+    return;
+  }
+
+  try {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const result = await getControlPostgresPool().query(`
+      SELECT h.id AS handoff_id, h.username, s.id AS school_id, s.school_code,
+             s.school_name, current_session.id AS current_session_id
+      FROM public.era_school_signup_handoffs h
+      JOIN public.era_schools s ON s.id = h.school_id
+      JOIN public.era_academic_sessions current_session
+        ON current_session.school_id = s.id AND current_session.is_current = TRUE
+      JOIN public.era_school_memberships membership
+        ON membership.school_id = s.id
+       AND membership.academic_session_id = current_session.id
+       AND membership.status = 'active'
+      WHERE h.token_hash = $1 AND h.consumed_at IS NULL
+        AND h.expires_at > now() AND s.application_status = 'approved'
+      LIMIT 1
+    `, [tokenHash]);
+    const handoff = result.rows[0];
+    if (!handoff) {
+      response.status(400).json({ message: 'This signup login link is invalid, expired, or already used.' });
+      return;
+    }
+
+    const user = await withSchoolCode(handoff.school_code, async () => {
+      const account = await User.findOne({ username: handoff.username });
+      return account?.isActive && account.role === 'admin' ? account : null;
+    });
+    if (!user) {
+      response.status(400).json({ message: 'School administrator account could not be activated. Please sign in with your credentials.' });
+      return;
+    }
+    const consumed = await getControlPostgresPool().query(
+      `UPDATE public.era_school_signup_handoffs
+       SET consumed_at = now()
+       WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()
+       RETURNING id`,
+      [handoff.handoff_id]
+    );
+    if (!consumed.rowCount) {
+      response.status(400).json({ message: 'This signup login link has already been used.' });
+      return;
+    }
+    persistSessionAuth(request, toSessionPayload(user, {
+      id: handoff.school_id,
+      school_code: handoff.school_code,
+    }), response);
+  } catch (error) {
     if (error.statusCode) {
       response.status(error.statusCode).json({ message: error.message });
       return;
@@ -1316,8 +1400,247 @@ router.patch('/profile-photo', ensurePostgres, requireAuth, upload.single('photo
   const payload = toSessionPayload(user, {
     id: request.auth.schoolId,
     school_code: request.auth.schoolCode,
-  });
+  }, request.auth.superAdminImpersonation || null);
   saveSessionAuth(request, payload, response);
+});
+
+router.patch('/profile/username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response, next) => {
+  if (request.auth?.role !== 'admin') {
+    response.status(403).json({ message: 'Only the school administrator can change this username.' });
+    return;
+  }
+
+  const submittedUsername = String(request.body?.username || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '-');
+  const usernameSuffix = submittedUsername.replace(/^ADM-/, '');
+  const currentPassword = String(request.body?.currentPassword || '');
+  if (
+    !/^[A-Z0-9](?:[A-Z0-9._-]{0,30}[A-Z0-9])$/.test(usernameSuffix) ||
+    usernameSuffix.startsWith('ADM-') ||
+    !currentPassword
+  ) {
+    response.status(400).json({
+      message: 'Enter a 2-32 character username using letters, numbers, dots, underscores, or hyphens, and confirm your current password.',
+    });
+    return;
+  }
+
+  const nextUsername = `ADM-${usernameSuffix}`;
+  if (nextUsername === request.auth.username) {
+    response.status(400).json({ message: 'Choose a username different from your current one.' });
+    return;
+  }
+
+  let client;
+  let committed = false;
+  try {
+    client = await getControlPostgresPool().connect();
+    await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('app.school_id', $1, true),
+              set_config('app.academic_session_id', $2, true)`,
+      [request.auth.schoolId, request.currentAcademicSessionId || '']
+    );
+    const user = await runWithPostgresPool(
+      client,
+      () => User.findOne({ username: request.auth.username, role: 'admin' }),
+      request.auth.schoolId
+    );
+    if (!user) {
+      await client.query('ROLLBACK');
+      response.status(404).json({ message: 'Admin account not found.' });
+      return;
+    }
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
+      await client.query('ROLLBACK');
+      response.status(403).json({ message: 'Current password is incorrect.' });
+      return;
+    }
+
+    const displayName = user.profile?.displayName || user.displayName || nextUsername;
+    user.username = nextUsername;
+    user.profile = {
+      ...(user.profile || {}),
+      accountDisplayName: `${displayName} (${nextUsername})`,
+    };
+    await runWithPostgresPool(client, () => user.save(), request.auth.schoolId);
+    await client.query(
+      `UPDATE public.era_schools
+       SET admin_username = $2, updated_at = now()
+       WHERE id = $1 AND lower(admin_username) = lower($3)`,
+      [request.auth.schoolId, nextUsername, request.auth.username]
+    );
+    await client.query('COMMIT');
+    committed = true;
+
+    const payload = toSessionPayload(user, {
+      id: request.auth.schoolId,
+      school_code: request.auth.schoolCode,
+    }, request.auth.superAdminImpersonation || null);
+    saveSessionAuth(request, payload, response);
+  } catch (error) {
+    if (client && !committed) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[auth:username-change-rollback]', {
+          name: rollbackError.name,
+          code: rollbackError.code,
+        });
+      }
+    }
+    if (error.code === '23505') {
+      response.status(409).json({ message: 'That admin username is already in use for this school.' });
+      return;
+    }
+    next(error);
+  } finally {
+    client?.release();
+  }
+});
+
+router.get('/profile/school-code-availability', ensurePostgres, requireAuth, requireRole('admin'), async (request, response, next) => {
+  if (request.auth?.role !== 'admin') {
+    response.status(403).json({ message: 'Only the school administrator can check school code availability.' });
+    return;
+  }
+
+  const schoolCode = normalizeSchoolCode(request.query.code);
+  if (!schoolCodePattern.test(schoolCode)) {
+    response.status(400).json({
+      message: 'School code must be 2-40 characters using letters, numbers, hyphens, or underscores.',
+    });
+    return;
+  }
+
+  try {
+    const result = await getControlPostgresPool().query(
+      `SELECT 1
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1) AND id <> $2
+       LIMIT 1`,
+      [schoolCode, request.auth.schoolId]
+    );
+    response.json({
+      available: !result.rowCount,
+      isCurrent: schoolCode === normalizeSchoolCode(request.auth.schoolCode),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/profile/school-code', ensurePostgres, requireAuth, requireRole('admin'), async (request, response, next) => {
+  if (request.auth?.role !== 'admin') {
+    response.status(403).json({ message: 'Only the school administrator can change the school code.' });
+    return;
+  }
+
+  const schoolCode = normalizeSchoolCode(request.body?.schoolCode);
+  const currentPassword = String(request.body?.currentPassword || '');
+  if (!schoolCodePattern.test(schoolCode) || !currentPassword) {
+    response.status(400).json({
+      message: 'Enter a valid school code and confirm your current password.',
+    });
+    return;
+  }
+  if (schoolCode === normalizeSchoolCode(request.auth.schoolCode)) {
+    response.status(400).json({ message: 'This is already your current school code.' });
+    return;
+  }
+
+  let client;
+  let committed = false;
+  try {
+    client = await getControlPostgresPool().connect();
+    await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('app.school_id', $1, true),
+              set_config('app.academic_session_id', $2, true)`,
+      [request.auth.schoolId, request.currentAcademicSessionId || '']
+    );
+    const user = await runWithPostgresPool(
+      client,
+      () => User.findOne({ username: request.auth.username, role: 'admin' }),
+      request.auth.schoolId
+    );
+    if (!user) {
+      await client.query('ROLLBACK');
+      response.status(404).json({ message: 'Admin account not found.' });
+      return;
+    }
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
+      await client.query('ROLLBACK');
+      response.status(403).json({ message: 'Current password is incorrect.' });
+      return;
+    }
+
+    const schoolResult = await client.query(
+      `SELECT school_code
+       FROM public.era_schools
+       WHERE id = $1
+       FOR UPDATE`,
+      [request.auth.schoolId]
+    );
+    if (!schoolResult.rowCount) {
+      await client.query('ROLLBACK');
+      response.status(404).json({ message: 'School registry record not found.' });
+      return;
+    }
+    if (normalizeSchoolCode(schoolResult.rows[0].school_code) !== normalizeSchoolCode(request.auth.schoolCode)) {
+      await client.query('ROLLBACK');
+      response.status(409).json({ message: 'The school code changed in another session. Refresh and try again.' });
+      return;
+    }
+
+    const conflictingSchool = await client.query(
+      `SELECT 1
+       FROM public.era_schools
+       WHERE lower(school_code) = lower($1) AND id <> $2
+       LIMIT 1`,
+      [schoolCode, request.auth.schoolId]
+    );
+    if (conflictingSchool.rowCount) {
+      await client.query('ROLLBACK');
+      response.status(409).json({ message: 'That school code is already in use. Choose another one.' });
+      return;
+    }
+
+    await client.query(
+      `UPDATE public.era_schools
+       SET school_code = $2, updated_at = now()
+       WHERE id = $1`,
+      [request.auth.schoolId, schoolCode]
+    );
+    await client.query('COMMIT');
+    committed = true;
+
+    const payload = toSessionPayload(user, {
+      id: request.auth.schoolId,
+      school_code: schoolCode,
+    }, request.auth.superAdminImpersonation || null);
+    saveSessionAuth(request, payload, response);
+  } catch (error) {
+    if (client && !committed) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[auth:school-code-change-rollback]', {
+          name: rollbackError.name,
+          code: rollbackError.code,
+        });
+      }
+    }
+    if (error.code === '23505') {
+      response.status(409).json({ message: 'That school code was just taken. Check availability and try another one.' });
+      return;
+    }
+    next(error);
+  } finally {
+    client?.release();
+  }
 });
 
 router.get('/session', optionalAuth, async (request, response) => {
@@ -1336,8 +1659,14 @@ router.get('/session', optionalAuth, async (request, response) => {
       return;
     }
 
-    const user = await withSchoolCode(request.auth.schoolCode, () =>
-      User.findOne({ username: request.auth.username })
+    const inspection = request.auth.superAdminImpersonation || null;
+    const user = await withSchoolCode(
+      request.auth.schoolCode,
+      () => User.findOne({ username: request.auth.username }),
+      {
+        allowDisabled: Boolean(inspection),
+        allowMaintenance: Boolean(inspection),
+      }
     );
     if (!user) {
       response.status(404).json({ message: 'Session user not found.' });
@@ -1347,10 +1676,11 @@ router.get('/session', optionalAuth, async (request, response) => {
     const payload = toSessionPayload(user, {
       id: request.auth.schoolId,
       school_code: request.auth.schoolCode,
-    });
-    payload.mustChangePassword =
-      Boolean(user.profile?.forcePasswordChange) ||
-      Boolean(user.profile?.initialPassword);
+    }, inspection);
+    payload.mustChangePassword = inspection
+      ? false
+      : Boolean(user.profile?.forcePasswordChange) ||
+        Boolean(user.profile?.initialPassword);
     saveSessionAuth(request, payload, response);
   } catch (error) {
     console.error('[auth:session]', {

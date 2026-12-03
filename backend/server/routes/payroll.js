@@ -2,6 +2,7 @@ import express from 'express';
 import ModuleState from '../models/ModuleState.js';
 import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
+import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 
 const router = express.Router();
 
@@ -110,7 +111,6 @@ const salaryRateForMonth = (staff = {}, month) => {
     if (entry.fromMonth <= month) rate = entry.amount;
     else break;
   }
-  if (!rate) rate = parseAmount(staff.monthlySalary);
   return rate;
 };
 
@@ -138,7 +138,11 @@ const buildPayrollLedger = (staff = {}, throughMonth = currentMonthKey()) => {
   const payMap = paymentsByMonth(staff);
 
   return months.map((month) => {
-    const due = salaryRateForMonth(staff, month);
+    const payrollRecord = (Array.isArray(staff.payrollRecords) ? staff.payrollRecords : [])
+      .find((record) => record.month === month);
+    const due = payrollRecord
+      ? parseAmount(payrollRecord.netPay)
+      : salaryRateForMonth(staff, month);
     const payments = payMap.get(month) || [];
     const paid = payments.reduce((sum, p) => sum + p.amount, 0);
     const pending = Math.max(0, due - paid);
@@ -221,11 +225,16 @@ router.get('/me', ensurePostgres, requireRole('teacher', 'clerk', 'employee'), a
 });
 
 // Admin roster: totals for each staff category.
-router.get('/all', ensurePostgres, requireRole('admin'), async (_request, response) => {
+router.get('/all', ensurePostgres, requireRole('admin'), async (request, response) => {
+  const membership = request.auth?.schoolId
+    ? await getSchoolMembershipAccess(request.auth.schoolId, request.currentAcademicSessionId)
+    : { required: false, moduleIds: new Set() };
+  const canViewTeachers = !membership.required || membership.moduleIds.has('faculty-desk');
+  const canViewEmployees = !membership.required || membership.moduleIds.has('employee-desk');
   const [teachers, clerks, employees] = await Promise.all([
-    readStaffList(TEACHER_NAMESPACE),
+    canViewTeachers ? readStaffList(TEACHER_NAMESPACE) : Promise.resolve([]),
     readStaffList(CLERK_NAMESPACE),
-    readStaffList(EMPLOYEE_NAMESPACE),
+    canViewEmployees ? readStaffList(EMPLOYEE_NAMESPACE) : Promise.resolve([]),
   ]);
 
   const summarize = (staff) => ({

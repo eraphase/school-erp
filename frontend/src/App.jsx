@@ -7,6 +7,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
+import { LockKeyhole } from 'lucide-react';
 import {
   clearSession,
   fetchCurrentSession,
@@ -29,6 +30,7 @@ import {
   adminMenuItems,
 } from './components/common/adminMenuItems';
 import Login from './pages/Auth/Login';
+import CreateAccount from './pages/Auth/CreateAccount';
 import AuroraBackground from './components/common/AuroraBackground';
 import { portalRoutes } from './routes/portalRoutes';
 import {
@@ -188,9 +190,21 @@ function LoginRoute({ session, onLoginSuccess }) {
   return <Login onLoginSuccess={onLoginSuccess} />;
 }
 
+function CreateAccountRoute({ session, onLoginSuccess }) {
+  if (IS_DESKTOP_ONCE_BUILD || IS_SUBSCRIPTION_DESKTOP_BUILD) return <Navigate to="/login" replace />;
+  if (session) return <Navigate to={getDashboardPath(session.role)} replace />;
+  return <CreateAccount onLoginSuccess={onLoginSuccess} />;
+}
+
 function PortalShell({ role, session, onLogout, onStudentChange }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [moduleAccess, setModuleAccess] = useState({
+    status: ['admin', 'clerk'].includes(role) ? 'loading' : 'loaded',
+    lockedPageIds: [],
+    error: '',
+  });
+  const [moduleAccessRetry, setModuleAccessRetry] = useState(0);
   const [roleAccess, setRoleAccess] = useState({
     status: role === 'employee' ? 'loading' : 'loaded',
     permissions: {},
@@ -219,6 +233,8 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     'Users Management',
     'Employee Assignment Management',
     'Settings',
+    'Payroll Management',
+    'Manual Payroll',
   ]);
   const employeeSpecificPages = new Set([
     'Attendance',
@@ -228,6 +244,30 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     'Id Card',
     'Academic Calender',
   ]);
+  useEffect(() => {
+    if (!['admin', 'clerk'].includes(role)) return undefined;
+    let active = true;
+    setModuleAccess({ status: 'loading', lockedPageIds: [], error: '' });
+    apiFetch('/era-school/modules')
+      .then((payload) => {
+        if (active) {
+          setModuleAccess({
+            status: 'loaded',
+            lockedPageIds: payload.lockedPageIds || [],
+            error: '',
+          });
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setModuleAccess({ status: 'error', lockedPageIds: [], error: error.message });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [role, moduleAccessRetry]);
+
   const employeePageAccess = (pageName) => {
     const parentByPage = {
       'Class Management': 'Class Desk',
@@ -255,11 +295,13 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
       'Room Allocation': 'Hostel Management',
       'Hostel Attendance': 'Hostel Management',
       'Hostel Ledger': 'Hostel Management',
-      'Finance Dashboard': 'Finance and Payroll Module',
-      'Manual Finance': 'Finance and Payroll Module',
-      'Manual Payroll': 'Finance and Payroll Module',
-      'Online Fee Payments': 'Finance and Payroll Module',
-      'Payment Transactions': 'Finance and Payroll Module',
+      'Finance Dashboard': 'Finance Desk',
+      'Manual Finance': 'Finance Desk',
+      'Online Fee Payments': 'Finance Desk',
+      'Payment Transactions': 'Finance Desk',
+      'Payroll Management': 'Payroll Desk',
+      Payroll: 'Payroll Desk',
+      'Manual Payroll': 'Payroll Desk',
       'Clerk Management': 'Clerk Desk',
       'Exam Creation': 'Examination Desk',
       'Paper Creation': 'Examination Desk',
@@ -280,6 +322,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
       'Finance Dashboard': 'Finance',
       'Manual Finance': 'Finance',
       'Manual Payroll': 'Payroll',
+      'Payroll Management': 'Payroll',
     };
     return permissions[pageName]
       || permissions[parentByPage[pageName]]
@@ -354,7 +397,28 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   }, [currentPath, defaultEmployeeRoute, defaultPage, employeeRoutes, matchedRoute, navigate, role, roleAccess.status]);
 
   let employeePageContent;
-  if (role === 'employee' && roleAccess.status === 'loading') {
+  if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'loading') {
+    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading membership access...</div>;
+  } else if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'error') {
+    employeePageContent = (
+      <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
+        <p className="text-sm font-black text-red-800">Unable to load your school’s module access.</p>
+        <p className="mt-1 text-xs font-semibold text-red-700">{moduleAccess.error}</p>
+        <button type="button" onClick={() => setModuleAccessRetry((value) => value + 1)} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">Try again</button>
+      </div>
+    );
+  } else if (['admin', 'clerk'].includes(role) && moduleAccess.lockedPageIds.includes(activePage)) {
+    employeePageContent = (
+      <div className="glass-card rounded-2xl border border-amber-200 p-6">
+        <h1 className="flex items-center gap-2 text-sm font-black text-slate-900">
+          <LockKeyhole className="h-4 w-4 text-amber-700" aria-hidden="true" /> Module locked
+        </h1>
+        <p className="mt-2 text-xs font-semibold text-slate-600">
+          {activePage} isn’t included in this school’s package. Contact the school administrator to upgrade or renew the membership for this academic session.
+        </p>
+      </div>
+    );
+  } else if (role === 'employee' && roleAccess.status === 'loading') {
     employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading designation access...</div>;
   } else if (role === 'employee' && roleAccess.status === 'error') {
     employeePageContent = (
@@ -397,6 +461,20 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
 
   return (
     <>
+      {session.superAdminImpersonation && (
+        <div className="flex items-center justify-between gap-4 bg-amber-100 px-5 py-3 text-xs font-bold text-amber-950">
+          <span>
+            Era Phase super-admin inspection · Full school-admin access · Changes are audited
+          </span>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-[10px] font-black"
+          >
+            End inspection
+          </button>
+        </div>
+      )}
       <Layout
         session={session}
         onLogout={IS_DESKTOP_ONCE_BUILD ? undefined : onLogout}
@@ -404,6 +482,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         onStudentChange={onStudentChange}
         currentActive={activePage}
         rolePermissions={roleAccess.permissions}
+        lockedPageIds={moduleAccess.lockedPageIds}
       >
         <Suspense fallback={<div className="p-6 text-xs font-semibold text-[#555555]">Loading...</div>}>
           {employeePageContent}
@@ -468,6 +547,13 @@ function AppRoutes() {
   const [onceSessionError, setOnceSessionError] = useState('');
   const [onceSessionRetry, setOnceSessionRetry] = useState(0);
   const onceSessionRequest = useRef(null);
+  const inspectionCode = useRef(
+    typeof window === 'undefined'
+      ? ''
+      : new URLSearchParams(window.location.hash.slice(1)).get('era-super-admin') || ''
+  );
+  const inspectionRequest = useRef(null);
+  const [inspectionError, setInspectionError] = useState('');
 
   useRealtimeBridge(
     !sessionChecking &&
@@ -520,6 +606,28 @@ function AppRoutes() {
   useEffect(() => {
     if (IS_DESKTOP_ONCE_BUILD) return undefined;
     if (isLicensedDesktopBuild && !desktopLicense?.allowed) return undefined;
+    if (inspectionCode.current) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      if (!inspectionRequest.current) {
+        inspectionRequest.current = apiFetch('/era-phase-administrator/inspection/redeem', {
+          method: 'POST',
+          body: JSON.stringify({ code: inspectionCode.current }),
+        });
+      }
+      inspectionRequest.current
+        .then((authPayload) => {
+          const nextSession = saveSession(authPayload);
+          if (!nextSession) throw new Error('The inspection session could not be created.');
+          setSession(nextSession);
+          setInspectionError('');
+        })
+        .catch((error) => {
+          setInspectionError(error.message || 'The inspection link is invalid or expired.');
+        })
+        .finally(() => setSessionChecking(false));
+      return undefined;
+    }
+
     let isActive = true;
     setSessionChecking(true);
     const initialSession = getStoredSession();
@@ -670,6 +778,20 @@ function AppRoutes() {
     );
   }
 
+  if (inspectionError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
+        <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white p-8 text-center shadow-2xl">
+          <h1 className="text-xl font-black text-slate-900">Inspection could not be opened</h1>
+          <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{inspectionError}</p>
+          <a href="/login" className="mt-5 inline-flex rounded-xl bg-slate-900 px-5 py-3 text-xs font-black text-white">
+            Return to school sign-in
+          </a>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/" element={<Navigate to={homePath} replace />} />
@@ -678,6 +800,10 @@ function AppRoutes() {
         element={IS_DESKTOP_ONCE_BUILD
           ? <Navigate to={homePath} replace />
           : <LoginRoute session={session} onLoginSuccess={handleLoginSuccess} />}
+      />
+      <Route
+        path="/create-account"
+        element={<CreateAccountRoute session={session} onLoginSuccess={handleLoginSuccess} />}
       />
       <Route
         path="/admin/*"

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useModuleState } from './moduleState';
+import { getClassStreamGroups, normalizeAcademicStructure } from './classStreams';
 
 export const MASTER_NAMESPACES = {
   classPreferences: 'admin-class-preferences',
@@ -9,6 +10,7 @@ export const MASTER_NAMESPACES = {
   clerks: 'admin-clerk-management-list',
   subjects: 'admin-subjects-global',
   classSubjects: 'admin-subjects-class-mapping',
+  streams: 'admin-class-streams',
   documents: 'admin-document-requirements',
   notices: 'admin-notices-list',
 };
@@ -108,12 +110,21 @@ export const deriveMasterData = ({
   subjects = [],
   classSubjects = [],
   classPreferences = [],
+  streams = [],
 } = {}) => {
-  const normalizedStudents = (Array.isArray(students) ? students : []).map(normalizeStudentForDirectory);
-  const configuredClassNames = (Array.isArray(classRecords) ? classRecords : []).map(getClassName);
+  const normalized = normalizeAcademicStructure({
+  preferences: classPreferences,
+  classes: classRecords,
+  students,
+  subjectMappings: classSubjects,
+  teachers,
+  streams,
+  });
+  const normalizedStudents = normalized.students.map(normalizeStudentForDirectory);
+  const configuredClassNames = normalized.classes.map(getClassName);
   const studentClassNames = normalizedStudents.map((student) => student.className);
-  const mappedClassNames = (Array.isArray(classSubjects) ? classSubjects : []).map((item) => item.className);
-  const preferredClassNames = (Array.isArray(classPreferences) ? classPreferences : [])
+  const mappedClassNames = normalized.subjectMappings.map((item) => item.className);
+  const preferredClassNames = normalized.preferences
     .map(getPreferenceClassName)
     .filter(Boolean);
   const classNames = sortClassNames(
@@ -121,30 +132,45 @@ export const deriveMasterData = ({
     preferredClassNames
   );
   const classes = classNames.map((name) => {
-    const source = classRecords.find((item) => getClassName(item) === name) || {};
+    const source = normalized.classes.find((item) => getClassName(item) === name) || {};
+    const preference = normalized.preferences.find((item) => getPreferenceClassName(item) === name);
     return {
       ...source,
       id: source.id || name,
       name,
+      streamIds: preference?.streamIds || source.streamIds || [],
+      combinedStreamGroups: preference?.combinedStreamGroups || source.combinedStreamGroups || [],
+      streams: getClassStreamGroups(preference || source, normalized.streams),
       studentCount: normalizedStudents.filter((student) => student.className === name).length,
     };
   });
-
   const subjectsByClass = classNames.reduce((acc, className) => {
-    const mapping = classSubjects.find((item) => item.className === className);
-    const mappedSubjects = Array.isArray(mapping?.subjects) ? mapping.subjects : [];
-    acc[className] = mappedSubjects.map((subjectName) => {
-      const teacher = teachers.find((item) =>
-        (item.classAssignments || []).some(
-          (assignment) => assignment.className === className && assignment.subject === subjectName
+    const mappings = normalized.subjectMappings.filter((item) => item.className === className);
+    const classSubjectNames = [...new Set(mappings.filter((mapping) => !mapping.streamId).flatMap((mapping) =>
+      Array.isArray(mapping.subjects) ? mapping.subjects : []
+    ))];
+    const resolveSubject = (subjectName, streamId = '') => {
+      const teacher = normalized.teachers.find((item) =>
+        (item.classAssignments || []).some((assignment) =>
+          assignment.className === className &&
+          assignment.subject === subjectName &&
+          (streamId
+            ? !assignment.streamId || assignment.streamId === streamId
+            : !assignment.streamId)
         )
       );
-
       return {
         subject: subjectName,
+        ...(streamId ? { streamId } : {}),
         teacherName: teacher?.name || '',
         teacherUsername: teacher?.id || teacher?.empId || '',
       };
+    };
+    acc[className] = classSubjectNames.map((subjectName) => resolveSubject(subjectName));
+    mappings.filter((mapping) => mapping.streamId).forEach((mapping) => {
+      acc[`${className}::${mapping.streamId}`] = mapping.subjects.map((subjectName) =>
+        resolveSubject(subjectName, mapping.streamId)
+      );
     });
     return acc;
   }, {});
@@ -156,12 +182,14 @@ export const deriveMasterData = ({
   return {
     classNames,
     classes,
+    classPreferences: normalized.preferences,
+    streams: normalized.streams,
     students: normalizedStudents,
-    teachers: Array.isArray(teachers) ? teachers : [],
+    teachers: normalized.teachers,
     clerks: Array.isArray(clerks) ? clerks : [],
     subjects: Array.isArray(subjects) ? subjects : [],
     globalSubjectNames,
-    classSubjects: Array.isArray(classSubjects) ? classSubjects : [],
+    classSubjects: normalized.subjectMappings,
     subjectsByClass,
   };
 };
@@ -180,17 +208,18 @@ export const useMasterData = () => {
     MASTER_NAMESPACES.classSubjects,
     []
   );
+  const [streams, setStreams, streamMeta] = useModuleState(MASTER_NAMESPACES.streams, []);
 
   const data = useMemo(
-    () => deriveMasterData({ classRecords, students, teachers, clerks, subjects, classSubjects, classPreferences }),
-    [classRecords, students, teachers, subjects, classSubjects, classPreferences, clerks]
+    () => deriveMasterData({ classRecords, students, teachers, clerks, subjects, classSubjects, classPreferences, streams }),
+    [classRecords, students, teachers, subjects, classSubjects, classPreferences, clerks, streams]
   );
 
   return {
     ...data,
     clerks: Array.isArray(clerks) ? clerks : [],
-    raw: { classPreferences, classRecords, students, teachers, clerks, subjects, classSubjects },
-    actions: { setClassPreferences, setClassRecords, setStudents, setTeachers, setClerks, setSubjects, setClassSubjects },
+    raw: { classPreferences, classRecords, students, teachers, clerks, subjects, classSubjects, streams },
+    actions: { setClassPreferences, setClassRecords, setStudents, setTeachers, setClerks, setSubjects, setClassSubjects, setStreams },
     isLoading:
       classPreferenceMeta.isLoading ||
       classMeta.isLoading ||
@@ -198,7 +227,8 @@ export const useMasterData = () => {
       teacherMeta.isLoading ||
       clerkMeta.isLoading ||
       subjectMeta.isLoading ||
-      classSubjectMeta.isLoading,
+      classSubjectMeta.isLoading ||
+      streamMeta.isLoading,
     errors: [
       classPreferenceMeta.error,
       classMeta.error,
@@ -207,6 +237,7 @@ export const useMasterData = () => {
       clerkMeta.error,
       subjectMeta.error,
       classSubjectMeta.error,
+      streamMeta.error,
     ].filter(Boolean),
   };
 };

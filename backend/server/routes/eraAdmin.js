@@ -5,6 +5,8 @@ import rateLimit from 'express-rate-limit';
 import { getPostgresPool } from '../db.js';
 import { createPasswordHash, verifyPassword } from '../utils/identity.js';
 import { attachEraBillingRoutes } from './eraBilling.js';
+import schoolSignupRoutes from './schoolSignup.js';
+import { CORE_PAGE_IDS } from '../utils/membershipPackages.js';
 
 const router = express.Router();
 const dummyPasswordHash = createPasswordHash(randomBytes(32).toString('hex'));
@@ -12,15 +14,17 @@ const DEMO_ADMIN_EMAIL = 'admin@eraphase.local';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const moduleCatalog = [
-  ['default', 'Default', 'Core school portal access.', []],
+  ['default', 'Default', 'Core school portal access.', CORE_PAGE_IDS],
+  ['ai-assistant', 'AI Assistant', 'AI-powered school assistance.', ['AI Assistant', 'AI Management', 'AI Calling Agent']],
   ['examination', 'Examination', 'Exam schedules, marks entry and report cards.', ['Examinations', 'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected', 'Report Card Management', 'Marks Management']],
   ['student-attendance', 'Student Attendance', 'Student attendance and reporting.', ['Attendance']],
   ['faculty-employee-attendance', 'Faculty & Employee Attendance', 'Staff attendance and reporting.', ['Attendance']],
-  ['employee-desk', 'Employee Desk with role management', 'Employee records and role management.', ['Employee Management', 'Employee Assignment Management', 'Roles Management']],
-  ['faculty-desk', 'Faculty Desk with subject management', 'Faculty records and subject management.', ['Teacher Management', 'Teacher Assignment', 'Subject Management']],
+  ['employee-desk', 'Employee Desk with role management', 'Employee records, payroll, and role management.', ['Employee Desk', 'Employee Management', 'Employee Assignment Management', 'Roles Management', 'Payroll Management', 'Payroll', 'Manual Payroll', 'My Salary']],
+  ['faculty-desk', 'Faculty Desk with subject management', 'Faculty records and subject management.', ['Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Teacher Profile', 'Subject Management', 'Payroll Management', 'Payroll']],
   ['stock-management', 'Stock Management', 'Inventory, suppliers and stock transactions.', ['Stock Dashboard', 'Stock Item Register', 'Stock Categories', 'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger']],
   ['hostel-management', 'Hostel Management', 'Hostels, rooms and resident records.', ['Hostel Dashboard', 'Hostel Register', 'Room Management', 'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger']],
   ['library-management', 'Library Management', 'Book catalogue, circulation and members.', ['Library Dashboard', 'Book Catalogue', 'Library Members', 'Issue & Return', 'Circulation Ledger', 'Fine Management', 'Library Settings']],
+  ['transport-management', 'Transport Management', 'School transport, vehicles, routes, and student assignments.', ['Transportation Desk', 'Transport Students']],
 ];
 const legacyModuleAliases = {
   'student-management': ['default'],
@@ -193,6 +197,7 @@ export const ensureEraAdminSchema = async () => {
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS assigned_module_ids TEXT[] NOT NULL DEFAULT '{}';
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS admin_activated_at TIMESTAMPTZ;
+    ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS membership_required BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE public.era_schools DROP CONSTRAINT IF EXISTS era_schools_database_status_check;
     ALTER TABLE public.era_schools DROP COLUMN IF EXISTS database_status;
     ALTER TABLE public.era_schools DROP COLUMN IF EXISTS tenant_db_name;
@@ -224,6 +229,89 @@ export const ensureEraAdminSchema = async () => {
       ON public.era_academic_sessions (school_id, lower(name));
     CREATE UNIQUE INDEX IF NOT EXISTS era_academic_sessions_current_idx
       ON public.era_academic_sessions (school_id) WHERE is_current = TRUE;
+
+    CREATE TABLE IF NOT EXISTS public.era_school_memberships (
+      id UUID PRIMARY KEY,
+      school_id UUID NOT NULL REFERENCES public.era_schools(id) ON DELETE CASCADE,
+      academic_session_id UUID REFERENCES public.era_academic_sessions(id) ON DELETE SET NULL,
+      session_name TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      module_ids TEXT[] NOT NULL,
+      amount_paise BIGINT NOT NULL CHECK (amount_paise >= 0),
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled')),
+      razorpay_order_id TEXT UNIQUE,
+      razorpay_payment_id TEXT UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      paid_at TIMESTAMPTZ
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS era_school_memberships_session_name_ci_idx
+      ON public.era_school_memberships (school_id, lower(session_name));
+    CREATE INDEX IF NOT EXISTS era_school_memberships_active_idx
+      ON public.era_school_memberships (school_id, academic_session_id, status);
+
+    CREATE TABLE IF NOT EXISTS public.era_school_signup_orders (
+      id UUID PRIMARY KEY,
+      school_name TEXT NOT NULL,
+      admin_name TEXT NOT NULL,
+      admin_email TEXT NOT NULL,
+      admin_phone TEXT NOT NULL,
+      city TEXT NOT NULL,
+      state TEXT NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      admin_username TEXT NOT NULL,
+      school_code TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      session_name TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      module_ids TEXT[] NOT NULL,
+      amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+      razorpay_order_id TEXT NOT NULL UNIQUE,
+      razorpay_payment_id TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'paid', 'expired')),
+      school_id UUID REFERENCES public.era_schools(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      paid_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS era_school_signup_orders_email_idx
+      ON public.era_school_signup_orders (lower(admin_email), status, created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS era_school_signup_orders_pending_email_idx
+      ON public.era_school_signup_orders (lower(admin_email))
+      WHERE status = 'created';
+
+    CREATE TABLE IF NOT EXISTS public.era_school_signup_handoffs (
+      id UUID PRIMARY KEY,
+      signup_order_id UUID NOT NULL REFERENCES public.era_school_signup_orders(id) ON DELETE CASCADE,
+      school_id UUID NOT NULL REFERENCES public.era_schools(id) ON DELETE CASCADE,
+      username TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS era_school_signup_handoffs_order_idx
+      ON public.era_school_signup_handoffs (signup_order_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS public.era_school_membership_orders (
+      id UUID PRIMARY KEY,
+      school_id UUID NOT NULL REFERENCES public.era_schools(id) ON DELETE CASCADE,
+      session_name TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      module_ids TEXT[] NOT NULL,
+      amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+      razorpay_order_id TEXT NOT NULL UNIQUE,
+      razorpay_payment_id TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'paid', 'used', 'expired')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      paid_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS era_school_membership_orders_school_idx
+      ON public.era_school_membership_orders (school_id, status, created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS era_school_membership_orders_open_session_idx
+      ON public.era_school_membership_orders (school_id, lower(session_name))
+      WHERE status IN ('created', 'paid');
 
     CREATE TABLE IF NOT EXISTS public.era_school_activation_tokens (
       id UUID PRIMARY KEY,
@@ -372,6 +460,8 @@ router.get('/modules', async (_request, response, next) => {
     next(error);
   }
 });
+
+router.use('/signup', schoolSignupRoutes);
 
 router.post('/setup', setupLimiter, async (request, response, next) => {
   const displayName = normalizeString(request.body?.displayName, 100);

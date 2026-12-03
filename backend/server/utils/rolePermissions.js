@@ -5,6 +5,11 @@ export const DESIGNATIONS_NAMESPACE = 'admin-employee-designations';
 
 const lockedEmployeePages = new Set([
   'Admin Management',
+  'Complaint Board',
+  'Reception Desk',
+  'Gate Pass',
+  'Enquiry Form',
+  'Integration Settings',
   'Roles Management',
   'Users Management',
   'Employee Assignment Management',
@@ -12,9 +17,12 @@ const lockedEmployeePages = new Set([
 ]);
 
 const moduleStatePage = (namespace) => {
+  if (namespace === 'admin-reception-gate-passes') return ['Gate Pass'];
+  if (namespace === 'admin-reception-enquiries') return ['Enquiry Form'];
   if (/^admin-class-management/.test(namespace)) {
     return [
       'Class Management',
+      'Complaint Board',
       'Class Preferences',
       'Student Management',
       'Student Assigning',
@@ -95,7 +103,7 @@ const getPermissionPagesForRequest = (request) => {
     'meetings': 'Meetings',
     'notices': 'Notices',
     'notifications': 'Notices',
-    'payroll': 'Manual Payroll',
+    'payroll': 'Payroll',
     'search': 'Dashboard',
     'stock': 'Stock Dashboard',
     'library': 'Library Dashboard',
@@ -197,6 +205,7 @@ const getPermissionPagesForRequest = (request) => {
 
   if (area === 'ai' && segments[0] === 'assistant') return ['AI Assistant'];
   if (area === 'ai') return ['AI Assistant'];
+  if (area === 'payroll') return ['Payroll', 'Manual Payroll'];
   if (area === 'admin') return ['Settings'];
   return areaPages[area] ? [areaPages[area]] : [];
 };
@@ -214,6 +223,8 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Manual Payroll': 'Payroll',
   };
   const parentByPage = {
+    'Gate Pass': 'Reception Desk',
+    'Enquiry Form': 'Reception Desk',
     'Class Management': 'Class Desk',
     'Class Preferences': 'Class Desk',
     'Section Management': 'Class Desk',
@@ -239,11 +250,14 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Room Allocation': 'Hostel Management',
     'Hostel Attendance': 'Hostel Management',
     'Hostel Ledger': 'Hostel Management',
-    'Finance Dashboard': 'Finance and Payroll Module',
-    'Manual Finance': 'Finance and Payroll Module',
-    'Manual Payroll': 'Finance and Payroll Module',
-    'Online Fee Payments': 'Finance and Payroll Module',
-    'Payment Transactions': 'Finance and Payroll Module',
+    'Finance Dashboard': 'Finance Desk',
+    'Manual Finance': 'Finance Desk',
+    'Online Fee Payments': 'Finance Desk',
+    'Payment Transactions': 'Finance Desk',
+    'Finance': 'Finance Desk',
+    'Payroll Management': 'Payroll Desk',
+    Payroll: 'Payroll Desk',
+    'Manual Payroll': 'Payroll Desk',
     'Clerk Management': 'Clerk Desk',
     'Exam Creation': 'Examination Desk',
     'Paper Creation': 'Examination Desk',

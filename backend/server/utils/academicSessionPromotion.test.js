@@ -69,3 +69,46 @@ test('reports students whose classes are missing from the configured sequence', 
 
   assert.deepEqual(result.unmappedClassNames, ['Unconfigured Class']);
 });
+
+test('promotes stream students into one grade and preserves stream when the next grade offers it', () => {
+  const result = promoteStudentRoster(
+    [{
+      id: 'S-1',
+      class: 'Class 11 - PCM',
+      className: 'Class 11 - PCM',
+      rawProfile: { targetClass: 'Class 11 - PCM' },
+    }],
+    [
+      { name: 'Class 11', streamIds: ['pcm', 'pcb'] },
+      { name: 'Class 12', streamIds: ['pcm', 'pcb'] },
+    ],
+    [
+      { name: 'Class 11 - PCM' },
+      { name: 'Class 11 - PCB' },
+      { name: 'Class 12 - PCM' },
+      { name: 'Class 12 - PCB' },
+    ],
+    [{ id: 'pcm', name: 'PCM' }, { id: 'pcb', name: 'PCB' }]
+  );
+
+  assert.equal(result.promotedCount, 1);
+  assert.equal(result.students[0].class, 'Class 12');
+  assert.equal(result.students[0].streamId, 'pcm');
+  assert.equal(result.students[0].streamSelectionPending, undefined);
+});
+
+test('marks newly promoted students for stream selection when the target grade has streams', () => {
+  const result = promoteStudentRoster(
+    [{ id: 'S-1', class: 'Class 10', className: 'Class 10' }],
+    [
+      { name: 'Class 10' },
+      { name: 'Class 11', streamIds: ['pcm', 'pcb'] },
+    ],
+    [{ name: 'Class 10' }, { name: 'Class 11' }],
+    [{ id: 'pcm', name: 'PCM' }, { id: 'pcb', name: 'PCB' }]
+  );
+
+  assert.equal(result.students[0].class, 'Class 11');
+  assert.equal(result.students[0].streamSelectionPending, true);
+  assert.equal(result.students[0].previousClassName, 'Class 10');
+});

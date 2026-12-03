@@ -3,11 +3,11 @@ import Header from '../components/common/Header';
 import Sidebar from '../components/common/Sidebar';
 import AuroraBackground from '../components/common/AuroraBackground';
 
-const ClerkLayout = ({ children, session, onLogout, onPageChange, onStudentChange, currentActive }) => {
+const ClerkLayout = ({ children, session, onLogout, onPageChange, onStudentChange, currentActive, lockedPageIds = [] }) => {
   return (
     <div className="flex h-screen w-full max-w-full overflow-hidden font-sans relative">
       <AuroraBackground />
-      <Sidebar currentActive={currentActive} onPageChange={onPageChange} role="clerk" session={session} />
+      <Sidebar currentActive={currentActive} onPageChange={onPageChange} role="clerk" session={session} lockedPageIds={lockedPageIds} />
       <div className="min-w-0 flex-1 flex flex-col h-full overflow-hidden">
         <Header
           session={session}

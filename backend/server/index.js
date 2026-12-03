@@ -8,7 +8,9 @@ import './utils/loadEnv.js';
 import academicCalendarRoutes from './routes/academicCalendar.js';
 import adminResetRoutes from './routes/adminReset.js';
 import aiRoutes from './routes/ai.js';
+import aiCallingRoutes from './routes/aiCalling.js';
 import assistantRoutes from './routes/assistant.js';
+import communicationIntegrationRoutes from './routes/communicationIntegrations.js';
 import classInfoRoutes from './routes/classInfo.js';
 import applicationRoutes from './routes/applications.js';
 import assignmentRoutes from './routes/assignments.js';
@@ -20,6 +22,10 @@ import eventRoutes from './routes/events.js';
 import feesRoutes from './routes/fees.js';
 import paymentRoutes from './routes/payments.js';
 import eraAdminRoutes, { ensureEraAdminSchema } from './routes/eraAdmin.js';
+import eraPhaseAdministratorRoutes, {
+  auditSuperAdminImpersonation,
+  ensureEraPhaseAdministratorSchema,
+} from './routes/eraPhaseAdministrator.js';
 import eraSchoolModulesRoutes from './routes/eraSchoolModules.js';
 import eraSupportRoutes from './routes/eraSupport.js';
 import gmailRoutes from './routes/gmail.js';
@@ -56,6 +62,7 @@ import academicSessionRoutes from './routes/academicSessions.js';
 import { desktopPublicRoutes, ensureDesktopRegistrySchema } from './routes/desktopRegistry.js';
 import desktopLocalRoutes from './routes/desktopLocal.js';
 import { desktopAccessGuard, desktopLicenseManager, isLicensedDesktop } from './utils/desktopLicense.js';
+import { enforceModuleMembership } from './middleware/membershipAccess.js';
 
 const app = express();
 const server = createServer(app);
@@ -66,11 +73,14 @@ const normalizeOrigin = (origin = '') => String(origin).trim().replace(/\/+$/, '
 
 const localDevOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const eraAdminOrigin = normalizeOrigin(process.env.ERA_ADMIN_ORIGIN || '');
+const eraSchoolOrigin = normalizeOrigin(
+  process.env.ERA_SCHOOL_ORIGIN || process.env.CLIENT_ORIGIN || ''
+);
 const configuredCorsOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
   .split(',')
   .map(normalizeOrigin)
   .filter(Boolean);
-const allowedOrigins = new Set([eraAdminOrigin, ...configuredCorsOrigins].filter(Boolean));
+const allowedOrigins = new Set([eraAdminOrigin, eraSchoolOrigin, ...configuredCorsOrigins].filter(Boolean));
 const isAllowedOrigin = (origin) =>
   !origin ||
   localDevOriginPattern.test(normalizeOrigin(origin)) ||
@@ -193,16 +203,22 @@ app.use('/api/desktop', desktopLocalRoutes);
 app.use('/api/desktop-license', desktopPublicRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/era-admin', eraAdminRoutes);
-app.use('/api', optionalAuth, academicSessionMiddleware);
+app.use('/api/era-phase-administrator', eraPhaseAdministratorRoutes);
+app.use('/api', optionalAuth);
+app.use('/api', auditSuperAdminImpersonation);
+app.use('/api', academicSessionMiddleware);
 app.use('/api/auth', authRoutes);
 app.use('/api', requireAuth);
+app.use('/api', enforceModuleMembership);
 app.use('/api', enforceDesignationPermissions);
 app.use('/api/academic-sessions', academicSessionRoutes);
 app.use('/api/era-support', eraSupportRoutes);
 app.use('/api/era-school', eraSchoolModulesRoutes);
 app.use('/api/academic-calendar', academicCalendarRoutes);
 app.use('/api/ai/assistant', assistantRoutes);
+app.use('/api/ai-calling', aiCallingRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/communication-integrations', communicationIntegrationRoutes);
 app.use('/api/class-info', classInfoRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/assignments', assignmentRoutes);
@@ -266,16 +282,22 @@ app.use((error, request, response, next) => {
     statusCode,
     errorName: error.name,
     errorCode: error.code,
+    providerStatus: error.providerStatus,
   });
 
   response.status(statusCode).json({
-    message: isCorsError ? 'Origin is not allowed by CORS policy.' : 'Internal server error.',
+    message: isCorsError
+      ? 'Origin is not allowed by CORS policy.'
+      : error.exposeToClient
+        ? error.message
+        : 'Internal server error.',
   });
 });
 
 await ensureEraAdminSchema();
 await connectPostgres();
 await ensureSharedSchoolSchema();
+await ensureEraPhaseAdministratorSchema();
 await ensureDesktopRegistrySchema();
 if (isLicensedDesktop()) {
   // Revoke live sockets at expiry even while no HTTP requests are being made.

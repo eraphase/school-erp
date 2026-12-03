@@ -330,6 +330,9 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
     students: masterStudents,
     teachers: masterTeachers,
     subjectsByClass: masterSubjectsByClass,
+    classPreferences: masterClassPreferences,
+    streams: masterStreams,
+    classSubjects: masterClassSubjects,
   } = masterData;
   const activeStudentProfile = role === 'student' ? getActiveStudentProfile(session) : null;
   const studentAdmissionNumber = activeStudentProfile?.admissionNumber || '';
@@ -386,8 +389,11 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
       students: masterStudents,
       teachers: masterTeachers,
       subjectsByClass: masterSubjectsByClass,
+      classPreferences: masterClassPreferences,
+      streams: masterStreams,
+      classSubjects: masterClassSubjects,
     });
-  }, [masterClassNames, masterStudents, masterTeachers, masterSubjectsByClass]);
+  }, [masterClassNames, masterStudents, masterTeachers, masterSubjectsByClass, masterClassPreferences, masterStreams, masterClassSubjects]);
 
   const actor = useMemo(() => getActor(role, session), [role, session]);
 
@@ -1864,7 +1870,7 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
   }, [availableSubjects, subject]);
 
   useEffect(() => {
-    const roster = getStudentsForClass(className);
+    const roster = getStudentsForClass(className, subject);
     const record = state.marks.find(
       (item) => item.examId === examId && item.className === className && item.subject === subject
     );

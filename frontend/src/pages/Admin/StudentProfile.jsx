@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getStoredSession } from '../../components/common/auth';
 import { 
   ArrowLeft, User, Phone, MapPin, Calendar,
-  FileText, BarChart3, GraduationCap, Download, Eye, PlusCircle, Save, UploadCloud, Camera, CreditCard, Users, Lock
+  FileText, BarChart3, GraduationCap, Download, Eye, PlusCircle, Save, UploadCloud, Camera, CreditCard, Users, Lock,
+  MessageSquareText,
 } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { API_BASE_URL, getAuthToken } from '../../components/common/api';
@@ -230,6 +231,7 @@ const StudentProfile = ({ studentContext, onBack }) => {
   const canViewFinance = getStoredSession()?.role === 'admin';
 
   const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
+  const [complaintRecords] = useModuleState('admin-student-complaints', []);
   const [roleDocuments] = useModuleState('admin-document-requirements', { Student: [] });
   const [financeRecords] = useModuleState('admin-finance-class-ledgers', []);
   const [examinationState, setExaminationState] = useState(() => readExaminationState());
@@ -292,6 +294,9 @@ const StudentProfile = ({ studentContext, onBack }) => {
     documents: matchedStudent.documents || matchedStudent.rawProfile?.documents || [],
     photoDataUrl: matchedStudent.photoDataUrl || matchedStudent.rawProfile?.photoDataUrl || '',
   };
+  const studentComplaintRecords = (Array.isArray(complaintRecords) ? complaintRecords : [])
+    .filter((complaint) => String(complaint.studentId || '') === String(profileData.admissionNumber || ''))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   const classSnapshot = getClassSnapshot(matchedStudent, selectedClassName);
   const liveAttendance = liveAttendanceLogs.reduce(
     (acc, log) => {
@@ -881,6 +886,12 @@ const StudentProfile = ({ studentContext, onBack }) => {
             >
               <FileText className="w-3.5 h-3.5" /> Document Vault
             </button>
+            <button
+              onClick={() => setActiveTab('complaints')}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl transition-all ${activeTab === 'complaints' ? 'btn-primary' : 'text-slate-500 hover:bg-white/70'}`}
+            >
+              <MessageSquareText className="w-3.5 h-3.5" /> Complaints
+            </button>
             {canViewFinance && (
               <button
                 onClick={() => setActiveTab('finance')}
@@ -1263,6 +1274,52 @@ const StudentProfile = ({ studentContext, onBack }) => {
                     <Save className="w-3.5 h-3.5" /> Save Documents
                   </button>
                 </div>
+              </div>
+            )}
+
+            {activeTab === 'complaints' && (
+              <div className="space-y-4 animate-fadeIn text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100/80 pb-2">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">Student Complaint History</h4>
+                    <p className="mt-1 text-slate-500">Complaints recorded for {profileData.studentName}, newest first.</p>
+                  </div>
+                  <span className="rounded-full bg-indigo-50 px-3 py-1 font-bold text-indigo-700">
+                    {studentComplaintRecords.length} record{studentComplaintRecords.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {studentComplaintRecords.map((complaint) => (
+                  <article key={complaint.id} className="glass-soft space-y-3 rounded-2xl p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-black text-indigo-700">
+                          {complaint.title || 'Complaint'}
+                        </span>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{complaint.description}</p>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-semibold text-slate-500">
+                        {complaint.createdAt
+                          ? new Date(complaint.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                          : 'Date unavailable'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">Recorded by {complaint.createdBy || 'School staff'}</p>
+                    {Object.keys(complaint.deliveries || {}).length > 0 && (
+                      <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-2">
+                        {Object.entries(complaint.deliveries || {}).map(([channel, delivery]) => (
+                          <span key={channel} className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${delivery.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                            {channel === 'app' ? 'App' : channel.toUpperCase()}: {delivery.status}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+                {!studentComplaintRecords.length && (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 py-12 text-center text-xs font-medium text-slate-500">
+                    No complaints recorded for this student.
+                  </div>
+                )}
               </div>
             )}
 

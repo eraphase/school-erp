@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { BookOpen, Plus, Trash2, Layers, CheckCircle2, BookmarkPlus, X, Pencil, Save } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
+import { getClassStreamIds } from '../../components/common/classStreams';
 
 const SubjectManagement = () => {
-  const { classNames } = useMasterData();
+  const { classNames, classPreferences, streams } = useMasterData();
   // Master Subject Pool (The Institution's Global Subject Registry)
   const [globalSubjects, setGlobalSubjects] = useModuleState('admin-subjects-global', []);
 
@@ -15,7 +16,11 @@ const SubjectManagement = () => {
   // UI Interactive Form States
   const [newSubject, setNewSubject] = useState({ name: '', code: '' });
   const [editingSubjectId, setEditingSubjectId] = useState('');
-  const [mappingForm, setMappingForm] = useState({ targetClass: '', selectedSubject: '' });
+  const [mappingForm, setMappingForm] = useState({
+    targetClass: '',
+    targetStreamId: '',
+    selectedSubject: '',
+  });
 
   // ACTION 1: CREATE OR UPDATE A GLOBAL SUBJECT ENTRY
   const handleSaveSubject = (e) => {
@@ -97,27 +102,36 @@ const SubjectManagement = () => {
   // ACTION 2: ASSIGN SUBJECT TO A TARGET CLASS
   const handleAssignSubjectToClass = (e) => {
     e.preventDefault();
-    const { targetClass, selectedSubject } = mappingForm;
-    if (!targetClass || !selectedSubject) {
-      alert('Select both class and subject before assigning.');
+    const { targetClass, targetStreamId, selectedSubject } = mappingForm;
+    const preference = classPreferences.find((item) => item.name === targetClass);
+    const streamIds = getClassStreamIds(preference, streams);
+    if (!targetClass || !selectedSubject || (streamIds.length && !targetStreamId)) {
+      alert('Select the class, stream, and subject before assigning.');
       return;
     }
+    const stream = streams.find((item) => item.id === targetStreamId);
 
     setClassSubjectMapping(prev => {
-      const existing = prev.find((item) => item.className === targetClass);
+      const existing = prev.find((item) =>
+        item.className === targetClass && (item.streamId || '') === targetStreamId
+      );
       if (!existing) {
-        alert(`Assigned "${selectedSubject}" to ${targetClass} successfully.`);
-        return [...prev, { className: targetClass, subjects: [selectedSubject] }];
+        alert(`Assigned "${selectedSubject}" to ${targetClass}${stream ? ` - ${stream.name}` : ''} successfully.`);
+        return [...prev, {
+          className: targetClass,
+          ...(stream ? { streamId: stream.id, streamName: stream.name } : {}),
+          subjects: [selectedSubject],
+        }];
       }
 
       return prev.map(item => {
-        if (item.className === targetClass) {
+        if (item.className === targetClass && (item.streamId || '') === targetStreamId) {
           // Check if subject is already assigned to this specific class
           if (item.subjects.includes(selectedSubject)) {
-            alert(`"${selectedSubject}" is already mapped inside ${targetClass} routine parameters.`);
+            alert(`"${selectedSubject}" is already mapped inside ${targetClass}${stream ? ` - ${stream.name}` : ''}.`);
             return item;
           }
-          alert(`Assigned "${selectedSubject}" to ${targetClass} successfully.`);
+          alert(`Assigned "${selectedSubject}" to ${targetClass}${stream ? ` - ${stream.name}` : ''} successfully.`);
           return { ...item, subjects: [...item.subjects, selectedSubject] };
         }
         return item;
@@ -126,17 +140,42 @@ const SubjectManagement = () => {
   };
 
   // ACTION 3: REVOKE/UNASSIGN SUBJECT FROM A SPECIFIC CLASS
-  const handleUnassignSubject = (className, subjectName) => {
-    const confirmRevoke = window.confirm(`⚠️ Remove "${subjectName}" tracking from ${className}?`);
+  const handleUnassignSubject = (className, subjectName, streamId = '') => {
+    const stream = streams.find((item) => item.id === streamId);
+    const scope = stream ? `${className} - ${stream.name}` : className;
+    const confirmRevoke = window.confirm(`⚠️ Remove "${subjectName}" tracking from ${scope}?`);
     if (confirmRevoke) {
       setClassSubjectMapping(prev => prev.map(item => {
-        if (item.className === className) {
+        if (item.className === className && (item.streamId || '') === streamId) {
           return { ...item, subjects: item.subjects.filter(s => s !== subjectName) };
         }
         return item;
       }));
     }
   };
+
+  const renderSubjectMapping = (className, mapping, streamId = '') => (
+    mapping?.subjects?.length ? (
+      <div className="flex flex-wrap gap-1.5 pt-1">
+        {mapping.subjects.map((subjectName) => (
+          <span
+            key={subjectName}
+            className="text-[10px] glass-soft text-slate-900 font-bold pl-2.5 pr-1.5 py-1 rounded-lg flex items-center gap-1 transition-all group/tag hover:border-red-300"
+          >
+            {subjectName}
+            <button
+              type="button"
+              onClick={() => handleUnassignSubject(className, subjectName, streamId)}
+              className="p-0.5 rounded hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors"
+              title="Unlink Subject"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+    ) : <p className="text-[11px] text-slate-500 italic font-semibold pt-1">No subjects mapped.</p>
+  );
 
   // ACTION 4: PURGE SUBJECT COMPLETELY FROM GLOBAL REGISTRY
   const handlePurgeGlobalSubject = (id, name) => {
@@ -264,11 +303,15 @@ const SubjectManagement = () => {
 
             <form onSubmit={handleAssignSubjectToClass} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs font-bold text-slate-900">
 
-              <div className="sm:col-span-5 flex flex-col gap-1">
+              <div className="sm:col-span-4 flex flex-col gap-1">
                 <label className="text-slate-500">Target Classroom Node</label>
                 <select
                   value={mappingForm.targetClass}
-                  onChange={(e) => setMappingForm(prev => ({ ...prev, targetClass: e.target.value }))}
+                  onChange={(e) => setMappingForm((prev) => ({
+                    ...prev,
+                    targetClass: e.target.value,
+                    targetStreamId: '',
+                  }))}
                   className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
                 >
                   <option value="">Select class</option>
@@ -278,7 +321,31 @@ const SubjectManagement = () => {
                 </select>
               </div>
 
-              <div className="sm:col-span-5 flex flex-col gap-1">
+              {(() => {
+                const preference = classPreferences.find((item) => item.name === mappingForm.targetClass);
+                const streamIds = getClassStreamIds(preference, streams);
+                return streamIds.length ? (
+                  <div className="sm:col-span-3 flex flex-col gap-1">
+                    <label className="text-slate-500">Target Stream</label>
+                    <select
+                      required
+                      value={mappingForm.targetStreamId}
+                      onChange={(e) => setMappingForm((prev) => ({
+                        ...prev,
+                        targetStreamId: e.target.value,
+                      }))}
+                      className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                    >
+                      <option value="">Select stream</option>
+                      {streams.filter((stream) => streamIds.includes(stream.id)).map((stream) => (
+                        <option key={stream.id} value={stream.id}>{stream.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null;
+              })()}
+
+              <div className="sm:col-span-4 flex flex-col gap-1">
                 <label className="text-slate-500">Select Subject Asset to Allocate</label>
                 <select
                   value={mappingForm.selectedSubject}
@@ -292,7 +359,7 @@ const SubjectManagement = () => {
                 </select>
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-1">
                 <button
                   type="submit"
                   disabled={globalSubjects.length === 0}
@@ -307,46 +374,46 @@ const SubjectManagement = () => {
 
           {/* CLASSROOM ALLOCATION BLUEPRINT INTERVIEW DISPLAY */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {classNames.map((className) => classSubjectMapping.find((item) => item.className === className) || { className, subjects: [] }).map((item) => (
-              <div key={item.className} className="glass-card glass-hover rounded-3xl p-5 flex flex-col justify-between min-h-[140px] transition-all">
-
-                <div className="space-y-3">
-                  {/* Class Identity Label */}
+            {classNames.map((className) => {
+              const preference = classPreferences.find((item) => item.name === className);
+              const streamIds = getClassStreamIds(preference, streams);
+              const classWideMapping = classSubjectMapping.find(
+                (item) => item.className === className && !item.streamId
+              ) || { subjects: [] };
+              return (
+                <div key={className} className="glass-card glass-hover rounded-3xl p-5 space-y-4 min-h-[140px] transition-all">
                   <div className="flex items-center gap-1.5 border-b border-slate-100/80 pb-2">
                     <Layers className="w-4 h-4 text-slate-500" />
-                    <h4 className="text-sm font-black text-slate-900">{item.className}</h4>
+                    <h4 className="text-sm font-black text-slate-900">{className}</h4>
                     <span className="ml-auto font-mono text-[9px] bg-white/50 text-slate-500 font-black px-2 py-0.5 rounded-md">
-                      {item.subjects.length} Core Channels
+                      {streamIds.length ? `${streamIds.length} streams` : `${classWideMapping.subjects.length} subjects`}
                     </span>
                   </div>
-
-                  {/* Render Mapped Subject Tags inside the class container */}
-                  {item.subjects.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 italic font-semibold pt-1">No active courses linked to this grade node.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {item.subjects.map((subj) => (
-                        <span
-                          key={subj}
-                          className="text-[10px] glass-soft text-slate-900 font-bold pl-2.5 pr-1.5 py-1 rounded-lg flex items-center gap-1 transition-all group/tag hover:border-red-300"
-                        >
-                          {subj}
-                          <button
-                            type="button"
-                            onClick={() => handleUnassignSubject(item.className, subj)}
-                            className="p-0.5 rounded hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors"
-                            title="Unlink Subject"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      ))}
+                  {streamIds.length ? (
+                    <div className="space-y-3">
+                      {classWideMapping.subjects.length > 0 && (
+                        <section>
+                          <h5 className="text-[10px] font-black uppercase text-slate-500">Shared across streams</h5>
+                          {renderSubjectMapping(className, classWideMapping)}
+                        </section>
+                      )}
+                      {streamIds.map((streamId) => {
+                        const stream = streams.find((item) => item.id === streamId);
+                        const mapping = classSubjectMapping.find(
+                          (item) => item.className === className && item.streamId === streamId
+                        ) || { subjects: [] };
+                        return (
+                          <section key={streamId}>
+                            <h5 className="text-[10px] font-black uppercase text-indigo-600">{stream?.name || 'Stream'}</h5>
+                            {renderSubjectMapping(className, mapping, streamId)}
+                          </section>
+                        );
+                      })}
                     </div>
-                  )}
+                  ) : renderSubjectMapping(className, classWideMapping)}
                 </div>
-
-              </div>
-            ))}
+              );
+            })}
           </div>
 
         </div>

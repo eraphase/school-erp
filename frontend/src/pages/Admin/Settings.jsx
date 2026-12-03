@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   IS_DESKTOP_BUILD,
-  IS_SUBSCRIPTION_DESKTOP_BUILD,
 } from '../../components/common/runtimeMode';
 import {
   AlertTriangle,
@@ -22,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import AcademicSessionRenewal from '../../components/common/AcademicSessionRenewal';
 import DefaultLogo from '../../assets/logo.png';
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import {
@@ -98,7 +98,6 @@ const Settings = ({ onLogout } = {}) => {
   const [selectedAcademicSessionId, setSelectedAcademicSessionId] = useState('');
   const [academicSchoolId, setAcademicSchoolId] = useState('');
   const [sessionName, setSessionName] = useState('');
-  const [nextSessionName, setNextSessionName] = useState('');
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sessionError, setSessionError] = useState('');
   const [sessionMessage, setSessionMessage] = useState('');
@@ -176,30 +175,6 @@ const Settings = ({ onLogout } = {}) => {
     } catch (error) {
       setSessionError(error.message || 'Session name could not be updated.');
     } finally {
-      setSessionLoading(false);
-    }
-  };
-
-  const handleNextSession = async (event) => {
-    event.preventDefault();
-    if (!nextSessionName.trim()) return;
-    if (!window.confirm(
-      `Move to ${nextSessionName.trim()}? Students will advance one class with their sections. Students marked Repeat Class will stay in their current class, and that checkbox will be cleared. Students in the highest class will remain saved in the previous session and will not be copied to the new roster.`
-    )) return;
-    setSessionLoading(true);
-    setSessionError('');
-    setSessionMessage('');
-    try {
-      const result = await apiFetch('/academic-sessions/next', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: nextSessionName }),
-      });
-      if (result.warning) window.alert(result.warning);
-      localStorage.removeItem(ACADEMIC_SESSION_STORAGE_KEY);
-      window.location.reload();
-    } catch (error) {
-      setSessionError(error.message || 'Next session could not be created.');
       setSessionLoading(false);
     }
   };
@@ -428,38 +403,9 @@ const Settings = ({ onLogout } = {}) => {
             </form>
 
             {selectedAcademicSessionId === currentAcademicSessionId && (
-              <form onSubmit={handleNextSession} className="space-y-2 border-t border-slate-200 pt-4">
-                <label htmlFor="next-academic-session-name" className="block text-xs font-black text-slate-800">
-                  Move to next session
-                </label>
-                <p className="text-[10px] leading-relaxed text-slate-500">
-                  Students advance one class while keeping their section. Students marked Repeat Class stay in the same class, and the flag is cleared. Students in the highest class remain saved in the previous session and are not carried into the new roster.
-                </p>
-                {IS_SUBSCRIPTION_DESKTOP_BUILD && (
-                  <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-indigo-900">
-                    Desktop sessions can move only while connected to the internet. Era Phase must freshly verify this installation’s licence before any session or student data is changed.
-                  </p>
-                )}
-                <div className="flex gap-2">
-                  <input
-                    id="next-academic-session-name"
-                    value={nextSessionName}
-                    onChange={(event) => setNextSessionName(event.target.value)}
-                    maxLength={60}
-                    required
-                    placeholder="e.g. 2027-28"
-                    className="min-w-0 flex-1 rounded-xl border border-white/80 bg-white/70 p-3 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sessionLoading || !nextSessionName.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-white hover:bg-indigo-500 disabled:opacity-50"
-                  >
-                    {sessionLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                    Move
-                  </button>
-                </div>
-              </form>
+              <div className="border-t border-slate-200 pt-4">
+                <AcademicSessionRenewal />
+              </div>
             )}
           </section>
 

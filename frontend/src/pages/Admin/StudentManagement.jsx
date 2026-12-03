@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData, sortClassNames } from '../../components/common/masterData';
+import { assignStreamRollNumbers, getClassStreamIds } from '../../components/common/classStreams';
 import { exportRosterData } from '../../components/common/rosterExport';
 
 const normalizeCell = (value) => String(value || '').trim();
@@ -87,7 +88,7 @@ const buildStudentRecord = (row, selectedClassView) => {
     fatherName: rawProfile.fatherName,
     motherName: rawProfile.motherName,
     guardianName: rawProfile.guardianName,
-    guardianPhone: rawProfile.guardianMobile || rawProfile.mobileNo,
+    guardianPhone: rawProfile.guardianMobile,
     guardianEmail: rawProfile.email,
     address: rawProfile.permAddress || rawProfile.tempAddress,
     paidFees: normalizeAmount(row.paidFees || row.collectedFees || row.feesPaid),
@@ -180,8 +181,11 @@ const withRollNo = (student, rollNo) => ({
 // students re-sequences each class from scratch. `onlyClass` limits the rewrite
 // to a single class (others untouched). Students with no class share an
 // "Unassigned" bucket that is also sequenced.
-const assignRollNumbersByClass = (students, onlyClass = null) => {
+const assignRollNumbersByClass = (students, onlyClass = null, classPreferences = [], streams = []) => {
   const list = Array.isArray(students) ? students : [];
+  const streamPreferences = (Array.isArray(classPreferences) ? classPreferences : [])
+    .filter((preference) => getClassStreamIds(preference, streams).length > 0);
+  const streamClassNames = new Set(streamPreferences.map((preference) => preference.name));
 
   // Group student indices by class bucket.
   const buckets = new Map();
@@ -194,6 +198,7 @@ const assignRollNumbersByClass = (students, onlyClass = null) => {
   const rollByIndex = new Map();
   buckets.forEach((indices, key) => {
     if (onlyClass && key !== onlyClass) return;
+    if (streamClassNames.has(key)) return;
     const sorted = [...indices].sort((a, b) => {
       const nameA = studentDisplayName(list[a]).trim().toLowerCase();
       const nameB = studentDisplayName(list[b]).trim().toLowerCase();
@@ -206,9 +211,15 @@ const assignRollNumbersByClass = (students, onlyClass = null) => {
     });
   });
 
-  return list.map((student, index) =>
+  let updatedStudents = list.map((student, index) =>
     rollByIndex.has(index) ? withRollNo(student, rollByIndex.get(index)) : student
   );
+  streamPreferences
+    .filter((preference) => !onlyClass || preference.name === onlyClass)
+    .forEach((preference) => {
+      updatedStudents = assignStreamRollNumbers(updatedStudents, preference.name, preference, streams);
+    });
+  return updatedStudents;
 };
 
 const StudentManagement = ({ setActivePage }) => {
@@ -218,7 +229,12 @@ const StudentManagement = ({ setActivePage }) => {
   // Active Structural Pool
   const [classCards] = useModuleState('admin-student-management-class-cards', []);
   const [managedClasses] = useModuleState('admin-class-management-classes', []);
-  const { classes: derivedClasses, classNames } = useMasterData();
+  const {
+    classes: derivedClasses,
+    classNames,
+    classPreferences,
+    streams,
+  } = useMasterData();
 
   // Updated Roster Pool matching Student Assigning parameters exactly
   const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
@@ -241,30 +257,38 @@ const StudentManagement = ({ setActivePage }) => {
     if (!selectedClassView) return [];
 
     // Step 1: Filter array subset by class context allocation
-    let filteredList = studentsDb.filter(student => student.class === selectedClassView);
+    let filteredList = studentsDb.filter(student => studentClassKey(student) === selectedClassView);
 
-    // Step 2: Strictly enforce absolute Alphabetical calculation priority bounds
+    const streamPreference = classPreferences.find((preference) => preference.name === selectedClassView);
+    const isStreamClass = getClassStreamIds(streamPreference, streams).length > 0;
+    if (isStreamClass) {
+      const withStreamRolls = assignStreamRollNumbers(
+        studentsDb,
+        selectedClassView,
+        streamPreference,
+        streams
+      );
+      filteredList = withStreamRolls.filter((student) => studentClassKey(student) === selectedClassView);
+    }
+
     filteredList.sort((a, b) => {
       const nameA = a.name.trim().toLowerCase();
       const nameB = b.name.trim().toLowerCase();
       return sortOrder === 'asc' ? nameA.localeCompare(nameB) : nameB.localeCompare(nameA);
     });
 
-    // Step 3: Run structural iteration map to overlay fresh index positions as Roll Numbers
-    const autoRollAssignedList = filteredList.map((student, index) => ({
-      ...student,
-      rollNo: index + 1
-    }));
+    const displayRoster = isStreamClass
+      ? filteredList
+      : filteredList.map((student, index) => ({ ...student, rollNo: index + 1 }));
 
-    // Step 4: Run top search query & configuration modifiers over final output
-    return autoRollAssignedList.filter(student => {
+    return displayRoster.filter(student => {
       const matchesSearch = student.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
                             student.admissionNumber.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesGender = genderFilter ? student.gender === genderFilter : true;
       const matchesCategory = categoryFilter ? student.category === categoryFilter : true;
       return matchesSearch && matchesGender && matchesCategory;
     });
-  }, [selectedClassView, studentsDb, searchTerm, genderFilter, categoryFilter, sortOrder]);
+  }, [selectedClassView, studentsDb, searchTerm, genderFilter, categoryFilter, sortOrder, classPreferences, streams]);
 
   const displayedClassCards = useMemo(() => {
     if (derivedClasses.length > 0) return derivedClasses;
@@ -315,7 +339,7 @@ const StudentManagement = ({ setActivePage }) => {
     let count = 0;
     setStudentsDb((students) => {
       count = Array.isArray(students) ? students.length : 0;
-      return assignRollNumbersByClass(students);
+      return assignRollNumbersByClass(students, null, classPreferences, streams);
     });
     alert(`Roll numbers regenerated class-wise (A→Z) for ${count} student${count === 1 ? '' : 's'}.`);
   };
@@ -331,7 +355,7 @@ const StudentManagement = ({ setActivePage }) => {
       count = (Array.isArray(students) ? students : []).filter(
         (student) => studentClassKey(student) === selectedClassView
       ).length;
-      return assignRollNumbersByClass(students, selectedClassView);
+      return assignRollNumbersByClass(students, selectedClassView, classPreferences, streams);
     });
     alert(`Roll numbers regenerated (A→Z) for ${count} student${count === 1 ? '' : 's'} in ${selectedClassView}.`);
   };
@@ -528,7 +552,7 @@ const StudentManagement = ({ setActivePage }) => {
       {!selectedClassView ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           {displayedClassCards.map((cls) => {
-            const currentCount = studentsDb.filter(s => s.class === cls.name).length;
+            const currentCount = studentsDb.filter((student) => studentClassKey(student) === cls.name).length;
             return (
               <div
                 key={cls.name}
