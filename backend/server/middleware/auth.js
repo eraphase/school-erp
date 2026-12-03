@@ -132,7 +132,16 @@ const rejectAuthentication = (request, response, reason) => {
 
 export const requireAuth = async (request, response, next) => {
   if (request.auth?.username && request.auth?.role) {
-    next();
+    const auth = request.auth;
+    try {
+      await withSchoolId(
+        auth.tenantId || auth.schoolId,
+        async () => next(),
+        tenantAccessOptions(auth)
+      );
+    } catch (error) {
+      handleTenantAuthError(response, error);
+    }
     return;
   }
 
