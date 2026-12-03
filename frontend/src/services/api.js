@@ -113,7 +113,7 @@ api.interceptors.request.use(async (config) => {
 const clearMatchingSessionOnUnauthorized = (response) => {
   if (response?.status !== 401) return;
   const requestUrl = String(response.config?.url || '').split('?')[0];
-  if (requestUrl.endsWith('/auth/login')) return;
+  if (!requestUrl.endsWith('/auth/session')) return;
   const currentToken = getAuthToken();
   const authorization = response.config?.headers?.Authorization || response.config?.headers?.authorization || '';
   if (!currentToken || authorization !== `Bearer ${currentToken}`) return;
