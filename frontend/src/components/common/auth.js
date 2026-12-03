@@ -209,8 +209,9 @@ export const fetchCurrentSession = async () => {
   try {
     const session = await apiFetch('/auth/session');
     return session?.authenticated === false ? null : session;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.status === 401 || error.status === 403 || error.status === 404) return null;
+    return getStoredSession();
   }
 };
 
