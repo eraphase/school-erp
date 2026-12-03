@@ -1,23 +1,24 @@
-# Project Proposal
-## Era Phase ERP — Desktop Once Edition
+# Final Project Proposal
+## Era Phase ERP — School ERP Proposal and Packages
 
 **Prepared for:** Your School  
 **Prepared by:** Era Phase  
-**Proposal date:** 20 November 2026  
-**Edition:** Windows desktop, locally installed
+**Proposal date:** 03 December 2026
+
+**Edition:** Complete multi-role school ERP
 
 ## 1. Executive Summary
 
 Era Phase ERP is a school-management system that brings student administration, academic
 operations, attendance, finance, staff management, and school resources into one application.
-The Desktop Once edition is packaged as a Windows installer and runs its application services and
-PostgreSQL database on the school's computer. Core records are stored locally, and routine ERP
-work does not depend on a cloud subscription or a continuously available internet connection.
+It provides administrator, clerk, teacher, student, and employee workflows, including payroll
+salary slips, AI Assistant, applications, assignments, student certificates, complaint management,
+and reception-desk tools. Availability depends on the selected package.
 
-The proposed solution is intended to give the school a consistent place to maintain its records,
-complete daily administrative work, and review operational summaries. External services—such as
-online fee collection, email, or third-party media—are optional integrations and require internet
-access and the relevant provider setup.
+Three packages are available, with their module-wise inclusions listed at the end of this
+proposal. Core school records are maintained in the ERP database. Internet access and provider
+accounts are required for connected services such as AI, online payments, SMS, WhatsApp, email,
+and AI calling.
 
 ## 2. Objectives
 
@@ -26,17 +27,18 @@ access and the relevant provider setup.
 - Make student and staff information searchable and easier to update.
 - Support class-wise academic administration, attendance, examinations, and reporting.
 - Provide traceable fee, payroll, inventory, library, and hostel records.
-- Keep core ERP data on the school's locally managed Windows computer.
-- Provide a desktop installer and local database setup suitable for school operations.
+- Support school-to-parent communication, complaint handling, and reception-desk workflows.
+- Provide role-appropriate access for administrators, clerks, teachers, students, and employees.
 
 ## 3. Product Configuration and Scope Note
 
-This proposal describes the wider Era Phase ERP feature set and gives a page-by-page account of
-its functions. The current Desktop Once build opens a local administrator workspace and its
-navigation does not expose every page available in the wider multi-role ERP. Section 6 therefore
-identifies pages that are hidden, limited, or dependent on an additional configuration in the
-current Desktop Once edition. Their inclusion in the delivered desktop build should be confirmed
-as part of final scope approval.
+This proposal describes the available ERP modules and role portals. The package selected by the
+school determines which portals and modules are included; see Section 12 for the package-wise
+breakdown.
+
+Implementation includes initial setup, configuration, and minor mutually agreed customizations
+that fit the existing ERP workflows. External provider accounts and major customizations beyond
+the selected package scope are handled separately as described in Sections 7 and 10.
 
 ## 4. Detailed Functional Scope — Administrator Workspace
 
@@ -141,8 +143,7 @@ the records maintained, it can present:
 
 - Maintain clerk profiles and administrative office records in the wider ERP.
 - Review individual clerk information and assigned responsibilities.
-- **Desktop Once status:** Clerk Desk and Clerk Management pages are not currently exposed in the
-  Desktop Once administrator navigation; confirm whether these are to be enabled for delivery.
+- Provide clerks with the applicable role-based portal and permitted office workflows.
 
 ### 4.5 Attendance
 
@@ -209,8 +210,10 @@ the records maintained, it can present:
 - Review month-wise salary, paid amounts, pending amounts, and staff payroll summaries.
 - Record salary payments against selected months or settle outstanding salary balances.
 - Capture payment mode and accounts notes.
-- Generate salary slips and, where configured, send them by email.
-- Provide staff with their own salary information in the applicable portal.
+- Automatically generate monthly salary slips when payroll is processed, using the configured
+  salary details and recorded payroll/payment information.
+- Let authorized staff view or print their own salary slips in the applicable portal; email
+  delivery requires a configured email service.
 
 #### Online Fee Payments and Payment Transactions
 
@@ -343,15 +346,44 @@ the records maintained, it can present:
 #### Modules Store
 
 - Review the module catalogue and any published module information.
-- **Current status:** The marketplace page indicates that purchases are not enabled in the school
-  portal. Module purchasing should not be assumed to be part of the Desktop Once purchase.
+- Modules explicitly listed in this proposal are included in the agreed implementation scope.
+
+### 4.13 AI, Complaint Board, and Reception Desk
+
+#### AI Assistant
+
+- Provide a conversational assistant for supported school ERP questions and tasks.
+- Support available text or voice interaction and permitted assistant actions.
+- Use the AI provider configured by the administrator; internet access and provider credentials
+  are required.
+
+#### Complaint Board
+
+- Show classes as cards and allow an authorized administrator or clerk to record and save a
+  complaint for an individual student.
+- Send complaint notifications through in-app notification, SMS, or WhatsApp channels when the
+  corresponding service is configured.
+- Show a student's complaint history in the student workspace profile, including date and time.
+
+#### Reception Desk
+
+- Record and review student enquiries using the enquiry form.
+- Create and manage student gate passes through the gate-pass workflow.
+- Use stored student and guardian details where available; outbound messaging depends on the
+  configured communication provider.
+
+#### AI Calling Agent
+
+- Let an authorized administrator select an individual student, class, or school-wide recipient
+  group, enter a call topic, and preview the contact numbers before submitting a call campaign.
+- Connect the configured AI agent to a supported outbound calling provider.
+- Require the relevant provider account, number, internet access, and authorization to contact
+  listed recipients; provider usage charges are separate.
 
 ## 5. Wider ERP Role Portals
 
-The wider Era Phase ERP codebase includes role-specific pages in addition to the local
-administrator workspace. These are listed here so the school can identify the intended user
-experience. Their availability in the standalone Desktop Once installer must be confirmed before
-they are treated as included deliverables.
+Role-specific portals are part of the included implementation. Access to each page and action is
+controlled by the user's role and configured permissions.
 
 ### 5.1 Clerk Portal
 
@@ -367,7 +399,7 @@ they are treated as included deliverables.
   calendar information as authorized.
 - **ID Card and Certificates:** access student identity-card and certificate workflows.
 - **Leave Requests, Notices, Events, and Meetings:** review or process school operational items
-  when enabled.
+  as permitted by the assigned role.
 - **Profile, Settings, My Salary, and Vault:** provide applicable staff self-service pages.
 
 ### 5.2 Teacher Portal
@@ -379,12 +411,11 @@ they are treated as included deliverables.
 - **Timetable and Academic Calendar:** review assigned periods and school calendar information.
 - **Examinations, Paper Analysis, and Marks Management:** access permitted examination
   information and marks workflows for assigned classes.
-- **Assignments:** teacher assignment management is represented in the wider platform; the
-  current portal route may display a “coming soon” page.
-- **Applications:** teacher application workflow is represented in the wider platform; the
-  current portal route may display a “coming soon” page.
+- **Assignments:** create and manage assignments for authorized subjects and classes.
+- **Applications:** submit applications, participate in eligible class consensus workflows, and
+  review administrator responses.
 - **Leave Requests, Events, Meetings, and Notices:** access relevant school communication and
-  participation pages where enabled.
+  participation workflows.
 - **ID Card, Profile, Settings, My Salary, Certification, and Vault:** staff self-service and
   personal record access.
 
@@ -397,9 +428,9 @@ they are treated as included deliverables.
 - **Examinations:** view available examination schedules and published results.
 - **Fees:** review the student's own class-wise assigned, paid, and pending balances; online
   checkout is available only when the payment gateway is configured and internet is available.
-- **Assignments:** view assignment information and submit work where enabled.
+- **Assignments:** view class assignments, instructions, and attached resources.
 - **Application and Leave Requests:** submit school applications or leave requests and review
-  their status where enabled.
+  their status.
 - **Events, Meetings, and Notices:** review school communications, participate in applicable
   events, and access meeting information.
 - **ID Card, Profile, Settings, Certification, and Vault:** view personal school identity and
@@ -419,157 +450,103 @@ they are treated as included deliverables.
 - Additional administrative pages may be available only when explicitly granted by an
   administrator through designation permissions.
 
-## 6. Modules Hidden, Limited, or Requiring Confirmation for Desktop Once
+## 6. Applications, Assignments, and Shared School Services
 
-The current Desktop Once navigation hides or limits some pages that are present in the wider ERP.
-The pages below are described for completeness but should be treated as **not included in the
-currently exposed Desktop Once administrator menu unless specifically confirmed and enabled**.
+These modules are included in the complete ERP scope and are available through the relevant
+role-based portals.
 
-### 6.1 AI Assistant
+### 6.1 Applications
 
-- Provide a conversational interface for supported school ERP questions and actions.
-- Support voice interaction where the required device and service are available.
-- Offer defined actions such as fee-related operations or notice workflows when enabled and
-  authorized.
-- Record applicable AI-desk actions in the system's audit trail.
-- **Connectivity and scope:** AI capabilities may depend on external services and are not part of
-  the offline core workflow.
+- Allow students and staff to submit school applications and track their status.
+- Route eligible class-wide requests through student consensus voting before administrator review.
+- Let authorized administrators review, approve, reject, or reply to applications.
+- Keep application replies and status updates available to the applicant.
 
-### 6.2 Academic Calendar
+### 6.2 Assignments
 
-- Upload, replace, and remove the school's published academic calendar document.
-- Preview the calendar PDF and make the published version available in supported portals.
+- Let authorized teachers, clerks, and administrators create assignments with subject, target
+  classes, instructions, checking dates, and supported attachments.
+- Restrict teacher publishing and updates to their assigned subjects and classes.
+- Let students view assignments for their class, including instructions and attached resources.
+- Notify relevant students about new assignments through the in-app notification workflow.
 
-### 6.3 Applications
+### 6.3 Academic Calendar, Events, Notices, and Notifications
 
-- Allow students to submit applications and review their status.
-- Route eligible applications through class-level consensus voting and an administrator response.
-- Support replies or follow-up messages on an application where enabled.
-- **Current status:** Some portal routes currently display a “coming soon” page; confirm
-  implementation and desktop availability before including this workflow in the delivered scope.
+- Publish and update the school academic calendar and make it available in supported portals.
+- Create school events, participation windows, and relevant event information.
+- Publish notices for applicable school audiences.
+- Send in-app notifications for supported application, assignment, complaint, and school
+  communication events.
 
-### 6.4 Assignments
+### 6.4 Leave Requests and Meetings
 
-- Allow teachers or administrators to create assignments with descriptions, due dates, and
-  attachments where available.
-- Allow students to view assignments and submit work where the portal supports submission.
-- Provide role-appropriate assignment lists and status information.
-- **Current status:** Some administrator, clerk, and teacher routes currently display a “coming
-  soon” page; confirm implementation and desktop availability before including this workflow.
+- Let eligible students and staff submit leave requests and review their status.
+- Route requests to the authorized reviewer and record supported decisions.
+- Schedule meetings for a class, staff group, or school audience; meeting providers may require
+  internet connectivity and separate accounts.
 
-### 6.5 Admin Management, Clerk Desk, and User Management
+### 6.5 User Administration and Vault
 
-- Create and maintain authorized administrator accounts.
-- Review user accounts and relevant role or account status information.
-- Support permitted account maintenance and credential recovery workflows.
-- Maintain clerk profiles and related office records.
-- **Desktop Once status:** These pages are hidden from the current Desktop Once administrator
-  navigation. Confirm which account-management functions are needed for the local edition.
+- Maintain authorized user accounts and role-based access through administrator workflows.
+- Allow users to store supported personal notes and documents in their protected vault.
+- Provide role-based access to each portal and its permitted modules.
 
-### 6.6 Events, Notices, and Notifications
+## 7. Deployment, Data, Connectivity, and External Providers
 
-- Create and publish school events with event details and optional participation windows.
-- Allow eligible users to register or indicate participation and review event information.
-- Publish school notices and provide role- or audience-appropriate notice access.
-- Deliver in-app notifications to relevant users for supported school events and workflows.
-- Push notifications or remote delivery require a connected service and may not be available in
-  an offline desktop installation.
-
-### 6.7 Leave Requests
-
-- Allow eligible users to submit leave requests and review their status.
-- Route requests through teacher or administrator review, as configured for the school.
-- Record approval, rejection, or other supported decisions.
-
-### 6.8 Meetings
-
-- Create and manage meetings with a class, staff group, or school-level audience where supported.
-- Provide meeting joining information and allow participants to record attendance.
-- End or close a meeting through an authorized workflow.
-- Live meeting services require internet access and any applicable third-party service setup.
-
-### 6.9 Vault
-
-- Store personal notes and supported documents in a user's encrypted vault.
-- Protect vault content using client-side encryption and a user-controlled passphrase.
-- Allow the user to retrieve and decrypt their own items when the supported portal is available.
-- The vault page is currently hidden in the Desktop Once administrator navigation.
-
-### 6.10 Additional Role Portals
-
-The clerk, teacher, student, and employee pages described in Section 5 are available in the wider
-ERP codebase but are not exposed by the current Desktop Once administrator navigation. Enabling
-them requires confirming authentication, local user provisioning, permissions, and the intended
-offline behavior.
-
-Any of these can be included only after confirming product behavior, desktop navigation,
-connectivity requirements, and delivery responsibility. The proposal does not imply that
-third-party services, module purchases, or cloud features are included automatically.
-
-## 7. Desktop Installation, Data, and Connectivity
-
-- The deliverable is a Windows desktop installer for the Desktop Once edition.
-- The application API is configured to listen on the local computer; the desktop package rejects
-  remote database URLs.
-- PostgreSQL is installed or connected locally during initial setup. The packaged installer
-  includes the signed PostgreSQL setup package, allowing the core installation flow to run
-  without internet access after the application installer has been prepared.
-- Core school records are stored in the local PostgreSQL database on the school's computer.
-- The school should restrict physical and operating-system access to the device and maintain
-  regular database backups. Backup storage and restoration procedures should be agreed during
-  deployment.
-- Online fee payments, email, push notifications, online media, and similar external integrations
-  require connectivity and may require accounts, credentials, or separate provider charges.
-- The base proposal is for a locally operated desktop installation, not cloud hosting,
-  multi-branch synchronization, or remote access from multiple computers.
+- Install and configure the ERP on the agreed school computer or deployment environment.
+- Core school records use the configured PostgreSQL database; the school should restrict access
+  and maintain regular backups.
+- Core administrative workflows can operate in the configured local environment. AI Assistant,
+  AI calling, online payments, email, SMS, WhatsApp, and remote notifications require internet
+  access and the relevant provider setup.
+- The school supplies or authorizes the required provider accounts and credentials for AI,
+  telephony, SMS/WhatsApp, email, and payment-gateway integrations.
+- Data migration is based on the school records supplied in supported formats. The school is
+  responsible for reviewing and approving imported student, staff, class, and finance data.
+- The school should restrict physical and operating-system access to the deployment device and
+  maintain regular database backups. Backup storage and restoration procedures are agreed during
+  setup.
 
 ## 8. Delivery and Acceptance
 
-The proposed delivery includes:
+The proposed implementation includes:
 
-- Windows installer for the confirmed Desktop Once scope.
-- Local application and PostgreSQL setup on the agreed school computer.
-- Initial school configuration, subject to the information and records supplied by the school.
-- A walkthrough of the agreed administrator workflows and a handover of local operation and
-  backup guidance.
-- A final review of the pages and functions listed in this proposal against the delivered build.
+- Setup and configuration of the modules and role portals in the selected package.
+- Initial school branding, class structure, roles, and agreed data import.
+- Minor mutually agreed customizations that fit the existing ERP workflows.
+- A walkthrough of the agreed school and staff workflows, plus local operation and backup
+  guidance.
+- A final review of the included pages and functions against this proposal.
 
 **Delivery schedule:** To be agreed after scope confirmation and receipt of required school
 information.
 
 ## 9. School Responsibilities and Assumptions
 
-- Provide a supported Windows computer and administrator approval for installation where
+- Provide the agreed school computer or deployment environment and administrator approval where
   required.
 - Provide accurate school, class, student, staff, and fee information for setup or import.
 - Review imported data and approve the final school configuration.
-- Keep the installation computer secure and maintain backups of the local database.
-- Supply and maintain accounts or credentials for any optional third-party services.
-- Approve which wider ERP role portals and currently hidden pages, if any, are required in the
-  Desktop Once build.
+- Keep the deployment environment secure and maintain backups of the school database.
+- Supply and maintain accounts, phone numbers, permissions, and credentials for any third-party
+  services selected for use.
+- Obtain appropriate authorization before contacting students, parents, or guardians through
+  messaging or AI calling.
 
-## 10. Commercial Proposal
+## 10. Exclusions and Change Control
 
-- **License model:** One-time Desktop Once license; no recurring software subscription or
-  license-server check for this edition.
-- **Project Amount:** **Your Amount**
-- **Optional third-party services or provider charges:** **Your Amount** (if applicable).
-- **Payment schedule:** To be agreed.
-
-## 11. Exclusions and Change Control
-
-Unless explicitly added to the confirmed scope, this proposal excludes cloud hosting, remote
-multi-device synchronization, third-party payment-provider charges, email or messaging-provider
-charges, data entry beyond the agreed setup, custom integrations, and any pages marked as hidden,
-limited, or requiring confirmation in Section 6.
+Major custom development beyond the minor agreed customizations, unlisted integrations, and data
+entry beyond the agreed initial import are excluded unless specifically added in writing. The
+selected package determines the included modules and role portals.
 
 Any change to the agreed modules, integrations, data migration, or deployment environment should
-be documented and approved by both parties before implementation.
+be documented and approved by both parties before implementation. Additional work outside the
+included minor customizations requires separate written scope approval.
 
-## 12. Approval
+## 11. Approval
 
-By approving this proposal, the parties confirm the selected Desktop Once scope, the pages to be
-included in the delivered build, the project amount, and the delivery schedule.
+By approving this proposal, the parties confirm the selected package, its included modules and
+portals, the agreed minor customizations, and the delivery schedule.
 
 | For the School | For Era Phase |
 |---|---|
@@ -577,3 +554,46 @@ included in the delivered build, the project amount, and the delivery schedule.
 | Designation: _______________________ | Designation: _______________________ |
 | Signature: _________________________ | Signature: _________________________ |
 | Date: ______________________________ | Date: ______________________________ |
+
+## 12. Package-wise Module Inclusions
+
+Each package includes the modules listed below. A higher package includes the lower package's
+modules unless an exclusion is stated.
+
+### 12.1 Administrator and Clerk Package
+
+- **Portals:** Administrator and Clerk portals only.
+- **Student administration:** admissions, student profiles, student assigning, sibling linking,
+  class details, and student ledgers.
+- **Academic setup:** class, section, stream, class preferences, subjects, and timetable
+  management.
+- **Faculty and office administration:** teacher, employee, and clerk records; staff assignments;
+  attendance; and role-based permissions.
+- **Academic operations:** examinations, paper creation and analysis, marks, report cards,
+  applications, assignments, notices, events, and academic calendar.
+- **Finance and payroll:** fee assignment, counter collection, receipts, ledgers, payment
+  transactions, salary management, payroll processing, and automatic salary-slip generation.
+- **School resources:** stock and inventory, suppliers, library, hostel, documents, ID cards, and
+  transfer, study, and other supported certificates.
+- **Office tools:** Complaint Board, Reception Desk, and AI Calling Agent.
+- **Not included:** Teacher, Student, and Employee portals, and the AI Assistant.
+
+### 12.2 Complete School Package (excluding Employee Portal)
+
+- Includes all Administrator and Clerk package modules.
+- **Portals:** Administrator, Clerk, Teacher, and Student.
+- **AI Assistant:** conversational support for the supported school ERP questions and tasks.
+- **Additional role workflows:** teacher class and subject workflows; student academic,
+  attendance, fee, application, assignment, certificate, and profile access.
+- **Shared ERP modules:** academic calendar, examinations, attendance, applications, assignments,
+  events, meetings, notices, leave requests, Complaint Board, Reception Desk, AI Calling Agent,
+  finance, payroll, library, hostel, inventory, documents, and certificates.
+- Employee records and payroll administration remain available through the Administrator portal;
+  the Employee self-service portal is not included.
+
+### 12.3 Full ERP Package
+
+- Includes all modules and portals in the Complete School package.
+- **Portals:** Administrator, Clerk, Teacher, Student, and Employee.
+- **Employee self-service:** personal attendance, notices, academic calendar, salary information
+  and salary slips, ID card, and other employee pages permitted by the assigned role.
