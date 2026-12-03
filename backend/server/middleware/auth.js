@@ -70,19 +70,27 @@ const toAuthContext = (user, baseAuth = {}) => {
 };
 
 const hydrateAuthFromDatabase = async (auth, school) => {
-  if (!auth?.username || !school || !isPostgresConnected()) return null;
-  if (auth.schoolCode && auth.schoolCode !== school.school_code) return null;
+  if (!auth?.username || !school) return { auth: null, reason: 'identity-or-school-missing' };
+  if (!isPostgresConnected()) return { auth: null, reason: 'postgres-disconnected' };
+  if (auth.schoolCode && auth.schoolCode !== school.school_code) {
+    return { auth: null, reason: 'school-code-mismatch' };
+  }
   const user = await User.findOne({ username: auth.username })
     .select('username role displayName profile isActive')
     .lean();
-  if (!user || !user.isActive || user.role !== auth.role) return null;
+  if (!user) return { auth: null, reason: 'user-record-not-found' };
+  if (!user.isActive) return { auth: null, reason: 'user-inactive' };
+  if (user.role !== auth.role) return { auth: null, reason: 'role-mismatch' };
 
-  return toAuthContext(user, {
-    ...auth,
-    tenantId: school.id,
-    schoolId: school.id,
-    schoolCode: school.school_code,
-  });
+  return {
+    auth: toAuthContext(user, {
+      ...auth,
+      tenantId: school.id,
+      schoolId: school.id,
+      schoolCode: school.school_code,
+    }),
+    reason: null,
+  };
 };
 
 const handleTenantAuthError = (response, error) => {
@@ -137,9 +145,10 @@ export const requireAuth = async (request, response, next) => {
   try {
     const schoolId = auth.tenantId || auth.schoolId;
     await withSchoolId(schoolId, async (school) => {
-      request.auth = await hydrateAuthFromDatabase(auth, school);
+      const hydration = await hydrateAuthFromDatabase(auth, school);
+      request.auth = hydration.auth;
       if (!request.auth) {
-        rejectAuthentication(request, response, 'identity-hydration-failed');
+        rejectAuthentication(request, response, hydration.reason);
         return;
       }
       next();
@@ -155,9 +164,10 @@ export const optionalAuth = async (request, response, next) => {
     const schoolId = auth.tenantId || auth.schoolId;
     try {
       await withSchoolId(schoolId, async (school) => {
-        request.auth = await hydrateAuthFromDatabase(auth, school);
+        const hydration = await hydrateAuthFromDatabase(auth, school);
+        request.auth = hydration.auth;
         if (!request.auth) {
-          rejectAuthentication(request, response, 'identity-hydration-failed');
+          rejectAuthentication(request, response, hydration.reason);
           return;
         }
         next();
