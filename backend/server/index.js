@@ -282,6 +282,12 @@ app.use((error, request, response, next) => {
     statusCode,
     errorName: error.name,
     errorCode: error.code,
+    ...(error.code === '42501'
+      ? {
+          databaseObject: error.table || error.constraint || undefined,
+          databaseMessage: String(error.message || '').slice(0, 180),
+        }
+      : {}),
     providerStatus: error.providerStatus,
   });
 

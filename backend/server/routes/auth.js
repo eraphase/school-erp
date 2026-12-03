@@ -8,7 +8,7 @@ import ModuleState from '../models/ModuleState.js';
 import { getControlPostgresPool, isPostgresConnected, runWithPostgresPool } from '../db.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
-import { withSchoolCode } from '../utils/tenantContext.js';
+import { withSchoolCode, withSchoolId } from '../utils/tenantContext.js';
 import { desktopLicenseManager } from '../utils/desktopLicense.js';
 import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 import { resolveAcademicSession } from '../utils/academicSessionContext.js';
@@ -1065,37 +1065,40 @@ router.put('/role-permissions/:designation', ensurePostgres, requireAuth, requir
 });
 
 router.post('/users/admins', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
-  const payload = buildAdminPayload(request.body);
+  const schoolId = request.auth.schoolId || request.auth.tenantId;
+  await withSchoolId(schoolId, async () => {
+    const payload = buildAdminPayload(request.body);
 
-  if (!payload.username || !payload.displayName || payload.initialPassword.length < 6) {
-    response.status(400).json({ message: 'Admin ID, display name, and password with at least 6 characters are required.' });
-    return;
-  }
+    if (!payload.username || !payload.displayName || payload.initialPassword.length < 6) {
+      response.status(400).json({ message: 'Admin ID, display name, and password with at least 6 characters are required.' });
+      return;
+    }
 
-  const existing = await User.findOne({ username: payload.username }).lean();
-  if (existing) {
-    response.status(409).json({ message: 'This admin username already exists.' });
-    return;
-  }
+    const existing = await User.findOne({ username: payload.username }).lean();
+    if (existing) {
+      response.status(409).json({ message: 'This admin username already exists.' });
+      return;
+    }
 
-  await User.create({
-    username: payload.username,
-    role: 'admin',
-    displayName: payload.displayName,
-    passwordHash: createPasswordHash(payload.initialPassword),
-    isActive: payload.isActive,
-    profile: {
+    await User.create({
+      username: payload.username,
+      role: 'admin',
       displayName: payload.displayName,
-      accountDisplayName: `${payload.displayName} (${payload.username})`,
-      email: payload.email,
-      mobile: payload.mobile,
-      designation: payload.designation,
-      initialPassword: payload.initialPassword,
-      managedByAdminPanel: true,
-    },
-  });
+      passwordHash: createPasswordHash(payload.initialPassword),
+      isActive: payload.isActive,
+      profile: {
+        displayName: payload.displayName,
+        accountDisplayName: `${payload.displayName} (${payload.username})`,
+        email: payload.email,
+        mobile: payload.mobile,
+        designation: payload.designation,
+        initialPassword: payload.initialPassword,
+        managedByAdminPanel: true,
+      },
+    });
 
-  response.status(201).json({ message: 'Admin user created.', users: await listIdentityUsers() });
+    response.status(201).json({ message: 'Admin user created.', users: await listIdentityUsers() });
+  });
 });
 
 router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
