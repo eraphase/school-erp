@@ -229,7 +229,7 @@ export const useMasterData = () => {
       subjectMeta.isLoading ||
       classSubjectMeta.isLoading ||
       streamMeta.isLoading,
-    errors: [
+    errors: [...new Set([
       classPreferenceMeta.error,
       classMeta.error,
       studentMeta.error,
@@ -238,6 +238,6 @@ export const useMasterData = () => {
       subjectMeta.error,
       classSubjectMeta.error,
       streamMeta.error,
-    ].filter(Boolean),
+    ].filter(Boolean))],
   };
 };
