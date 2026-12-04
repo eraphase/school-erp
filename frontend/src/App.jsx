@@ -569,7 +569,7 @@ function AppRoutes() {
   const [onceSessionError, setOnceSessionError] = useState('');
   const [onceSessionRetry, setOnceSessionRetry] = useState(0);
   const onceSessionRequest = useRef(null);
-  const inspectionCode = useRef(
+  const [inspectionCode] = useState(() =>
     typeof window === 'undefined'
       ? ''
       : new URLSearchParams(window.location.hash.slice(1)).get('era-super-admin') || ''
@@ -628,12 +628,12 @@ function AppRoutes() {
   useEffect(() => {
     if (IS_DESKTOP_ONCE_BUILD) return undefined;
     if (isLicensedDesktopBuild && !desktopLicense?.allowed) return undefined;
-    if (inspectionCode.current) {
+    if (inspectionCode) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
       if (!inspectionRequest.current) {
         inspectionRequest.current = apiFetch('/era-phase-administrator/inspection/redeem', {
           method: 'POST',
-          body: JSON.stringify({ code: inspectionCode.current }),
+          body: JSON.stringify({ code: inspectionCode }),
         });
       }
       inspectionRequest.current
@@ -672,7 +672,7 @@ function AppRoutes() {
     return () => {
       isActive = false;
     };
-  }, [desktopLicense?.allowed, isLicensedDesktopBuild]);
+  }, [desktopLicense?.allowed, inspectionCode, isLicensedDesktopBuild]);
 
   useEffect(() => {
     if (!IS_DESKTOP_ONCE_BUILD) return undefined;
@@ -790,7 +790,7 @@ function AppRoutes() {
     );
   }
 
-  if (sessionChecking) {
+  if (sessionChecking && (!session || inspectionCode)) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
         <p role="status" className="text-sm font-semibold text-white">
