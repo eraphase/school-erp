@@ -31,6 +31,7 @@ import {
 } from './components/common/adminMenuItems';
 import Login from './pages/Auth/Login';
 import CreateAccount from './pages/Auth/CreateAccount';
+import PasswordReset from './pages/Auth/PasswordReset';
 import AuroraBackground from './components/common/AuroraBackground';
 import { portalRoutes } from './routes/portalRoutes';
 import {
@@ -826,6 +827,8 @@ function AppRoutes() {
         path="/create-account"
         element={<CreateAccountRoute session={session} onLoginSuccess={handleLoginSuccess} />}
       />
+      <Route path="/forgot-password" element={<PasswordReset mode="request" />} />
+      <Route path="/reset-password" element={<PasswordReset mode="reset" />} />
       <Route
         path="/admin/*"
         element={<ProtectedPortal allowedRole="admin" session={session} onLogout={handleLogout} onStudentChange={handleStudentChange} onPasswordChanged={handlePasswordChanged} />}

@@ -141,6 +141,19 @@ records consent only: this backend currently has no support
 impersonation/data-access endpoint, and the consent API does not expose school
 data.
 
+## Password recovery
+
+`POST /api/auth/forgot-password` accepts a school code and linked email address.
+For a matching active account, the backend sends a single-use reset link that
+expires after 30 minutes. The response does not disclose whether an account
+exists. `POST /api/auth/reset-password` accepts the school code, link token, and
+new password; successful resets revoke existing sessions.
+
+Set `PUBLIC_APP_URL` (or `FRONTEND_URL`) to the canonical HTTPS frontend origin
+so recovery links open the correct deployment. Reset-token hashes are stored in
+a school-scoped PostgreSQL table protected by row-level security. Email delivery
+requires the existing `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` backend settings.
+
 ## Shared-database tenant isolation
 
 All schools use the same PostgreSQL database and schema. An approved school

@@ -45,6 +45,7 @@ const rawTenantTables = [
   'transport_assignments',
   'finance_online_payments',
   'finance_razorpay_config',
+  'auth_password_reset_tokens',
   'cloudinary_assets',
 ];
 
@@ -251,6 +252,7 @@ export const ensureSharedSchoolSchema = async () => {
     'transport_vehicles',
     'transport_routes',
     'finance_razorpay_config',
+    'auth_password_reset_tokens',
   ]);
   const sessionTables = tables.filter((tableName) => !sharedTables.has(tableName));
   const schools = await pool.query('SELECT id FROM public.era_schools ORDER BY id');

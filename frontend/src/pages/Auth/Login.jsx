@@ -29,7 +29,6 @@ const Login = ({ onLoginSuccess }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resetError, setResetError] = useState('');
-  const [forgotNotice, setForgotNotice] = useState('');
   const [registrationStatus, setRegistrationStatus] = useState(isDesktopBuild ? 'checking' : 'complete');
   const [registrationError, setRegistrationError] = useState('');
   const [registrationNotice, setRegistrationNotice] = useState('');
@@ -99,7 +98,6 @@ const Login = ({ onLoginSuccess }) => {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
-    setForgotNotice('');
 
     const targetUser = username.trim();
     const targetPass = password;
@@ -642,21 +640,6 @@ const Login = ({ onLoginSuccess }) => {
             </div>
           )}
 
-          {/* FORGOT PASSWORD INLINE NOTICE */}
-          {forgotNotice && (
-            <div className="bg-indigo-50/80 backdrop-blur-sm border border-indigo-200 text-indigo-800 text-xs font-semibold px-4 py-3 rounded-xl flex items-start justify-between gap-2.5 shadow-sm">
-              <span>{forgotNotice}</span>
-              <button
-                type="button"
-                onClick={() => setForgotNotice('')}
-                className="text-indigo-500 hover:text-indigo-700 font-bold shrink-0"
-                aria-label="Dismiss notice"
-              >
-                ×
-              </button>
-            </div>
-          )}
-
           {registrationNotice && (
             <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
               {registrationNotice}
@@ -709,13 +692,14 @@ const Login = ({ onLoginSuccess }) => {
                 <label className="text-xs font-bold text-slate-700 tracking-wide block">
                   Private Password
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setForgotNotice('To reset your password, please contact the school computer department or system admin desk.')}
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline transition-all"
-                >
-                  Forgot Password?
-                </button>
+                {!isDesktopBuild && (
+                  <Link
+                    to={`/forgot-password${schoolCode.trim() ? `?schoolCode=${encodeURIComponent(schoolCode.trim())}` : ''}`}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline transition-all"
+                  >
+                    Forgot Password?
+                  </Link>
+                )}
               </div>
               <div className="relative bg-white/60 border border-white/80 rounded-xl focus-within:border-indigo-400 focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-indigo-100 transition-all flex items-center px-4 py-3.5 group">
                 <Lock className="w-5 h-5 text-slate-400 mr-3 group-focus-within:text-indigo-500 transition-colors" />

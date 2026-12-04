@@ -354,7 +354,19 @@ export const connectPostgres = async (
       );
       CREATE INDEX IF NOT EXISTS brevo_email_outbox_pending_idx
       ON public.brevo_email_outbox (available_at, created_at)
-      WHERE status IN ('queued', 'sending')
+      WHERE status IN ('queued', 'sending');
+
+      CREATE TABLE IF NOT EXISTS public.auth_password_reset_tokens (
+        id UUID PRIMARY KEY,
+        school_id UUID NOT NULL,
+        username TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (school_id, username)
+      );
+      CREATE INDEX IF NOT EXISTS auth_password_reset_tokens_expiry_idx
+      ON public.auth_password_reset_tokens (school_id, expires_at)
     `);
     await activePool.query(`
       CREATE TABLE IF NOT EXISTS public.stock_categories (

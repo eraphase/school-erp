@@ -5,7 +5,7 @@ import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
 import ModuleState from '../models/ModuleState.js';
-import { getControlPostgresPool, isPostgresConnected, runWithPostgresPool } from '../db.js';
+import { getControlPostgresPool, getPostgresPool, isPostgresConnected, runWithPostgresPool } from '../db.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
 import { withSchoolCode, withSchoolId } from '../utils/tenantContext.js';
@@ -77,6 +77,20 @@ const otpLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many OTP requests. Please wait a minute.' },
+});
+const passwordResetRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many password recovery requests. Please try again later.' },
+});
+const passwordResetCompletionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many password reset attempts. Please try again later.' },
 });
 const activationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -213,6 +227,37 @@ const normalizeStudent = (student = {}, index = 0) => ({
 
 const getEmailForUser = (user = {}) =>
   user?.profile?.email || user?.profile?.studentProfiles?.[0]?.guardianEmail || '';
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const PASSWORD_RESET_GENERIC_MESSAGE =
+  'If an active account matches those details, password recovery instructions will be emailed shortly.';
+const PASSWORD_RESET_INVALID_MESSAGE =
+  'This password reset link is invalid or has expired. Request a new link and try again.';
+const validEmailAddress = (value) =>
+  typeof value === 'string' &&
+  value.length <= 254 &&
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+const getLinkedEmails = (user = {}) => [
+  user?.profile?.email,
+  ...(Array.isArray(user?.profile?.studentProfiles)
+    ? user.profile.studentProfiles.map((student) => student?.guardianEmail)
+    : []),
+].filter((email) => typeof email === 'string' && validEmailAddress(email.trim()));
+
+const createPasswordResetUrl = (token, schoolCode) => {
+  const configuredOrigin =
+    process.env.PUBLIC_APP_URL ||
+    process.env.FRONTEND_URL ||
+    'https://school.eraphase.co.in';
+  const appUrl = new URL(configuredOrigin);
+  if (appUrl.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(appUrl.hostname)) {
+    throw new Error('Password recovery requires an HTTPS frontend URL.');
+  }
+  const resetUrl = new URL('/reset-password', appUrl.origin);
+  resetUrl.searchParams.set('schoolCode', schoolCode);
+  resetUrl.hash = new URLSearchParams({ token }).toString();
+  return resetUrl.toString();
+};
 
 const normalizeAdminUsername = (value = '') => {
   const raw = String(value || '').trim().toUpperCase().replace(/\s+/g, '-');
@@ -765,6 +810,203 @@ router.post('/login', loginLimiter, ensurePostgres, async (request, response, ne
     if (response.headersSent) return;
     if (error.statusCode) {
       response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+router.post('/forgot-password', passwordResetRequestLimiter, ensurePostgres, async (request, response, next) => {
+  const schoolCode = normalizeSchoolCode(request.body?.schoolCode);
+  const email = String(request.body?.email || '').trim();
+  if (!schoolCodePattern.test(schoolCode) || !validEmailAddress(email)) {
+    response.json({ message: PASSWORD_RESET_GENERIC_MESSAGE });
+    return;
+  }
+  if (!getMailConfig().isDirectReady) {
+    response.status(503).json({
+      message: 'Password recovery email is not configured. Please contact the school administrator.',
+    });
+    return;
+  }
+
+  try {
+    await withSchoolCode(schoolCode, async (school) => {
+      const users = await User.find().lean();
+      const matchingUsers = users.filter((user) =>
+        user.isActive &&
+        getLinkedEmails(user).some((linkedEmail) => linkedEmail.trim().toLowerCase() === email.toLowerCase())
+      );
+      const database = getPostgresPool();
+      await database.query(
+        'DELETE FROM public.auth_password_reset_tokens WHERE expires_at <= now()'
+      );
+
+      for (const user of matchingUsers) {
+        const token = randomBytes(32).toString('base64url');
+        const tokenHash = createHash('sha256').update(token).digest('hex');
+        const resetUrl = createPasswordResetUrl(token, schoolCode);
+        const recipient = getLinkedEmails(user).find(
+          (linkedEmail) => linkedEmail.trim().toLowerCase() === email.toLowerCase()
+        );
+
+        await database.query(
+          `INSERT INTO public.auth_password_reset_tokens
+             (id, school_id, username, token_hash, expires_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (school_id, username) DO UPDATE
+           SET id = EXCLUDED.id,
+               token_hash = EXCLUDED.token_hash,
+               expires_at = EXCLUDED.expires_at,
+               created_at = now()`,
+          [
+            randomUUID(),
+            school.id,
+            user.username,
+            tokenHash,
+            new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+          ]
+        );
+
+        try {
+          await sendEmailDirect({
+            to: recipient,
+            subject: 'Reset your Era Phase ERP password',
+            text: [
+              `A password reset was requested for account ${user.username}.`,
+              '',
+              'Use this one-time link to choose a new password:',
+              resetUrl,
+              '',
+              'This link expires in 30 minutes. If you did not request this, you can ignore this email.',
+            ].join('\n'),
+          });
+        } catch (error) {
+          logSmtpError(error, { phase: 'password-reset-email' });
+          await database.query(
+            `DELETE FROM public.auth_password_reset_tokens
+             WHERE school_id = $1 AND username = $2 AND token_hash = $3`,
+            [school.id, user.username, tokenHash]
+          );
+          break;
+        }
+      }
+
+      response.json({ message: PASSWORD_RESET_GENERIC_MESSAGE });
+    });
+  } catch (error) {
+    if (response.headersSent) return;
+    if ([400, 401, 403].includes(error.statusCode)) {
+      response.json({ message: PASSWORD_RESET_GENERIC_MESSAGE });
+      return;
+    }
+    next(error);
+  }
+});
+
+router.post('/reset-password', passwordResetCompletionLimiter, ensurePostgres, async (request, response, next) => {
+  const schoolCode = normalizeSchoolCode(request.body?.schoolCode);
+  const token = String(request.body?.token || '');
+  const newPassword = String(request.body?.newPassword || '');
+  const confirmPassword = String(request.body?.confirmPassword || '');
+
+  if (!schoolCodePattern.test(schoolCode) || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    response.status(400).json({ message: PASSWORD_RESET_INVALID_MESSAGE });
+    return;
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    response.status(400).json({ message: 'Password must be between 6 and 128 characters.' });
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    response.status(400).json({ message: 'Password and confirmation do not match.' });
+    return;
+  }
+
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  try {
+    await withSchoolCode(schoolCode, async (school) => {
+      const client = await getPostgresPool().connect();
+      let completed = false;
+      try {
+        await client.query('BEGIN');
+        const consumed = await client.query(
+          `DELETE FROM public.auth_password_reset_tokens
+           WHERE school_id = $1 AND token_hash = $2 AND expires_at > now()
+           RETURNING username`,
+          [school.id, tokenHash]
+        );
+        if (!consumed.rowCount) {
+          await client.query('ROLLBACK');
+          response.status(400).json({ message: PASSWORD_RESET_INVALID_MESSAGE });
+          return;
+        }
+
+        const userResult = await client.query(
+          `SELECT id, legacy_document
+           FROM public.users
+           WHERE school_id = $1 AND username = $2 AND is_active = TRUE
+           FOR UPDATE`,
+          [school.id, consumed.rows[0].username]
+        );
+        if (!userResult.rowCount) {
+          await client.query('COMMIT');
+          response.status(400).json({ message: PASSWORD_RESET_INVALID_MESSAGE });
+          return;
+        }
+
+        const user = userResult.rows[0].legacy_document;
+        const profile = user.profile && typeof user.profile === 'object' ? user.profile : {};
+        const authVersion = Number.isSafeInteger(profile.authVersion) && profile.authVersion >= 0
+          ? profile.authVersion
+          : 0;
+        const nextProfile = {
+          ...profile,
+          authVersion: authVersion + 1,
+          initialPassword: '',
+          forcePasswordChange: false,
+          passwordChanged: true,
+        };
+        const passwordHash = createPasswordHash(newPassword);
+
+        await client.query(
+          `UPDATE public.users
+           SET password_hash = $3,
+               profile = $4::jsonb,
+               legacy_document = jsonb_set(
+                 jsonb_set(legacy_document, '{passwordHash}', to_jsonb($3::text), TRUE),
+                 '{profile}',
+                 $4::jsonb,
+                 TRUE
+               ),
+               updated_at = now()
+           WHERE id = $1 AND school_id = $2`,
+          [userResult.rows[0].id, school.id, passwordHash, JSON.stringify(nextProfile)]
+        );
+        await client.query('COMMIT');
+        completed = true;
+        disconnectUserSockets(school.id, user.username);
+        response.json({ message: 'Password reset successfully. Sign in with your new password.' });
+      } catch (error) {
+        if (!completed) {
+          try {
+            await client.query('ROLLBACK');
+          } catch (rollbackError) {
+            console.error('[auth:password-reset-rollback]', {
+              name: rollbackError.name,
+              code: rollbackError.code,
+            });
+          }
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
+    });
+  } catch (error) {
+    if (response.headersSent) return;
+    if ([400, 401, 403].includes(error.statusCode)) {
+      response.status(400).json({ message: PASSWORD_RESET_INVALID_MESSAGE });
       return;
     }
     next(error);
