@@ -37,7 +37,7 @@ const withSchool = async (school, operation) => {
     (await ensureCurrentAcademicSession(school.id)).id;
   return runWithAcademicSession(sessionId, () =>
     runWithPostgresPool(
-      getScopedPostgresPool(school.id),
+      getScopedPostgresPool(school.id, sessionId),
       // Resolve lazy model queries while the tenant context is still active.
       async () => await operation(school),
       school.id

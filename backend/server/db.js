@@ -94,42 +94,101 @@ export const createModelIndexes = async (activePool) => {
   }
 };
 
-const createTenantPostgresPool = (schoolId, boundSessionId = null) => {
-  const basePool = getControlPostgresPool();
+export const createTenantPostgresPool = (
+  schoolId,
+  boundSessionId = null,
+  basePool = getControlPostgresPool()
+) => {
   const acquire = async () => {
     const client = await basePool.connect();
-    try {
-      await client.query(
-        `SELECT set_config('app.school_id', $1, false),
-                set_config('app.academic_session_id', $2, false)`,
+    const rawRelease = client.release.bind(client);
+    const rawQuery = client.query.bind(client);
+    let released = false;
+    let inTransaction = false;
+    const setTenantContext = () =>
+      rawQuery(
+        `SELECT set_config('app.school_id', $1, true),
+                set_config('app.academic_session_id', $2, true)`,
         [schoolId, boundSessionId || getAcademicSessionId() || '']
       );
-    } catch (error) {
-      client.release(error);
+    const rollbackAfterFailure = async (error) => {
+      try {
+        await rawQuery('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[postgres:tenant-transaction-rollback]', {
+          name: rollbackError.name,
+          code: rollbackError.code,
+        });
+      } finally {
+        inTransaction = false;
+      }
       throw error;
-    }
+    };
+    const scopedQuery = async (...args) => {
+      const queryConfig = args[0];
+      const sql = typeof queryConfig === 'string' ? queryConfig : queryConfig?.text || '';
+      if (/^\s*(BEGIN|START\s+TRANSACTION)\b/i.test(sql)) {
+        const result = await rawQuery(...args);
+        inTransaction = true;
+        try {
+          await setTenantContext();
+        } catch (error) {
+          return rollbackAfterFailure(error);
+        }
+        return result;
+      }
+      if (/^\s*(COMMIT|END|ROLLBACK)\s*;?\s*$/i.test(sql)) {
+        const result = await rawQuery(...args);
+        inTransaction = false;
+        return result;
+      }
+      if (inTransaction) return rawQuery(...args);
 
-    const rawRelease = client.release.bind(client);
-    let released = false;
+      await rawQuery('BEGIN');
+      inTransaction = true;
+      try {
+        await setTenantContext();
+        const result = await rawQuery(...args);
+        await rawQuery('COMMIT');
+        inTransaction = false;
+        return result;
+      } catch (error) {
+        return rollbackAfterFailure(error);
+      }
+    };
+    const queryWithCallbackSupport = (...rawArgs) => {
+      const args = [...rawArgs];
+      const callback = typeof args.at(-1) === 'function' ? args.pop() : null;
+      const result = scopedQuery(...args);
+      if (callback) {
+        result.then(
+          (queryResult) => callback(null, queryResult),
+          (error) => callback(error)
+        );
+        return undefined;
+      }
+      return result;
+    };
     return new Proxy(client, {
       get(target, property) {
+        if (property === 'query') return queryWithCallbackSupport;
         if (property === 'release') {
           return (error) => {
             if (released) return;
             released = true;
             void (async () => {
               let releaseError = error;
-              try {
-                await target.query('ROLLBACK');
-                await target.query('RESET app.school_id');
-                await target.query('RESET app.academic_session_id');
-              } catch (cleanupError) {
-                releaseError = cleanupError;
-                console.error('[postgres:tenant-connection-reset]', {
-                  schoolId,
-                  name: cleanupError.name,
-                  code: cleanupError.code,
-                });
+              if (inTransaction) {
+                try {
+                  await rawQuery('ROLLBACK');
+                  inTransaction = false;
+                } catch (cleanupError) {
+                  releaseError = cleanupError;
+                  console.error('[postgres:tenant-transaction-reset]', {
+                    name: cleanupError.name,
+                    code: cleanupError.code,
+                  });
+                }
               }
               rawRelease(releaseError);
             })();
@@ -226,7 +285,7 @@ export const getScopedPostgresPool = (schoolId, sessionId = null) => {
   if (!tenantIdPattern.test(normalizedId)) {
     throw new Error('A valid school ID is required for tenant-scoped database access.');
   }
-  return createTenantPostgresPool(normalizedId, sessionId);
+  return createTenantPostgresPool(normalizedId, sessionId, getControlPostgresPool());
 };
 
 export const runWithPostgresPool = (activePool, operation, tenantId = null) =>
