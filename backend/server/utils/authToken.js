@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 
-const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 const getAuthSecret = () => {
   const secret =
     process.env.JWT_SECRET ||
@@ -39,6 +39,9 @@ export const createAuthToken = (user, school = {}, options = {}) => {
     sub: user._id.toString(),
     username: user.username,
     role: user.role,
+    authVersion: Number.isSafeInteger(user.profile?.authVersion) && user.profile.authVersion >= 0
+      ? user.profile.authVersion
+      : 0,
     tenantId: school.id,
     schoolCode: school.school_code,
     iat: Date.now(),

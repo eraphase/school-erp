@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api';
 import { AUTH_STORAGE_KEY } from './auth';
 
@@ -79,6 +79,7 @@ export const useModuleState = (namespace, initialValue) => {
   const [value, setValue] = useState(initialValue);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const initialValueRef = useRef(initialValue);
 
   useEffect(() => {
     let isMounted = true;
@@ -138,6 +139,29 @@ export const useModuleState = (namespace, initialValue) => {
 
   useEffect(() => {
     const handleNamespaceUpdate = (event) => {
+      if (event.detail === null || event.detail === undefined) {
+        const cacheKey = getCacheKey(namespace);
+        const version = cacheKey ? (cacheVersions.get(cacheKey) || 0) + 1 : 0;
+        if (cacheKey) {
+          cacheVersions.set(cacheKey, version);
+          stateCache.delete(cacheKey);
+        }
+        setValue(initialValueRef.current);
+        apiFetch(`/module-state/${encodeURIComponent(namespace)}`)
+          .then((payload) => {
+            const refreshedValue = payload?.value ?? null;
+            const stillCurrent = !cacheKey || cacheVersions.get(cacheKey) === version;
+            if (!stillCurrent) return;
+            if (cacheKey && refreshedValue !== null) storeCachedValue(cacheKey, refreshedValue);
+            setError('');
+            if (refreshedValue !== null) setValue(refreshedValue);
+          })
+          .catch((loadError) => {
+            if (!cacheKey || cacheVersions.get(cacheKey) === version) setError(loadError.message);
+          });
+        return;
+      }
+
       const cacheKey = getCacheKey(namespace);
       if (cacheKey) {
         bumpCacheVersion(cacheKey);

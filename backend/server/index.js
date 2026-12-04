@@ -47,7 +47,7 @@ import timetableRoutes from './routes/timetable.js';
 import vaultRoutes from './routes/vault.js';
 import { connectPostgres, getDbStatus } from './db.js';
 import { scheduleEventCleanup } from './utils/eventCleanup.js';
-import { optionalAuth, requireAuth } from './middleware/auth.js';
+import { hydrateRealtimeAuth, optionalAuth, requireAuth } from './middleware/auth.js';
 import { enforceDesignationPermissions } from './utils/rolePermissions.js';
 import { verifyAuthToken } from './utils/authToken.js';
 import { setRealtimeServer, trackRealtimeSocket } from './realtime.js';
@@ -67,7 +67,9 @@ import { enforceModuleMembership } from './middleware/membershipAccess.js';
 const app = express();
 const server = createServer(app);
 const port = process.env.PORT || 5001;
-const host = process.env.HOST || '0.0.0.0';
+const isDesktopOnceMode =
+  process.env.ERA_DESKTOP_MODE === 'true' && process.env.ERA_DESKTOP_ONCE === 'true';
+const host = isDesktopOnceMode ? '127.0.0.1' : process.env.HOST || '0.0.0.0';
 
 const normalizeOrigin = (origin = '') => String(origin).trim().replace(/\/+$/, '');
 
@@ -139,7 +141,7 @@ const io = new Server(server, {
 io.engine.use(sessionMiddleware);
 setRealtimeServer(io);
 
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   if (isLicensedDesktop()) {
     try {
       if (!desktopLicenseManager().status().allowed) return next(new Error('Desktop subscription is locked.'));
@@ -171,16 +173,30 @@ io.use((socket, next) => {
   const auth = socket.data.auth;
   const schoolId = auth?.tenantId || auth?.schoolId;
   if (!schoolId) {
-    next();
+    next(new Error('Authentication is required.'));
     return;
   }
 
-  resolveAcademicSession(schoolId, socket.handshake.auth?.academicSessionId)
-    .then((session) => {
-      socket.data.academicSessionId = session.id;
-      next();
-    })
-    .catch(next);
+  try {
+    const hydratedAuth = await hydrateRealtimeAuth(auth);
+    if (!hydratedAuth) {
+      next(new Error('Authentication is required.'));
+      return;
+    }
+    socket.data.auth = hydratedAuth;
+    if (Number.isFinite(hydratedAuth.exp)) {
+      const expiryTimer = setTimeout(
+        () => socket.disconnect(true),
+        Math.max(0, hydratedAuth.exp - Date.now())
+      );
+      socket.once('disconnect', () => clearTimeout(expiryTimer));
+    }
+    const session = await resolveAcademicSession(schoolId, socket.handshake.auth?.academicSessionId);
+    socket.data.academicSessionId = session.id;
+    next();
+  } catch (error) {
+    next(error);
+  }
 });
 
 io.on('connection', (socket) => {

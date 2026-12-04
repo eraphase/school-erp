@@ -37,6 +37,7 @@ const toAuthContext = (user, baseAuth = {}) => {
     ...baseAuth,
     username: user.username,
     role: user.role,
+    mustChangePassword: Boolean(user.profile?.forcePasswordChange || user.profile?.initialPassword),
     displayName: profile.displayName || user.displayName || user.username,
     accountDisplayName: profile.accountDisplayName || user.displayName || user.username,
     allottedClasses: Array.isArray(profile.allottedClasses) ? profile.allottedClasses : [],
@@ -81,6 +82,15 @@ const hydrateAuthFromDatabase = async (auth, school) => {
   if (!user) return { auth: null, reason: 'user-record-not-found' };
   if (!user.isActive) return { auth: null, reason: 'user-inactive' };
   if (user.role !== auth.role) return { auth: null, reason: 'role-mismatch' };
+  if (auth.sub && String(user._id) !== String(auth.sub)) {
+    return { auth: null, reason: 'user-id-mismatch' };
+  }
+  const authVersion = Number.isSafeInteger(user.profile?.authVersion) && user.profile.authVersion >= 0
+    ? user.profile.authVersion
+    : 0;
+  if (Number(auth.authVersion || 0) !== authVersion) {
+    return { auth: null, reason: 'token-revoked' };
+  }
 
   return {
     auth: toAuthContext(user, {
@@ -111,6 +121,17 @@ const tenantAccessOptions = (auth) => ({
   allowMaintenance: Boolean(auth.superAdminImpersonation),
 });
 
+export const hydrateRealtimeAuth = async (auth) => {
+  const schoolId = auth?.tenantId || auth?.schoolId;
+  if (!auth?.username || !auth?.role || !schoolId || !isPostgresConnected()) return null;
+
+  return withSchoolId(schoolId, async (school) => {
+    const hydration = await hydrateAuthFromDatabase(auth, school);
+    if (!hydration.auth || hydration.auth.mustChangePassword) return null;
+    return hydration.auth;
+  }, tenantAccessOptions(auth));
+};
+
 const rejectAuthentication = (request, response, reason) => {
   const authorization = request.get?.('authorization') || request.headers?.authorization || '';
   const sessionAuth = request.session?.auth;
@@ -130,13 +151,29 @@ const rejectAuthentication = (request, response, reason) => {
   response.status(401).json({ message: 'Authentication is required.' });
 };
 
+const isPasswordChangeAllowedPath = (request) => {
+  const pathname = String(request.originalUrl || request.path || '').split('?')[0];
+  return /^\/(?:api\/)?auth\/(?:change-password|session|logout)\/?$/.test(pathname);
+};
+
+const enforcePasswordChange = (request, response, next) => {
+  if (request.auth?.mustChangePassword && !isPasswordChangeAllowedPath(request)) {
+    response.status(403).json({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      message: 'Change your temporary password before accessing other features.',
+    });
+    return;
+  }
+  next();
+};
+
 export const requireAuth = async (request, response, next) => {
   if (request.auth?.username && request.auth?.role) {
     const auth = request.auth;
     try {
       await withSchoolId(
         auth.tenantId || auth.schoolId,
-        async () => next(),
+        async () => enforcePasswordChange(request, response, next),
         tenantAccessOptions(auth)
       );
     } catch (error) {
@@ -160,7 +197,7 @@ export const requireAuth = async (request, response, next) => {
         rejectAuthentication(request, response, hydration.reason);
         return;
       }
-      next();
+      enforcePasswordChange(request, response, next);
     }, tenantAccessOptions(auth));
   } catch (error) {
     handleTenantAuthError(response, error);

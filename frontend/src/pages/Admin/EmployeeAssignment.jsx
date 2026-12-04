@@ -75,7 +75,7 @@ const EmployeeAssignment = () => {
       window.dispatchEvent(new CustomEvent(`era-phase-erp-module-state:${EMPLOYEES_NAMESPACE}`, {
         detail: payload?.value ?? nextEmployees,
       }));
-      setNotice(`Employee created. Login ID: ${id} · Initial password: ${id}@EraPhase`);
+      setNotice(`Employee created. Login ID: ${id}. Use secure credential delivery to share the initial password.`);
       setForm(emptyForm);
       setUploadedFiles({});
     }).catch((saveError) => setNotice(`Could not save employee: ${saveError.message}`));

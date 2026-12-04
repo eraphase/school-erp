@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -57,7 +57,9 @@ export function AuthProvider({ children }) {
   const lastSessionRefreshRef = useRef(0);
   const sessionRefreshInFlightRef = useRef(false);
   const userRef = useRef(user);
-  userRef.current = user;
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   // Any 401 from the API auto-logs-out to the Login screen (session expired /
   // invalid after a fresh install) instead of leaving the user on an error.
@@ -102,8 +104,10 @@ export function AuthProvider({ children }) {
         lastSessionRefreshRef.current = Date.now();
         setUser(cachedUser);
         setScreen(`${session.role}-dashboard`);
-        registerPushToken();
-        connectRealtime(session.token);
+        if (!session.mustChangePassword) {
+          registerPushToken();
+          connectRealtime(session.token);
+        }
 
         // Fire-and-forget refresh (doesn't block the dashboard from rendering).
         apiRequest("/auth/session")
@@ -112,6 +116,7 @@ export function AuthProvider({ children }) {
               lastSessionRefreshRef.current = Date.now();
               setUser(hydrateUser(serverSession));
               await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(serverSession));
+              if (serverSession.mustChangePassword) disconnectRealtime();
             } else {
               // Server explicitly rejected — clear + go to login.
               await AsyncStorage.removeItem(SESSION_KEY);
@@ -157,7 +162,11 @@ export function AuthProvider({ children }) {
         await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(serverSession));
         if (userRef.current?.username === serverSession.username) setUser(nextUser);
         lastSessionRefreshRef.current = Date.now();
-        connectRealtime(serverSession.token);
+        if (serverSession.mustChangePassword) {
+          disconnectRealtime();
+        } else {
+          connectRealtime(serverSession.token);
+        }
       } catch (error) {
         console.warn("Session refresh failed; keeping the current session:", error?.message || error);
       } finally {
@@ -188,8 +197,10 @@ export function AuthProvider({ children }) {
       lastSessionRefreshRef.current = Date.now();
       setUser(sessionData);
       setScreen(`${role}-dashboard`);
-      registerPushToken();
-      connectRealtime(sessionData.token);
+      if (!sessionData.mustChangePassword) {
+        registerPushToken();
+        connectRealtime(sessionData.token);
+      }
     } catch (error) {
       // Re-throw so LoginScreen can show the error in an Alert
       throw error;
@@ -221,7 +232,8 @@ export function AuthProvider({ children }) {
   // Open the page a notification points at (its `linkPage`). Role-aware, mirrors
   // openStudentModule / openConnectedModule. Used by both a tapped push and a
   // tapped in-app notification row.
-  function openNotificationTarget(linkPage) {
+  const pendingLinkRef = useRef(null);
+  const openNotificationTarget = useCallback((linkPage) => {
     const page = String(linkPage || "").trim();
     if (!page) return;
     // App tapped-open from a killed state before the session finished loading:
@@ -230,6 +242,7 @@ export function AuthProvider({ children }) {
       pendingLinkRef.current = page;
       return;
     }
+    pendingLinkRef.current = null;
     const isTimetable = page === "Timetable" || page.endsWith("> Timetable");
     const canEditTimetable = user.role === "admin" || user.role === "clerk";
     if (user.role === "student") {
@@ -242,21 +255,20 @@ export function AuthProvider({ children }) {
       setSelectedModule(page);
       setScreen("connected-module");
     }
-  }
+  }, [user]);
 
   // Keep a live ref so the push-tap listener (registered once) always routes with
   // the current user/role instead of a stale closure.
   const openTargetRef = useRef(openNotificationTarget);
-  openTargetRef.current = openNotificationTarget;
+  useEffect(() => {
+    openTargetRef.current = openNotificationTarget;
+  }, [openNotificationTarget]);
 
   // Route a notification tap that arrived before the session was ready, once the
   // user is hydrated.
-  const pendingLinkRef = useRef(null);
   useEffect(() => {
     if (user && pendingLinkRef.current) {
-      const page = pendingLinkRef.current;
-      pendingLinkRef.current = null;
-      openTargetRef.current(page);
+      openTargetRef.current(pendingLinkRef.current);
     }
   }, [user]);
 
@@ -304,6 +316,11 @@ export function AuthProvider({ children }) {
       clearLastRegisteredToken();
     }
     try {
+      await apiRequest("/auth/logout", { method: "POST" });
+    } catch (logoutError) {
+      console.warn("Server logout failed:", logoutError?.message || logoutError);
+    }
+    try {
       await AsyncStorage.removeItem(SESSION_KEY);
     } catch (e) {
       console.error("Failed to clear session:", e);
@@ -313,6 +330,19 @@ export function AuthProvider({ children }) {
     setUser(null);
     setSelectedModule(null);
     setScreen("login");
+  }
+
+  async function completePasswordChange({ currentPassword, newPassword, confirmPassword }) {
+    const result = await apiRequest("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+    });
+    const nextUser = { ...userRef.current, mustChangePassword: false };
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+    setUser(nextUser);
+    registerPushToken();
+    connectRealtime(nextUser.token);
+    return result;
   }
 
   async function selectStudent(studentId) {
@@ -339,6 +369,7 @@ export function AuthProvider({ children }) {
         loading,
         login,
         logout,
+        completePasswordChange,
         openStudentModule,
         openTimetable: () => {
           setSelectedModule("Timetable");

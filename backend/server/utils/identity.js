@@ -78,7 +78,7 @@ const usernameFor = (role, rawId) => {
   return id;
 };
 
-const initialPasswordFor = (username) => `${username}@EraPhase`;
+const initialPasswordFor = () => randomBytes(24).toString('base64url');
 
 const getStateValue = async (namespace, fallback) => {
   const record = await ModuleState.findOne({ namespace }).lean();
@@ -144,10 +144,14 @@ const upsertGeneratedUser = async ({ username, role, displayName, profile, isAct
 
   const hasChangedPassword =
     Boolean(existing) &&
-    (existing.profile?.passwordChanged === true || existing.profile?.initialPassword === '');
+    (
+      existing.profile?.passwordChanged === true ||
+      existing.profile?.initialPassword === '' ||
+      (!existing.profile?.initialPassword && Boolean(existing.passwordHash))
+    );
   const initialPassword = hasChangedPassword
     ? ''
-    : existing?.profile?.initialPassword || initialPasswordFor(username);
+    : existing?.profile?.initialPassword || initialPasswordFor();
   const mergedProfile = {
     ...(existing?.profile || {}),
     ...profile,

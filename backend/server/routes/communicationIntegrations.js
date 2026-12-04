@@ -227,7 +227,7 @@ const saveComplaintList = async (complaints) =>
     { value: complaints },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   ).then((record) => {
-    emitRealtimeEvent(COMPLAINTS_UPDATED_EVENT, complaints);
+    emitRealtimeEvent(COMPLAINTS_UPDATED_EVENT);
     return record;
   });
 

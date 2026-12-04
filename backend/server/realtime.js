@@ -36,6 +36,16 @@ export const trackRealtimeSocket = (socket) => {
   });
 };
 
+export const disconnectUserSockets = (schoolId, username) => {
+  if (!realtimeServer || !schoolId || !username) return;
+  const socketIds = activeSocketsByUsername.get(userKeyFor(schoolId, username));
+  if (!socketIds) return;
+
+  for (const socketId of socketIds) {
+    realtimeServer.sockets.sockets.get(socketId)?.disconnect(true);
+  }
+};
+
 export const isUserActiveOnErp = (username = '', schoolId = '') =>
   Boolean(username && schoolId && activeSocketsByUsername.has(userKeyFor(schoolId, username)));
 

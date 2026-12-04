@@ -9,6 +9,7 @@ import { getControlPostgresPool, isPostgresConnected, runWithPostgresPool } from
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
 import { withSchoolCode, withSchoolId } from '../utils/tenantContext.js';
+import { disconnectUserSockets } from '../realtime.js';
 import { desktopLicenseManager } from '../utils/desktopLicense.js';
 import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 import { resolveAcademicSession } from '../utils/academicSessionContext.js';
@@ -241,7 +242,7 @@ const buildAdminPayload = (body = {}) => {
   const email = String(body.email || '').trim();
   const mobile = String(body.mobile || body.phone || '').trim();
   const designation = String(body.designation || 'Administrator').trim();
-  const initialPassword = String(body.password || body.initialPassword || `${username}@EraPhase`);
+  const initialPassword = String(body.password || body.initialPassword || '');
 
   return {
     username,
@@ -292,6 +293,9 @@ const toSessionPayload = (user, school, superAdminImpersonation = null) => {
     schoolCode: school.school_code,
     displayName,
     accountDisplayName: profile.accountDisplayName || displayName,
+    authVersion: Number.isSafeInteger(profile.authVersion) && profile.authVersion >= 0
+      ? profile.authVersion
+      : 0,
     allottedClasses: Array.isArray(profile.allottedClasses) ? profile.allottedClasses : [],
     teacherProfile: profile.teacherProfile || null,
     clerkProfile: profile.clerkProfile || null,
@@ -301,7 +305,7 @@ const toSessionPayload = (user, school, superAdminImpersonation = null) => {
     photoDataUrl: profile.photoDataUrl || '',
     createdAt: new Date().toISOString(),
     token: createAuthToken(user, school, impersonationOptions),
-    mustChangePassword: Boolean(user.profile?.forcePasswordChange),
+    mustChangePassword: Boolean(user.profile?.forcePasswordChange || user.profile?.initialPassword),
     ...(superAdminImpersonation ? { superAdminImpersonation } : {}),
   };
 
@@ -1138,6 +1142,9 @@ router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin
     user.passwordHash = createPasswordHash(nextPassword);
     user.profile = {
       ...user.profile,
+      authVersion: Number.isSafeInteger(user.profile?.authVersion) && user.profile.authVersion >= 0
+        ? user.profile.authVersion + 1
+        : 1,
       initialPassword: nextPassword,
       forcePasswordChange: true,
       passwordResetBy: request.auth.username,
@@ -1146,6 +1153,9 @@ router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin
   }
 
   await user.save();
+  if (nextPassword || !user.isActive) {
+    disconnectUserSockets(request.auth.schoolId, username);
+  }
   response.json({ message: 'User updated.', users: await listIdentityUsers() });
 });
 
@@ -1694,13 +1704,35 @@ router.get('/session', optionalAuth, async (request, response) => {
   }
 });
 
-router.post('/logout', async (request, response) => {
+router.post('/logout', requireAuth, async (request, response, next) => {
+  try {
+    const user = await User.findOne({ username: request.auth.username });
+    if (!user) {
+      response.status(401).json({ message: 'Session user not found.' });
+      return;
+    }
+
+    const currentVersion = Number.isSafeInteger(user.profile?.authVersion) && user.profile.authVersion >= 0
+      ? user.profile.authVersion
+      : 0;
+    user.profile = { ...(user.profile || {}), authVersion: currentVersion + 1 };
+    await user.save();
+    disconnectUserSockets(request.auth.schoolId, request.auth.username);
+  } catch (error) {
+    next(error);
+    return;
+  }
+
   if (!request.session) {
     response.json({ message: 'Logged out.' });
     return;
   }
 
-  request.session.destroy(() => {
+  request.session.destroy((error) => {
+    if (error) {
+      next(error);
+      return;
+    }
     response.json({ message: 'Logged out.' });
   });
 });

@@ -27,11 +27,25 @@ const BACK_OFFICE_ONLY_NAMESPACES = new Set([
   'admin-employee-management-list',
   'admin-employee-designations',
 ]);
+const ADMIN_CLERK_SENSITIVE_NAMESPACES = new Set([
+  'admin-student-management-students',
+  'admin-teacher-management-list',
+  'admin-clerk-management-list',
+  'admin-finance-class-ledgers',
+  'admin-finance-alumni-pending',
+  'admin-communication-messages',
+]);
+const ADMIN_ONLY_NAMESPACES = new Set(['admin-role-permissions']);
 const SERVER_ONLY_NAMESPACES = new Set([
   'admin-ai-provider-config',
   'admin-ai-calling-config',
   'admin-ai-calling-campaigns',
   'admin-communication-integrations',
+]);
+const SENSITIVE_REALTIME_NAMESPACES = new Set([
+  ...STUDENT_BLOCKED_NAMESPACES,
+  ...BACK_OFFICE_ONLY_NAMESPACES,
+  ...SERVER_ONLY_NAMESPACES,
 ]);
 const ADMIN_CLERK_ONLY_NAMESPACES = new Set([
   'admin-student-complaints',
@@ -51,24 +65,35 @@ const ensurePostgres = (_request, response, next) => {
 };
 
 const guardSensitiveRead = (request, response, next) => {
+  const namespace = request.params.namespace;
+  const role = request.auth?.role;
+
   if (
-    ADMIN_CLERK_ONLY_NAMESPACES.has(request.params.namespace) &&
-    !['admin', 'clerk'].includes(request.auth?.role)
+    (
+      ADMIN_CLERK_ONLY_NAMESPACES.has(namespace) ||
+      ADMIN_CLERK_SENSITIVE_NAMESPACES.has(namespace)
+    ) &&
+    !['admin', 'clerk'].includes(role)
   ) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
   }
 
+  if (ADMIN_ONLY_NAMESPACES.has(namespace) && role !== 'admin') {
+    response.status(403).json({ message: 'You do not have permission to read this data.' });
+    return;
+  }
+
   if (
-    BACK_OFFICE_ONLY_NAMESPACES.has(request.params.namespace) &&
-    !['admin', 'clerk'].includes(request.auth?.role) &&
-    !(request.auth?.role === 'employee' && request.designationPermission !== 'none')
+    BACK_OFFICE_ONLY_NAMESPACES.has(namespace) &&
+    !['admin', 'clerk'].includes(role) &&
+    !(role === 'employee' && request.designationPermission !== 'none')
   ) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
   }
 
-  if (request.auth?.role === 'student' && STUDENT_BLOCKED_NAMESPACES.has(request.params.namespace)) {
+  if (role === 'student' && STUDENT_BLOCKED_NAMESPACES.has(namespace)) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
   }
@@ -208,7 +233,10 @@ router.put('/:namespace', ensurePostgres, requireRole('admin', 'clerk'), async (
     await syncIdentityUsersFromState();
   }
 
-  emitRealtimeEvent(`era-phase-erp-module-state:${request.params.namespace}`, record.value);
+  emitRealtimeEvent(
+    `era-phase-erp-module-state:${request.params.namespace}`,
+    SENSITIVE_REALTIME_NAMESPACES.has(request.params.namespace) ? null : record.value
+  );
   response.json({ value: record.value });
 });
 

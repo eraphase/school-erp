@@ -362,7 +362,7 @@ router.post('/razorpay/verify', requireRole('student'), async (request, response
         WHERE id = $1
       `, [currentPayment.id, paymentId, receiptNo]);
       await client.query('COMMIT');
-      emitRealtimeEvent(`era-phase-erp-module-state:${STUDENTS_NAMESPACE}`, updatedStudents);
+      emitRealtimeEvent(`era-phase-erp-module-state:${STUDENTS_NAMESPACE}`);
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

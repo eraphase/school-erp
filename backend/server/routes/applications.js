@@ -81,12 +81,20 @@ const updateConsensusStatus = (application) => {
 };
 
 router.get('/', ensurePostgres, async (request, response) => {
-  const { role, username, className, identityId } = request.query;
+  const { role, username } = request.auth;
   const query = {};
 
   if (role === 'admin') {
     query.status = { $ne: 'collecting_consensus' };
   } else if (role === 'student') {
+    const requestedIdentityId = String(request.query.identityId || '');
+    const studentProfiles = Array.isArray(request.auth.studentProfiles) ? request.auth.studentProfiles : [];
+    const activeStudent =
+      studentProfiles.find((student) => student.id === requestedIdentityId) ||
+      request.auth.activeStudent ||
+      null;
+    const identityId = activeStudent?.id || request.auth.selectedStudentId || '';
+    const className = activeStudent?.className || '';
     const ownApplicationQuery = identityId
       ? {
           senderUsername: username,

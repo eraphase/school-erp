@@ -91,7 +91,7 @@ export default function EmployeeAssignmentScreen() {
       await employeesState.persist([record, ...employees]);
       setForm(emptyForm());
       setDocuments([]);
-      banner.showSuccess(`Employee added. Login ID: ${id}. Initial password: ${id}@EraPhase`);
+      banner.showSuccess(`Employee added. Login ID: ${id}. Use secure credential delivery to share the initial password.`);
     } catch (error) {
       banner.showError(error);
     } finally {
