@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -48,6 +48,26 @@ const portalLayouts = {
   employee: EmployeeLayout,
 };
 
+const adminPageNames = new Set(adminMenuItems.flatMap((item) => [
+  item.name,
+  ...(item.subItems || []).map((subItem) => subItem.name),
+]));
+const protectedEmployeePages = new Set([
+  'Admin Management',
+  'Roles Management',
+  'Users Management',
+  'Employee Assignment Management',
+  'Complaint Board',
+  'Reception Desk',
+  'Gate Pass',
+  'Enquiry Form',
+  'Integration Settings',
+  'Settings',
+  'Payroll Management',
+  'Manual Payroll',
+  'Payroll Desk',
+]);
+
 const slugify = (pageName) =>
   pageName
     .toLowerCase()
@@ -60,6 +80,77 @@ const buildPageRoutes = (pages) =>
     name,
     path: slugify(name),
   }));
+
+const getPortalPageAccess = (roleAccess, pageName) => {
+  const parentByPage = {
+    'Class Management': 'Class Desk',
+    'Class Preferences': 'Class Desk',
+    'Section Management': 'Class Desk',
+    'Stream Management': 'Class Desk',
+    'Stock Dashboard': 'Stock Management',
+    'Stock Item Register': 'Stock Management',
+    'Stock Categories': 'Stock Management',
+    'Stock Suppliers': 'Stock Management',
+    'Stock Inward': 'Stock Management',
+    'Stock Issue': 'Stock Management',
+    'Stock Ledger': 'Stock Management',
+    'Library Dashboard': 'Library Management',
+    'Book Catalogue': 'Library Management',
+    'Library Members': 'Library Management',
+    'Issue & Return': 'Library Management',
+    'Circulation Ledger': 'Library Management',
+    'Fine Management': 'Library Management',
+    'Library Settings': 'Library Management',
+    'Hostel Dashboard': 'Hostel Management',
+    'Hostel Register': 'Hostel Management',
+    'Room Management': 'Hostel Management',
+    'Hostel Residents': 'Hostel Management',
+    'Room Allocation': 'Hostel Management',
+    'Hostel Attendance': 'Hostel Management',
+    'Hostel Ledger': 'Hostel Management',
+    'Transportation Desk': 'Transport Management',
+    'Transport Students': 'Transport Management',
+    'Finance Dashboard': 'Finance Desk',
+    'Manual Finance': 'Finance Desk',
+    'Online Fee Payments': 'Finance Desk',
+    'Payment Transactions': 'Finance Desk',
+    'Payroll Management': 'Payroll Desk',
+    Payroll: 'Payroll Desk',
+    'Manual Payroll': 'Payroll Desk',
+    'Clerk Management': 'Clerk Desk',
+    Examinations: 'Examination Desk',
+    'Exam Creation': 'Examination Desk',
+    'Paper Creation': 'Examination Desk',
+    'Paper Analysis': 'Examination Desk',
+    'Paper Selected': 'Examination Desk',
+    'Report Card Management': 'Examination Desk',
+    'Marks Management': 'Examination Desk',
+    'Teacher Management': 'Faculty Desk',
+    'Teacher Assignment': 'Faculty Desk',
+    'Employee Management': 'Employee Desk',
+    'Employee Assignment Management': 'Employee Desk',
+    'Student Management': 'Student Desk',
+    'Student Assigning': 'Student Desk',
+    'Sibling Assigning': 'Student Desk',
+    'AI Assistant': 'AI Feature',
+    'AI Management': 'AI Feature',
+    'AI Calling Agent': 'AI Feature',
+  };
+  const legacyPageByName = {
+    'Finance Dashboard': 'Finance',
+    'Manual Finance': 'Finance',
+    'Manual Payroll': 'Payroll',
+    'Payroll Management': 'Payroll',
+  };
+  const permissions = roleAccess.permissions || {};
+  const parent = parentByPage[pageName];
+  const legacy = legacyPageByName[pageName];
+  return permissions[pageName]
+    || permissions[parent]
+    || permissions[legacy]
+    || roleAccess.defaultAccess
+    || 'none';
+};
 
 function ProtectedPortal({ allowedRole, session, onLogout, onStudentChange, onPasswordChanged }) {
   if (!session) return <Navigate to="/login" replace />;
@@ -200,6 +291,7 @@ function CreateAccountRoute({ session, onLoginSuccess }) {
 function PortalShell({ role, session, onLogout, onStudentChange }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const isStaffRole = ['teacher', 'clerk', 'employee'].includes(role);
   const [moduleAccess, setModuleAccess] = useState({
     status: ['admin', 'clerk'].includes(role) ? 'loading' : 'loaded',
     lockedPageIds: [],
@@ -208,36 +300,24 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   });
   const [moduleAccessRetry, setModuleAccessRetry] = useState(0);
   const [roleAccess, setRoleAccess] = useState({
-    status: role === 'employee' ? 'loading' : 'loaded',
+    status: isStaffRole ? 'loading' : 'loaded',
     permissions: {},
+    defaultAccess: 'none',
     error: '',
   });
   const [roleAccessRetry, setRoleAccessRetry] = useState(0);
   const { pages: rolePages, defaultPage } = portalRoutes[role];
-  const pages = role === 'admin' && IS_DESKTOP_BUILD
+  const pages = useMemo(() => role === 'admin' && IS_DESKTOP_BUILD
     ? Object.fromEntries(
         Object.entries(rolePages).filter(([pageName]) => !ADMIN_DESKTOP_HIDDEN_PAGES.has(pageName))
       )
-    : rolePages;
+    : rolePages, [role, rolePages]);
   const Layout = portalLayouts[role];
-  const pageRoutes = buildPageRoutes(pages);
+  const pageRoutes = useMemo(() => buildPageRoutes(pages), [pages]);
   const currentPath = location.pathname.split('/').filter(Boolean)[1];
   const matchedRoute = pageRoutes.find((page) => page.path === currentPath);
   const activePage = matchedRoute?.name || defaultPage;
   const ActivePage = pages[activePage] || pages[defaultPage];
-  const adminPageNames = new Set(adminMenuItems.flatMap((item) => [
-    item.name,
-    ...(item.subItems || []).map((subItem) => subItem.name),
-  ]));
-  const protectedEmployeePages = new Set([
-    'Admin Management',
-    'Roles Management',
-    'Users Management',
-    'Employee Assignment Management',
-    'Settings',
-    'Payroll Management',
-    'Manual Payroll',
-  ]);
   const employeeSpecificPages = new Set([
     'Attendance',
     'Notices',
@@ -276,93 +356,41 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     };
   }, [role, moduleAccessRetry]);
 
-  const employeePageAccess = (pageName) => {
-    const parentByPage = {
-      'Class Management': 'Class Desk',
-      'Class Preferences': 'Class Desk',
-      'Section Management': 'Class Desk',
-      'Stream Management': 'Class Desk',
-      'Stock Dashboard': 'Stock Management',
-      'Stock Item Register': 'Stock Management',
-      'Stock Categories': 'Stock Management',
-      'Stock Suppliers': 'Stock Management',
-      'Stock Inward': 'Stock Management',
-      'Stock Issue': 'Stock Management',
-      'Stock Ledger': 'Stock Management',
-      'Library Dashboard': 'Library Management',
-      'Book Catalogue': 'Library Management',
-      'Library Members': 'Library Management',
-      'Issue & Return': 'Library Management',
-      'Circulation Ledger': 'Library Management',
-      'Fine Management': 'Library Management',
-      'Library Settings': 'Library Management',
-      'Hostel Dashboard': 'Hostel Management',
-      'Hostel Register': 'Hostel Management',
-      'Room Management': 'Hostel Management',
-      'Hostel Residents': 'Hostel Management',
-      'Room Allocation': 'Hostel Management',
-      'Hostel Attendance': 'Hostel Management',
-      'Hostel Ledger': 'Hostel Management',
-      'Finance Dashboard': 'Finance Desk',
-      'Manual Finance': 'Finance Desk',
-      'Online Fee Payments': 'Finance Desk',
-      'Payment Transactions': 'Finance Desk',
-      'Payroll Management': 'Payroll Desk',
-      Payroll: 'Payroll Desk',
-      'Manual Payroll': 'Payroll Desk',
-      'Clerk Management': 'Clerk Desk',
-      'Exam Creation': 'Examination Desk',
-      'Paper Creation': 'Examination Desk',
-      'Paper Analysis': 'Examination Desk',
-      'Paper Selected': 'Examination Desk',
-      'Report Card Management': 'Examination Desk',
-      'Marks Management': 'Examination Desk',
-      'Teacher Management': 'Faculty Desk',
-      'Teacher Assignment': 'Faculty Desk',
-      'Employee Management': 'Employee Desk',
-      'Employee Assignment Management': 'Employee Desk',
-      'Student Management': 'Student Desk',
-      'Student Assigning': 'Student Desk',
-      'Sibling Assigning': 'Student Desk',
-    };
-    const permissions = roleAccess.permissions;
-    const legacyPageByName = {
-      'Finance Dashboard': 'Finance',
-      'Manual Finance': 'Finance',
-      'Manual Payroll': 'Payroll',
-      'Payroll Management': 'Payroll',
-    };
-    return permissions[pageName]
-      || permissions[parentByPage[pageName]]
-      || permissions[legacyPageByName[pageName]]
-      || 'none';
-  };
-  const employeeRoutes = pageRoutes.filter((page) =>
-    adminPageNames.has(page.name) &&
-    !protectedEmployeePages.has(page.name) &&
-    employeePageAccess(page.name) !== 'none'
-  );
-  const defaultEmployeeRoute = employeeRoutes[0];
-  const isEmployeePageAllowed = role !== 'employee' || (
+  const staffRoutes = useMemo(() => isStaffRole
+    ? pageRoutes.filter((page) =>
+        (role !== 'employee' || (
+          adminPageNames.has(page.name) &&
+          !protectedEmployeePages.has(page.name)
+        )) &&
+        getPortalPageAccess(roleAccess, page.name) !== 'none'
+      )
+    : [], [isStaffRole, pageRoutes, role, roleAccess]);
+  const defaultStaffRoute = staffRoutes[0];
+  const isStaffPageAllowed = !isStaffRole || (
     roleAccess.status === 'loaded' &&
     matchedRoute &&
-    employeeRoutes.some((page) => page.name === matchedRoute.name)
+    staffRoutes.some((page) => page.name === matchedRoute.name)
   );
 
   useLayoutEffect(() => {
-    if (role === 'employee') {
-      window.eraPhaseActiveEmployeePage = activePage;
+    if (isStaffRole) {
+      window.eraPhaseActivePortalPage = activePage;
       return () => {
-        delete window.eraPhaseActiveEmployeePage;
+        delete window.eraPhaseActivePortalPage;
       };
     }
     return undefined;
-  }, [activePage, role]);
+  }, [activePage, isStaffRole]);
 
   useEffect(() => {
-    if (role !== 'employee') return undefined;
+    if (!isStaffRole) return undefined;
     let isMounted = true;
-    setRoleAccess({ status: 'loading', permissions: {}, error: '' });
+    setRoleAccess({
+      status: 'loading',
+      permissions: {},
+      defaultAccess: 'none',
+      error: '',
+    });
 
     apiFetch('/auth/role-access')
       .then((payload) => {
@@ -370,20 +398,26 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
           setRoleAccess({
             status: 'loaded',
             permissions: payload.permissions || {},
+            defaultAccess: payload.defaultAccess || 'none',
             error: '',
           });
         }
       })
       .catch((error) => {
         if (isMounted) {
-          setRoleAccess({ status: 'error', permissions: {}, error: error.message });
+          setRoleAccess({
+            status: 'error',
+            permissions: {},
+            defaultAccess: 'none',
+            error: error.message,
+          });
         }
       });
 
     return () => {
       isMounted = false;
     };
-  }, [role, roleAccessRetry]);
+  }, [isStaffRole, role, roleAccessRetry]);
 
   const handlePageChange = (pageName) => {
     const nextRoute = pageRoutes.find((page) => page.name === pageName);
@@ -391,18 +425,18 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   };
 
   useEffect(() => {
-    if (role === 'employee') {
-      if (roleAccess.status !== 'loaded' || !defaultEmployeeRoute) return;
-      const currentEmployeeRoute = employeeRoutes.find((page) => page.path === currentPath);
-      if (!currentEmployeeRoute) {
-        navigate(`/${role}/${defaultEmployeeRoute.path}`, { replace: true });
+    if (isStaffRole) {
+      if (roleAccess.status !== 'loaded' || !defaultStaffRoute) return;
+      const currentStaffRoute = staffRoutes.find((page) => page.path === currentPath);
+      if (!currentStaffRoute) {
+        navigate(`/${role}/${defaultStaffRoute.path}`, { replace: true });
       }
       return;
     }
     if (!matchedRoute) {
       navigate(`/${role}/${slugify(defaultPage)}`, { replace: true });
     }
-  }, [currentPath, defaultEmployeeRoute, defaultPage, employeeRoutes, matchedRoute, navigate, role, roleAccess.status]);
+  }, [currentPath, defaultPage, defaultStaffRoute, isStaffRole, matchedRoute, navigate, role, roleAccess.status, staffRoutes]);
 
   let employeePageContent;
   if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'loading') {
@@ -440,36 +474,36 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         </p>
       </div>
     );
-  } else if (role === 'employee' && roleAccess.status === 'loading') {
-    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading designation access...</div>;
-  } else if (role === 'employee' && roleAccess.status === 'error') {
+  } else if (isStaffRole && roleAccess.status === 'loading') {
+    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading portal access...</div>;
+  } else if (isStaffRole && roleAccess.status === 'error') {
     employeePageContent = (
       <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
-        <p className="text-sm font-black text-red-800">Unable to load your designation permissions.</p>
+        <p className="text-sm font-black text-red-800">Unable to load your portal permissions.</p>
         <p className="mt-1 text-xs font-semibold text-red-700">{roleAccess.error}</p>
         <button type="button" onClick={() => setRoleAccessRetry((value) => value + 1)} className="mt-4 rounded-xl bg-red-700 px-4 py-2 text-xs font-black text-white">Try again</button>
       </div>
     );
-  } else if (role === 'employee' && !defaultEmployeeRoute) {
+  } else if (isStaffRole && !defaultStaffRoute) {
     employeePageContent = (
       <div className="glass-card rounded-2xl border border-amber-200 p-6">
         <h1 className="text-sm font-black text-slate-900">No portal modules assigned</h1>
-        <p className="mt-2 text-xs font-semibold text-slate-600">Your designation has no module access yet. Ask an administrator to assign permissions in Roles Management.</p>
+        <p className="mt-2 text-xs font-semibold text-slate-600">No portal pages are currently assigned. Ask an administrator to update access in Roles Management.</p>
       </div>
     );
-  } else if (role === 'employee' && !isEmployeePageAllowed) {
+  } else if (isStaffRole && !isStaffPageAllowed) {
     employeePageContent = <div role="status" className="p-6 text-xs font-semibold text-slate-500">Opening your first permitted module...</div>;
   } else {
-    const pageAccess = role === 'employee' ? employeePageAccess(activePage) : 'admin';
+    const pageAccess = isStaffRole ? getPortalPageAccess(roleAccess, activePage) : 'admin';
     const pageRole = role === 'employee' && !employeeSpecificPages.has(activePage) ? 'admin' : role;
     employeePageContent = (
       <>
-        {role === 'employee' && pageAccess === 'read' && (
+        {isStaffRole && pageAccess === 'read' && (
           <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-[11px] font-bold text-amber-900">
             Read-only access · Changes are disabled for this module.
           </div>
         )}
-        <fieldset disabled={role === 'employee' && pageAccess === 'read'} className="min-w-0 border-0 p-0">
+        <fieldset disabled={isStaffRole && pageAccess === 'read'} className="min-w-0 border-0 p-0">
           <ActivePage
             setActivePage={handlePageChange}
             session={session}

@@ -3,7 +3,6 @@ import ModuleState from '../models/ModuleState.js';
 import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { IDENTITY_SOURCE_NAMESPACES, syncIdentityUsersFromState } from '../utils/identity.js';
-import { requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -35,7 +34,7 @@ const ADMIN_CLERK_SENSITIVE_NAMESPACES = new Set([
   'admin-finance-alumni-pending',
   'admin-communication-messages',
 ]);
-const ADMIN_ONLY_NAMESPACES = new Set(['admin-role-permissions']);
+const ADMIN_ONLY_NAMESPACES = new Set(['admin-role-permissions', 'admin-portal-access']);
 const SERVER_ONLY_NAMESPACES = new Set([
   'admin-ai-provider-config',
   'admin-ai-calling-config',
@@ -46,6 +45,7 @@ const SENSITIVE_REALTIME_NAMESPACES = new Set([
   ...STUDENT_BLOCKED_NAMESPACES,
   ...BACK_OFFICE_ONLY_NAMESPACES,
   ...SERVER_ONLY_NAMESPACES,
+  'admin-portal-access',
 ]);
 const ADMIN_CLERK_ONLY_NAMESPACES = new Set([
   'admin-student-complaints',
@@ -64,6 +64,18 @@ const ensurePostgres = (_request, response, next) => {
   next();
 };
 
+const requireModuleStateWriteAccess = (request, response, next) => {
+  if (
+    ['admin', 'clerk'].includes(request.auth?.role) ||
+    (request.auth?.role === 'employee' && request.portalPermission === 'admin')
+  ) {
+    next();
+    return;
+  }
+
+  response.status(403).json({ message: 'You do not have permission to change this data.' });
+};
+
 const guardSensitiveRead = (request, response, next) => {
   const namespace = request.params.namespace;
   const role = request.auth?.role;
@@ -73,7 +85,8 @@ const guardSensitiveRead = (request, response, next) => {
       ADMIN_CLERK_ONLY_NAMESPACES.has(namespace) ||
       ADMIN_CLERK_SENSITIVE_NAMESPACES.has(namespace)
     ) &&
-    !['admin', 'clerk'].includes(role)
+    !['admin', 'clerk'].includes(role) &&
+    !(role === 'employee' && ['admin', 'read'].includes(request.portalPermission))
   ) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
@@ -87,7 +100,7 @@ const guardSensitiveRead = (request, response, next) => {
   if (
     BACK_OFFICE_ONLY_NAMESPACES.has(namespace) &&
     !['admin', 'clerk'].includes(role) &&
-    !(role === 'employee' && request.designationPermission !== 'none')
+    !(role === 'employee' && ['admin', 'read'].includes(request.portalPermission))
   ) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
@@ -110,10 +123,9 @@ router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, re
   response.json({ value: record?.value ?? null });
 });
 
-// Master data is back-office state. Only admin/clerk may write it — a write to an
-// identity namespace also triggers user provisioning (syncIdentityUsersFromState),
-// so gating this closes the privilege-escalation / roster-corruption vectors.
-router.put('/:namespace', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
+// Writes to identity namespaces also trigger account provisioning, so only roles
+// with explicit full-access permission may modify this shared state.
+router.put('/:namespace', ensurePostgres, requireModuleStateWriteAccess, async (request, response) => {
   if (SERVER_ONLY_NAMESPACES.has(request.params.namespace)) {
     response.status(403).json({ message: 'This data can only be managed through its protected API.' });
     return;
@@ -132,8 +144,8 @@ router.put('/:namespace', ensurePostgres, requireRole('admin', 'clerk'), async (
     response.status(403).json({ message: 'Only administrators can change school branding.' });
     return;
   }
-  if (request.params.namespace === 'admin-role-permissions') {
-    response.status(403).json({ message: 'Use the role permissions endpoint to update designation access.' });
+  if (['admin-role-permissions', 'admin-portal-access'].includes(request.params.namespace)) {
+    response.status(403).json({ message: 'Use the role permissions endpoint to update staff access.' });
     return;
   }
   if (request.params.namespace === 'admin-school-branding') {

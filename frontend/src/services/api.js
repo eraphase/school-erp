@@ -91,11 +91,13 @@ export const api = axios.create({
 
 api.interceptors.request.use(async (config) => {
   const token = getAuthToken();
-  const employeePage = typeof window !== 'undefined' ? window.eraPhaseActiveEmployeePage : '';
+  const portalPage = typeof window !== 'undefined'
+    ? window.eraPhaseActivePortalPage || window.eraPhaseActiveEmployeePage
+    : '';
 
-  if (employeePage) {
+  if (portalPage) {
     config.headers = config.headers || {};
-    config.headers['X-era-phase-Portal-Page'] = employeePage;
+    config.headers['X-era-phase-Portal-Page'] = portalPage;
   }
 
   if (token) {

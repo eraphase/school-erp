@@ -2,6 +2,33 @@ import ModuleState from '../models/ModuleState.js';
 
 export const ROLE_PERMISSIONS_NAMESPACE = 'admin-role-permissions';
 export const DESIGNATIONS_NAMESPACE = 'admin-employee-designations';
+export const PORTAL_ACCESS_NAMESPACE = 'admin-portal-access';
+
+const staffRoles = new Set(['teacher', 'clerk', 'employee']);
+
+const defaultRolePermissions = {
+  teacher: [
+    'Dashboard', 'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment',
+    'Attendance', 'Events', 'Examination Desk', 'Paper Analysis', 'Marks Management',
+    'Id Card', 'Leave Requests', 'Meetings', 'Notices', 'Profile', 'My Salary', 'Vault',
+    'Certification', 'About Us', 'Settings',
+  ],
+  clerk: [
+    'Dashboard', 'Reception Desk', 'Gate Pass', 'Enquiry Form', 'Academic Calender',
+    'Application', 'Assignment', 'Attendance', 'Class Desk', 'Class Management',
+    'Complaint Board', 'Class Preferences', 'Section Management', 'Stream Management',
+    'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
+    'Employee Management', 'Employee Assignment Management', 'Student Desk',
+    'Student Management', 'Student Assigning', 'Sibling Assigning', 'Documents Management',
+    'Events', 'Examination Desk', 'Exam Creation', 'Paper Creation', 'Paper Analysis',
+    'Paper Selected', 'Marks Management', 'Id Card', 'Transfer Certificate',
+    'Study Certificate', 'Leave Requests', 'Meetings', 'Timetable', 'Notices', 'Profile',
+    'My Salary', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
+  ],
+};
+
+const getDefaultRolePermissions = (role) =>
+  Object.fromEntries((defaultRolePermissions[role] || []).map((page) => [page, 'admin']));
 
 const lockedEmployeePages = new Set([
   'Admin Management',
@@ -14,11 +41,19 @@ const lockedEmployeePages = new Set([
   'Users Management',
   'Employee Assignment Management',
   'Settings',
+  'Payroll Management',
+  'Manual Payroll',
+  'Payroll Desk',
 ]);
 
 const moduleStatePage = (namespace) => {
+  if (namespace === 'admin-school-branding') return ['Dashboard'];
   if (namespace === 'admin-reception-gate-passes') return ['Gate Pass'];
   if (namespace === 'admin-reception-enquiries') return ['Enquiry Form'];
+  if (namespace === 'admin-student-complaints') return ['Complaint Board'];
+  if (namespace === 'admin-student-management-class-cards') {
+    return ['Student Management', 'Class Management'];
+  }
   if (/^admin-class-management/.test(namespace)) {
     return [
       'Class Management',
@@ -85,6 +120,10 @@ const getPermissionPagesForRequest = (request) => {
   const path = request.path.replace(/^\/+|\/+$/g, '');
   const [area, ...segments] = path.split('/');
 
+  if (area === 'class-info') {
+    return request.auth?.role === 'teacher' ? ['My Class'] : ['Class Management'];
+  }
+
   if (area === 'module-state') {
     return moduleStatePage(decodeURIComponent(segments[0] || ''));
   }
@@ -92,10 +131,10 @@ const getPermissionPagesForRequest = (request) => {
   const areaPages = {
     'academic-calendar': 'Academic Calender',
     'ai': 'AI Assistant',
+    'ai-calling': 'AI Calling Agent',
     'applications': 'Application',
     'assignments': 'Assignment',
     'attendance': 'Attendance',
-    'class-info': 'Class Management',
     'dashboard': 'Dashboard',
     'events': 'Events',
     'fees': 'Finance',
@@ -110,8 +149,11 @@ const getPermissionPagesForRequest = (request) => {
     'hostel': 'Hostel Dashboard',
     'student-documents': 'Documents Management',
     'teacher-documents': 'Documents Management',
+    'transport': 'Transportation Desk',
     'timetable': 'Timetable',
     'vault': 'Vault',
+    'communication-integrations': 'Integration Settings',
+    'gmail': 'Integration Settings',
   };
 
   if (area === 'stock') {
@@ -205,9 +247,15 @@ const getPermissionPagesForRequest = (request) => {
 
   if (area === 'ai' && segments[0] === 'assistant') return ['AI Assistant'];
   if (area === 'ai') return ['AI Assistant'];
-  if (area === 'payroll') return ['Payroll', 'Manual Payroll'];
+  if (area === 'payroll') {
+    return segments[0] === 'me'
+      ? ['My Salary']
+      : ['Payroll', 'Manual Payroll'];
+  }
   if (area === 'admin') return ['Settings'];
-  return areaPages[area] ? [areaPages[area]] : [];
+  const mappedPages = areaPages[area];
+  if (Array.isArray(mappedPages)) return mappedPages;
+  return mappedPages ? [mappedPages] : [];
 };
 
 export const getPermissionPageForRequest = (request) => {
@@ -272,6 +320,11 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Student Management': 'Student Desk',
     'Student Assigning': 'Student Desk',
     'Sibling Assigning': 'Student Desk',
+    'AI Assistant': 'AI Feature',
+    'AI Management': 'AI Feature',
+    'AI Calling Agent': 'AI Feature',
+    'Transportation Desk': 'Transport Management',
+    'Transport Students': 'Transport Management',
   };
 
   return permissions[page]
@@ -289,32 +342,120 @@ export const getDesignationPermissionState = async (designation) => {
     : {};
 };
 
-export const enforceDesignationPermissions = async (request, response, next) => {
-  if (request.auth?.role !== 'employee') {
+const isPermissionMap = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const normalizePermissionMap = (value) => Object.fromEntries(
+  Object.entries(isPermissionMap(value) ? value : {})
+    .filter(([, access]) => ['admin', 'read', 'none'].includes(access))
+);
+
+export const resolvePortalPermissionContext = (auth = {}, legacyState = {}, portalState = {}) => {
+  const legacyByDesignation = isPermissionMap(legacyState) ? legacyState : {};
+  const roles = isPermissionMap(portalState?.roles) ? portalState.roles : {};
+  const users = isPermissionMap(portalState?.users) ? portalState.users : {};
+  const roleConfigured = Boolean(isPermissionMap(roles[auth.role]));
+  const rolePermissions = normalizePermissionMap(
+    roleConfigured ? roles[auth.role] : getDefaultRolePermissions(auth.role)
+  );
+  const designation = auth.role === 'employee'
+    ? String(auth.employeeProfile?.designation || '').trim()
+    : '';
+  const designationPermissions = normalizePermissionMap(legacyByDesignation[designation]);
+  const username = String(auth.username || '').trim().toUpperCase();
+  const userRecord = isPermissionMap(users[username]) && users[username].role === auth.role
+    ? users[username]
+    : {};
+  const individualPermissions = normalizePermissionMap(userRecord.permissions);
+
+  return {
+    role: auth.role,
+    designation,
+    roleConfigured,
+    designationConfigured: Object.keys(designationPermissions).length > 0,
+    individualPermissions,
+    permissions: {
+      ...rolePermissions,
+      ...designationPermissions,
+      ...individualPermissions,
+    },
+    defaultAccess: 'none',
+  };
+};
+
+export const getPortalPermissionContext = async (auth = {}) => {
+  const records = await ModuleState.find({
+    namespace: { $in: [ROLE_PERMISSIONS_NAMESPACE, PORTAL_ACCESS_NAMESPACE] },
+  }).lean();
+  const legacyState = records.find((record) => record.namespace === ROLE_PERMISSIONS_NAMESPACE)?.value;
+  const portalState = records.find((record) => record.namespace === PORTAL_ACCESS_NAMESPACE)?.value;
+  return resolvePortalPermissionContext(auth, legacyState, portalState);
+};
+
+export const getPortalPermissionForPage = (auth, page, context) => {
+  if (auth?.role === 'admin') return 'admin';
+  if (!page) return 'none';
+  if (auth?.role === 'employee' && lockedEmployeePages.has(page)) return 'none';
+  let access;
+  if (hasOwn(context.permissions, page)) {
+    access = getEffectivePermission(context.permissions, page);
+  } else {
+    access = getEffectivePermission(context.permissions, page);
+    if (access === 'none') access = context.defaultAccess;
+  }
+  return ['admin', 'read', 'none'].includes(access) ? access : 'none';
+};
+
+const respondForPermission = (request, response, page, access) => {
+  if (access === 'none') {
+    response.status(403).json({ message: 'Your role does not have access to this module.' });
+    return false;
+  }
+
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && access !== 'admin') {
+    response.status(403).json({ message: 'Your role has read-only access to this module.' });
+    return false;
+  }
+
+  request.designationPermission = access;
+  request.designationPermissionPage = page;
+  request.portalPermission = access;
+  request.portalPermissionPage = page;
+  return true;
+};
+
+export const requirePortalPermission = (page) => async (request, response, next) => {
+  if (!staffRoles.has(request.auth?.role)) {
     next();
     return;
   }
 
   try {
-    const designation = request.auth.employeeProfile?.designation;
+    const context = await getPortalPermissionContext(request.auth);
+    const access = getPortalPermissionForPage(request.auth, page, context);
+    if (!respondForPermission(request, response, page, access)) return;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const enforceDesignationPermissions = async (request, response, next) => {
+  if (!staffRoles.has(request.auth?.role)) {
+    next();
+    return;
+  }
+
+  try {
+    const [area] = request.path.replace(/^\/+|\/+$/g, '').split('/');
+    if (['era-school', 'academic-sessions', 'era-support'].includes(area)) {
+      next();
+      return;
+    }
+
     const page = getPermissionPageForRequest(request);
-    const permissions = await getDesignationPermissionState(designation);
-    const access = page && !lockedEmployeePages.has(page)
-      ? getEffectivePermission(permissions, page)
-      : 'none';
-
-    if (access === 'none') {
-      response.status(403).json({ message: 'Your designation does not have access to this module.' });
-      return;
-    }
-
-    if (request.method !== 'GET' && request.method !== 'HEAD' && access !== 'admin') {
-      response.status(403).json({ message: 'Your designation has read-only access to this module.' });
-      return;
-    }
-
-    request.designationPermission = access;
-    request.designationPermissionPage = page;
+    const context = await getPortalPermissionContext(request.auth);
+    const access = getPortalPermissionForPage(request.auth, page, context);
+    if (!respondForPermission(request, response, page, access)) return;
     next();
   } catch (error) {
     next(error);

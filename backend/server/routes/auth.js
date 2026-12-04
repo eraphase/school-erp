@@ -33,7 +33,10 @@ import {
 } from '../utils/identity.js';
 import {
   DESIGNATIONS_NAMESPACE,
+  PORTAL_ACCESS_NAMESPACE,
   ROLE_PERMISSIONS_NAMESPACE,
+  getPortalPermissionContext,
+  requirePortalPermission,
 } from '../utils/rolePermissions.js';
 
 const router = express.Router();
@@ -42,7 +45,8 @@ const normalizeSchoolCode = (value) => String(value || '').trim().toUpperCase();
 
 const ROLE_PERMISSION_KEYS = new Set([
   'Dashboard', 'AI Assistant', 'Academic Calender', 'Application', 'Assignment', 'Attendance',
-  'Admin Management', 'Roles Management', 'Class Desk', 'Class Management', 'Class Preferences',
+  'AI Feature', 'AI Management', 'AI Calling Agent',
+  'Admin Management', 'Roles Management', 'Class Desk', 'Class Management', 'Complaint Board', 'Class Preferences',
   'Section Management', 'Stream Management',
   'Stock Management', 'Stock Dashboard', 'Stock Item Register', 'Stock Categories',
   'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger',
@@ -53,7 +57,8 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Manual Payroll',
   'Payroll Desk', 'Payroll Management',
   'Online Fee Payments', 'Payment Transactions',
-  'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk',
+  'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk', 'Examinations',
+  'Gate Pass', 'Enquiry Form',
   'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected',
   'Report Card Management', 'Marks Management', 'Finance', 'Payroll', 'Timetable',
   'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
@@ -61,10 +66,21 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Transfer Certificate', 'Study Certificate', 'Leave Requests', 'Meetings', 'Notices',
   'Profile', 'Student Desk', 'Student Management', 'Student Assigning', 'Sibling Assigning',
   'Users Management', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
+  'Reception Desk', 'Integration Settings', 'Transport Management', 'Transportation Desk', 'Transport Students',
+  'Modules Store', 'My Class', 'My Salary', 'Fees',
 ]);
 const ADMIN_ONLY_PERMISSION_KEYS = new Set([
   'Admin Management', 'Roles Management', 'Users Management',
   'Employee Assignment Management', 'Payroll Desk', 'Payroll Management', 'Settings',
+]);
+const EMPLOYEE_LOCKED_PERMISSION_KEYS = new Set([
+  ...ADMIN_ONLY_PERMISSION_KEYS,
+  'Complaint Board',
+  'Reception Desk',
+  'Gate Pass',
+  'Enquiry Form',
+  'Integration Settings',
+  'Manual Payroll',
 ]);
 
 // Rate limits: block credential-stuffing on /login and OTP abuse on password reset.
@@ -1185,7 +1201,7 @@ router.post('/activate-school', activationLimiter, ensurePostgres, async (reques
   }
 });
 
-router.get('/users', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (_request, response) => {
+router.get('/users', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), requirePortalPermission('Employee Management'), async (_request, response) => {
   response.json(await listIdentityUsers());
 });
 
@@ -1229,30 +1245,48 @@ router.put('/student-preferences', ensurePostgres, requireAuth, requireRole('stu
 });
 
 router.get('/role-access', ensurePostgres, requireAuth, async (request, response) => {
-  const designation = request.auth?.role === 'employee'
-    ? request.auth.employeeProfile?.designation || ''
-    : '';
-  const record = designation
-    ? await ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean()
-    : null;
-  const byDesignation = record?.value && typeof record.value === 'object' ? record.value : {};
-  const permissions = byDesignation[designation] && typeof byDesignation[designation] === 'object'
-    ? byDesignation[designation]
-    : {};
-
-  response.json({ designation, permissions });
+  const access = await getPortalPermissionContext(request.auth);
+  response.json({
+    role: access.role,
+    designation: access.designation,
+    roleConfigured: access.roleConfigured,
+    defaultAccess: access.defaultAccess,
+    permissions: access.permissions,
+    individualPermissions: access.individualPermissions,
+  });
 });
 
 router.get('/role-permissions', ensurePostgres, requireAuth, requireRole('admin'), async (_request, response) => {
-  const [designationState, permissionState] = await Promise.all([
+  const [designationState, permissionState, portalAccessState, staffUsers] = await Promise.all([
     ModuleState.findOne({ namespace: DESIGNATIONS_NAMESPACE }).lean(),
     ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean(),
+    ModuleState.findOne({ namespace: PORTAL_ACCESS_NAMESPACE }).lean(),
+    User.find({ role: { $in: ['teacher', 'clerk', 'employee'] } })
+      .select('username role displayName isActive profile.employeeProfile.designation')
+      .sort({ role: 1, displayName: 1, username: 1 })
+      .lean(),
   ]);
+  const portalAccess = portalAccessState?.value && typeof portalAccessState.value === 'object'
+    ? portalAccessState.value
+    : {};
   response.json({
     designations: Array.isArray(designationState?.value) ? designationState.value : [],
     permissions: permissionState?.value && typeof permissionState.value === 'object'
       ? permissionState.value
       : {},
+    rolePermissions: portalAccess.roles && typeof portalAccess.roles === 'object'
+      ? portalAccess.roles
+      : {},
+    individualPermissions: portalAccess.users && typeof portalAccess.users === 'object'
+      ? portalAccess.users
+      : {},
+    staffUsers: staffUsers.map((user) => ({
+      username: user.username,
+      role: user.role,
+      displayName: user.displayName || user.username,
+      isActive: user.isActive,
+      designation: user.profile?.employeeProfile?.designation || '',
+    })),
   });
 });
 
@@ -1306,6 +1340,127 @@ router.put('/role-permissions/:designation', ensurePostgres, requireAuth, requir
     designation,
     permissions: record.value[designation],
     message: `Permissions saved for ${designation}.`,
+  });
+});
+
+router.put('/role-permissions/roles/:role', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
+  const role = String(request.params.role || '').trim().toLowerCase();
+  if (!['teacher', 'clerk', 'employee'].includes(role)) {
+    response.status(404).json({ message: 'This staff role does not support portal access settings.' });
+    return;
+  }
+
+  const submitted = request.body?.permissions;
+  if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) {
+    response.status(400).json({ message: 'A permissions object is required.' });
+    return;
+  }
+
+  const invalidKey = Object.keys(submitted).find((key) => !ROLE_PERMISSION_KEYS.has(key));
+  const invalidAccess = Object.entries(submitted).find(([, access]) => !['none', 'read', 'admin'].includes(access));
+  if (invalidKey || invalidAccess) {
+    response.status(400).json({
+      message: invalidKey
+        ? `Unknown permission: ${invalidKey}.`
+        : `Invalid access level for ${invalidAccess[0]}.`,
+    });
+    return;
+  }
+
+  const normalizedPermissions = Object.fromEntries(
+    [...ROLE_PERMISSION_KEYS].map((key) => [
+      key,
+      role === 'employee' && EMPLOYEE_LOCKED_PERMISSION_KEYS.has(key)
+        ? 'none'
+        : submitted[key] || 'none',
+    ])
+  );
+  const currentRecord = await ModuleState.findOne({ namespace: PORTAL_ACCESS_NAMESPACE }).lean();
+  const currentValue = currentRecord?.value && typeof currentRecord.value === 'object'
+    ? currentRecord.value
+    : {};
+  const currentRoles = currentValue.roles && typeof currentValue.roles === 'object'
+    ? currentValue.roles
+    : {};
+  const nextValue = {
+    ...currentValue,
+    roles: { ...currentRoles, [role]: normalizedPermissions },
+  };
+  await ModuleState.findOneAndUpdate(
+    { namespace: PORTAL_ACCESS_NAMESPACE },
+    { value: nextValue },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  response.json({ role, permissions: normalizedPermissions, message: `${role} portal permissions saved.` });
+});
+
+router.put('/role-permissions/users/:username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
+  const username = String(request.params.username || '').trim().toUpperCase();
+  if (!/^[A-Z0-9._-]{1,60}$/.test(username)) {
+    response.status(400).json({ message: 'A valid staff username is required.' });
+    return;
+  }
+
+  const user = await User.findOne({
+    username,
+    role: { $in: ['teacher', 'clerk', 'employee'] },
+  }).select('username role').lean();
+  if (!user) {
+    response.status(404).json({ message: 'This staff account does not exist.' });
+    return;
+  }
+
+  const submitted = request.body?.permissions;
+  if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) {
+    response.status(400).json({ message: 'A permissions object is required.' });
+    return;
+  }
+
+  const invalidKey = Object.keys(submitted).find((key) => !ROLE_PERMISSION_KEYS.has(key));
+  const invalidAccess = Object.entries(submitted).find(([, access]) => !['none', 'read', 'admin'].includes(access));
+  if (invalidKey || invalidAccess) {
+    response.status(400).json({
+      message: invalidKey
+        ? `Unknown permission: ${invalidKey}.`
+        : `Invalid access level for ${invalidAccess[0]}.`,
+    });
+    return;
+  }
+
+  if (user.role === 'employee' && Object.entries(submitted).some(
+    ([page, access]) => EMPLOYEE_LOCKED_PERMISSION_KEYS.has(page) && access !== 'none'
+  )) {
+    response.status(400).json({ message: 'This employee-only portal cannot be granted administrative pages.' });
+    return;
+  }
+
+  const currentRecord = await ModuleState.findOne({ namespace: PORTAL_ACCESS_NAMESPACE }).lean();
+  const currentValue = currentRecord?.value && typeof currentRecord.value === 'object'
+    ? currentRecord.value
+    : {};
+  const currentUsers = currentValue.users && typeof currentValue.users === 'object'
+    ? { ...currentValue.users }
+    : {};
+  const updatedUsers = Object.fromEntries(
+    Object.entries(currentUsers)
+      .filter(([storedUsername]) => storedUsername !== username)
+      .concat(Object.keys(submitted).length
+        ? [[username, { role: user.role, permissions: submitted }]]
+        : [])
+  );
+  const nextValue = { ...currentValue, users: updatedUsers };
+  await ModuleState.findOneAndUpdate(
+    { namespace: PORTAL_ACCESS_NAMESPACE },
+    { value: nextValue },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  response.json({
+    username,
+    role: user.role,
+    permissions: Object.keys(submitted).length ? submitted : {},
+    message: `Individual access saved for ${username}.`,
   });
 });
 
@@ -1423,7 +1578,7 @@ router.delete('/users/:username', ensurePostgres, requireAuth, requireRole('admi
   response.json({ message: 'User removed.', users: await listIdentityUsers() });
 });
 
-router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), requirePortalPermission('Employee Management'), async (request, response) => {
   const requestedRole = String(request.query.role || '').trim().toLowerCase();
   const supportedRoles = ['teacher', 'employee', 'student'];
   if (requestedRole && !supportedRoles.includes(requestedRole)) {
@@ -1493,7 +1648,7 @@ router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireR
   });
 });
 
-router.post('/users/:username/request-password-otp', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/request-password-otp', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), requirePortalPermission('Employee Management'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   const user = await User.findOne({ username }).lean();
   const email = getEmailForUser(user);
@@ -1531,7 +1686,7 @@ router.post('/users/:username/request-password-otp', otpLimiter, ensurePostgres,
   });
 });
 
-router.post('/users/:username/reveal-password', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/reveal-password', otpLimiter, ensurePostgres, requireAuth, requireRole('admin', 'clerk'), requirePortalPermission('Employee Management'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
 
   if (!validatePasswordAccessOtp({
@@ -1547,7 +1702,7 @@ router.post('/users/:username/reveal-password', otpLimiter, ensurePostgres, requ
   response.json({ password: user?.profile?.initialPassword || '' });
 });
 
-router.post('/users/:username/send-credentials', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), async (request, response) => {
+router.post('/users/:username/send-credentials', ensurePostgres, requireAuth, requireRole('admin', 'clerk'), requirePortalPermission('Employee Management'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   const user = await User.findOne({ username }).lean();
   const email = getEmailForUser(user);

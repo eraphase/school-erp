@@ -1,43 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import {
-  LayoutGrid,
-  Calendar,
-  FileText,
-  Lock,
-  ClipboardList,
-  CheckSquare,
-  Layers,
-  UserCheck,
-  Contact,
-  PartyPopper,
-  GraduationCap,
-  Wallet,
-  CalendarClock,
-  IdCard,
-  LogOut,
-  Video,
-  Bell,
-  User,
-  Settings,
-  Computer,
-  BookOpen,
-  BarChart3,
-  ChevronDown,
-  ClipboardCheck,
-  Menu,
-  X,
-  GitCommit,
-  PenTool,
-  Plus,
-  Search,
-  UserPlus,
-  Award,
-  Info,
-  BriefcaseBusiness,
-  FileCheck2,
-} from 'lucide-react';
+import { ChevronDown, Lock, Menu, X } from 'lucide-react';
 import Logo from '../../assets/logo.png';
 import { adminMenuItems } from './adminMenuItems';
+import { roleMenuItems } from './portalMenuItems';
 import { useModuleState } from './moduleState';
 import {
   DEFAULT_SCHOOL_BRANDING,
@@ -46,7 +11,14 @@ import {
 } from './schoolBranding';
 
 // --- Main Sidebar Component ---
-const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions = {}, session, lockedPageIds = [] }) => {
+const Sidebar = ({
+  currentActive,
+  onPageChange,
+  role = 'admin',
+  rolePermissions = {},
+  session,
+  lockedPageIds = [],
+}) => {
   // Screen width track controllers
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -80,160 +52,7 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
     }));
   };
 
-  const clerkMenuItems = [
-    { name: 'Dashboard', icon: LayoutGrid },
-    {
-      name: 'Reception Desk',
-      icon: Contact,
-      hasSub: true,
-      subItems: [
-        { name: 'Gate Pass', icon: LogOut },
-        { name: 'Enquiry Form', icon: UserPlus },
-      ],
-    },
-    { name: 'Academic Calender', icon: Calendar },
-    { name: 'Application', icon: FileText },
-    { name: 'Assignment', icon: ClipboardList },
-    { name: 'Attendance', icon: CheckSquare },
-    {
-      name: 'Class Desk',
-      icon: Layers,
-      hasSub: true,
-      subItems: [
-        { name: 'Class Management', icon: Settings },
-        { name: 'Complaint Board', icon: ClipboardCheck },
-        { name: 'Class Preferences', icon: GitCommit },
-        { name: 'Section Management', icon: Layers },
-        { name: 'Stream Management', icon: BookOpen },
-      ],
-    },
-    {
-      name: 'Faculty Desk',
-      icon: GraduationCap,
-      hasSub: true,
-      subItems: [
-        { name: 'Teacher Management', icon: UserPlus },
-        { name: 'Teacher Assignment', icon: UserCheck },
-      ],
-    },
-    {
-      name: 'Employee Desk',
-      icon: BriefcaseBusiness,
-      hasSub: true,
-      subItems: [
-        { name: 'Employee Management', icon: UserCheck },
-        { name: 'Employee Assignment Management', icon: UserPlus },
-      ],
-    },
-    {
-      name: 'Student Desk',
-      icon: User,
-      hasSub: true,
-      subItems: [
-        { name: 'Student Management', icon: UserPlus },
-        { name: 'Student Assigning', icon: Layers },
-        { name: 'Sibling Assigning', icon: GitCommit },
-      ],
-    },
-    { name: 'Documents Management', icon: FileText },
-    { name: 'Events', icon: PartyPopper },
-    {
-      name: 'Examination Desk',
-      icon: GraduationCap,
-      hasSub: true,
-      subItems: [
-        { name: 'Exam Creation', icon: Plus },
-        { name: 'Paper Creation', icon: PenTool },
-        { name: 'Paper Analysis', icon: Search },
-        { name: 'Paper Selected', icon: ClipboardCheck },
-        { name: 'Marks Management', icon: BarChart3 },
-      ],
-    },
-    { name: 'Id Card', icon: IdCard },
-    { name: 'Transfer Certificate', icon: FileCheck2 },
-    { name: 'Study Certificate', icon: GraduationCap },
-    { name: 'Leave Requests', icon: LogOut },
-    { name: 'Meetings', icon: Video },
-    { name: 'Timetable', icon: CalendarClock },
-    { name: 'Notices', icon: Bell },
-    { name: 'Profile', icon: User },
-    { name: 'My Salary', icon: Wallet },
-    { name: 'Vault', icon: Lock },
-    { name: 'Subject Management', icon: BookOpen },
-    { name: 'Certification', icon: Award },
-    { name: 'About Us', icon: Info },
-    { name: 'Settings', icon: Settings },
-  ];
-
-  const academicMenuItems = [
-    { name: 'Dashboard', icon: LayoutGrid },
-    { name: 'Academic Calender', icon: Calendar },
-    { name: 'My Class', icon: Layers },
-    { name: 'Timetable', icon: CalendarClock },
-    { name: 'Application', icon: FileText },
-    { name: 'Assignment', icon: ClipboardList },
-    { name: 'Attendance', icon: CheckSquare },
-    { name: 'Events', icon: PartyPopper },
-    { name: 'Examinations', icon: GraduationCap },
-    { name: 'Fees', icon: Wallet },
-    { name: 'Id Card', icon: IdCard },
-    { name: 'Leave Requests', icon: LogOut },
-    { name: 'Meetings', icon: Video },
-    { name: 'Notices', icon: Bell },
-    { name: 'Profile', icon: User },
-    { name: 'Vault', icon: Lock },
-    { name: 'Certification', icon: Award },
-    { name: 'About Us', icon: Info },
-    { name: 'Settings', icon: Settings },
-  ];
-
-  const teacherMenuItems = [
-    { name: 'Dashboard', icon: LayoutGrid },
-    { name: 'Academic Calender', icon: Calendar },
-    { name: 'My Class', icon: Layers },
-    { name: 'Timetable', icon: CalendarClock },
-    { name: 'Application', icon: FileText },
-    { name: 'Assignment', icon: ClipboardList },
-    { name: 'Attendance', icon: CheckSquare },
-    { name: 'Events', icon: PartyPopper },
-    {
-      name: 'Examination Desk',
-      icon: GraduationCap,
-      hasSub: true,
-      subItems: [
-        { name: 'Paper Analysis', icon: Search },
-        { name: 'Marks Management', icon: BarChart3 },
-      ],
-    },
-    { name: 'Id Card', icon: IdCard },
-    { name: 'Leave Requests', icon: LogOut },
-    { name: 'Meetings', icon: Video },
-    { name: 'Notices', icon: Bell },
-    { name: 'Profile', icon: User },
-    { name: 'My Salary', icon: Wallet },
-    { name: 'Vault', icon: Lock },
-    { name: 'Certification', icon: Award },
-    { name: 'About Us', icon: Info },
-    { name: 'Settings', icon: Settings },
-  ];
-
-  const employeeMenuItems = [
-    { name: 'Attendance', icon: CheckSquare },
-    { name: 'Notices', icon: Bell },
-    { name: 'Payroll', icon: Wallet },
-    { name: 'Id Card', icon: IdCard },
-    { name: 'Academic Calender', icon: Calendar },
-  ];
-
-  const roleMenuItems = {
-    admin: adminMenuItems,
-    clerk: clerkMenuItems,
-    student: academicMenuItems,
-    teacher: teacherMenuItems,
-    employee: employeeMenuItems,
-  };
-
-  const getEmployeeAccess = (pageName) => {
+  const getPortalPageAccess = (pageName) => {
     const parentByPage = {
       'Gate Pass': 'Reception Desk',
       'Enquiry Form': 'Reception Desk',
@@ -286,6 +105,10 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
       'Student Management': 'Student Desk',
       'Student Assigning': 'Student Desk',
       'Sibling Assigning': 'Student Desk',
+      'AI Assistant': 'AI Feature',
+      'AI Management': 'AI Feature',
+      'AI Calling Agent': 'AI Feature',
+      Examinations: 'Examination Desk',
     };
     const legacyPageByName = {
       'Finance Dashboard': 'Finance',
@@ -312,21 +135,24 @@ const Sidebar = ({ currentActive, onPageChange, role = 'admin', rolePermissions 
     'Payroll Management',
     'Manual Payroll',
   ]);
-  const filterEmployeeMenu = (items) => items.flatMap((item) => {
+  const filterStaffMenu = (items) => items.flatMap((item) => {
     if (item.hasSub) {
       const subItems = item.subItems.filter((subItem) =>
-        !protectedEmployeePages.has(subItem.name) && getEmployeeAccess(subItem.name) !== 'none'
+        !(role === 'employee' && protectedEmployeePages.has(subItem.name)) &&
+        getPortalPageAccess(subItem.name) !== 'none'
       );
       return subItems.length ? [{ ...item, subItems }] : [];
     }
-    return !protectedEmployeePages.has(item.name) && getEmployeeAccess(item.name) !== 'none'
+    return !(role === 'employee' && protectedEmployeePages.has(item.name)) &&
+      getPortalPageAccess(item.name) !== 'none'
       ? [item]
       : [];
   });
 
-  const menuItems = role === 'employee'
-    ? filterEmployeeMenu(adminMenuItems)
-    : roleMenuItems[role] || adminMenuItems;
+  const roleMenu = roleMenuItems[role] || adminMenuItems;
+  const menuItems = ['teacher', 'clerk', 'employee'].includes(role)
+    ? filterStaffMenu(role === 'employee' ? adminMenuItems : roleMenu)
+    : roleMenu;
   const utilityMenuItems = ['Settings', 'Profile']
     .map((name) => menuItems.find((item) => item.name === name))
     .filter(Boolean);

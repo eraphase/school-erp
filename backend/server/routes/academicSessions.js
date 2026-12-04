@@ -32,6 +32,7 @@ const carryForwardNamespaces = [
   'admin-subjects-global',
   'admin-student-management-class-cards',
   'admin-role-permissions',
+  'admin-portal-access',
   'admin-certification-builder-settings',
   'admin-school-branding',
   'admin-payroll-rules',
