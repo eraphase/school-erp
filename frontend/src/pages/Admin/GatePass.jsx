@@ -12,6 +12,7 @@ import {
 import { getStoredSession } from '../../components/common/auth';
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const GATE_PASSES_NAMESPACE = 'admin-reception-gate-passes';
 
@@ -289,7 +290,7 @@ const GatePass = () => {
             </div>
           </div>
           {passState.isLoading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="animate-spin" size={17} /> Loading gate passes…</div>
+            <TableLoadingSkeleton label="Loading gate passes" columns={6} className="overflow-hidden rounded-2xl" />
           ) : !visiblePasses.length ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">No gate passes match this view.</div>
           ) : (

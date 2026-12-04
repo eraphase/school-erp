@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const EMPTY_SMS = {
   provider: 'twilio',
@@ -181,7 +182,7 @@ const IntegrationSettings = () => {
         {success && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-700">{success}</p>}
 
         {loading ? (
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading settings…</div>
+          <InlineLoadingSkeleton label="Loading integration settings" className="w-full rounded-2xl border border-slate-200 bg-white p-6" />
         ) : (
           <>
             <form onSubmit={(event) => saveChannel(event, 'sms')} className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">

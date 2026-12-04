@@ -13,6 +13,7 @@ import {
 import { getStoredSession } from '../../components/common/auth';
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const ENQUIRIES_NAMESPACE = 'admin-reception-enquiries';
 const EMPTY_FORM = {
@@ -265,7 +266,7 @@ const EnquiryForm = () => {
             </div>
           </div>
           {enquiryState.isLoading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="animate-spin" size={17} /> Loading enquiries…</div>
+            <TableLoadingSkeleton label="Loading enquiries" columns={6} className="overflow-hidden rounded-2xl" />
           ) : !visibleEnquiries.length ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">No enquiries match this view.</div>
           ) : (

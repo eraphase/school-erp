@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from './api';
 import { useModuleState } from './moduleState';
+import { TableLoadingSkeleton } from './LoadingSkeleton';
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -366,10 +367,7 @@ const StaffReportView = ({ staff, onBack }) => {
 
       {/* Body */}
       {state.isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
-          <Loader2 className="w-5 h-5 animate-spin" />
-          <span className="text-xs font-black">Loading attendance report...</span>
-        </div>
+        <TableLoadingSkeleton label="Loading attendance report" columns={5} className="overflow-hidden rounded-2xl" />
       ) : state.error ? (
         <div className="rounded-2xl bg-rose-50 border border-rose-100 px-4 py-3 text-xs font-black text-rose-700">
           {state.error}
