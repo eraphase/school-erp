@@ -19,6 +19,7 @@ import {
 import { useMasterData } from './masterData';
 import { apiFetch, authFetch } from './api';
 import StaffAttendanceReport from './StaffAttendanceReport';
+import { InlineLoadingSkeleton } from './LoadingSkeleton';
 import {
   clockAttendance,
   saveAttendanceSettings,
@@ -427,7 +428,9 @@ const AttendanceControl = ({ role = 'admin' }) => {
             {!roster.length && (
               <tr>
                 <td colSpan="4" className="py-10 text-center text-[10px] font-black uppercase tracking-widest text-neutral-400">
-                  {isLoading ? 'Loading roster...' : 'No students found for this class.'}
+                  {isLoading
+                    ? <InlineLoadingSkeleton label="Loading attendance roster" />
+                    : 'No students found for this class.'}
                 </td>
               </tr>
             )}

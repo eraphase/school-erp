@@ -20,6 +20,7 @@ import { getStudentsForClass, getExamLabel, isFinalExam } from './examinationSto
 // Multipart uploads use a raw fetch (authFetch is JSON-only through axios), mirroring
 // boardResultsApi in ExaminationHub — token pulled from the same session store.
 import { API_BASE_URL, authFetch, getAuthToken } from './api';
+import { InlineLoadingSkeleton, ListLoadingSkeleton } from './LoadingSkeleton';
 
 const EXAM_API = `${API_BASE_URL}/examinations`;
 
@@ -588,7 +589,7 @@ export default function BoardExaminationDesk({ state, role, actor, session, onRe
           </div>
           <div className="mt-3 space-y-2">
             {accessLoading ? (
-              <p className="text-xs font-black text-slate-400">Loading…</p>
+              <InlineLoadingSkeleton label="Loading clerk access requests" />
             ) : requestedClerks.length === 0 && approvedClerks.length === 0 ? (
               <p className="text-xs font-black text-slate-400">No pending requests.</p>
             ) : (
@@ -697,7 +698,7 @@ export default function BoardExaminationDesk({ state, role, actor, session, onRe
 
             <div className="mt-3 space-y-2">
               {timetableLoading ? (
-                <p className="text-xs font-black text-slate-400">Loading timetable…</p>
+                <ListLoadingSkeleton label="Loading the board timetable" rows={2} />
               ) : timetable.length === 0 ? (
                 <p className="text-xs font-black text-slate-400">
                   No timetable uploaded for this class &amp; exam yet.
@@ -793,7 +794,7 @@ export default function BoardExaminationDesk({ state, role, actor, session, onRe
 
             <div className="mt-4 space-y-2">
               {resultsLoading && (
-                <p className="text-xs font-black text-slate-400">Loading results…</p>
+                <ListLoadingSkeleton label="Loading board results" rows={3} />
               )}
               {!resultsLoading && students.length === 0 && (
                 <p className="text-xs font-black text-slate-400">

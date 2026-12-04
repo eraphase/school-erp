@@ -4,6 +4,7 @@ import { fetchEffectiveTimetable, getClassDayRows, todayIsoDate } from '../../co
 import { apiFetch } from '../../components/common/api';
 import { unwrapProfileValue } from '../../components/common/portalProfiles';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
+import { ListLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const MyClass = ({ session }) => {
   const student = getPortalStudent(session);
@@ -101,7 +102,7 @@ const MyClass = ({ session }) => {
 
           <div className="space-y-3">
             {timetableLoading ? (
-              <p className="py-6 text-center text-xs font-semibold text-slate-500">Loading today’s timetable…</p>
+              <ListLoadingSkeleton label="Loading today's timetable" rows={3} />
             ) : timetableError ? (
               <p role="alert" className="py-6 text-center text-xs font-bold text-rose-600">{timetableError}</p>
             ) : timetable.length === 0 ? (

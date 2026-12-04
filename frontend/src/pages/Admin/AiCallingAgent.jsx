@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const initialConfig = { configured: false, settings: {} };
 const initialPhoneForm = {
@@ -351,7 +352,7 @@ const AiCallingAgent = () => {
             </div>
           </div>
           {isLoading ? (
-            <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="animate-spin" size={17} /> Loading account settings…</p>
+            <InlineLoadingSkeleton label="Loading account settings" className="py-2" />
           ) : (
             <>
               {config.configured && (

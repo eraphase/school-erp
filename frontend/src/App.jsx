@@ -34,6 +34,12 @@ import CreateAccount from './pages/Auth/CreateAccount';
 import PasswordReset from './pages/Auth/PasswordReset';
 import AuroraBackground from './components/common/AuroraBackground';
 import { portalRoutes } from './routes/portalRoutes';
+import PortalWatermark from './components/common/PortalWatermark';
+import {
+  InlineLoadingSkeleton,
+  PageLoadingSkeleton,
+  ScreenLoadingSkeleton,
+} from './components/common/LoadingSkeleton';
 import {
   IS_DESKTOP_BUILD,
   IS_DESKTOP_ONCE_BUILD,
@@ -440,7 +446,12 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
 
   let employeePageContent;
   if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'loading') {
-    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading membership access...</div>;
+    employeePageContent = (
+      <InlineLoadingSkeleton
+        label="Loading membership access"
+        className="glass-card w-full rounded-2xl p-6"
+      />
+    );
   } else if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'error') {
     employeePageContent = (
       <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
@@ -475,7 +486,12 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
       </div>
     );
   } else if (isStaffRole && roleAccess.status === 'loading') {
-    employeePageContent = <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading portal access...</div>;
+    employeePageContent = (
+      <InlineLoadingSkeleton
+        label="Loading portal access"
+        className="glass-card w-full rounded-2xl p-6"
+      />
+    );
   } else if (isStaffRole && roleAccess.status === 'error') {
     employeePageContent = (
       <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
@@ -540,10 +556,11 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         rolePermissions={roleAccess.permissions}
         lockedPageIds={moduleAccess.lockedPageIds}
       >
-        <Suspense fallback={<div className="p-6 text-xs font-semibold text-[#555555]">Loading...</div>}>
+        <Suspense fallback={<PageLoadingSkeleton label={`Loading ${activePage}`} />}>
           {employeePageContent}
         </Suspense>
       </Layout>
+      <PortalWatermark />
     </>
   );
 }
@@ -801,6 +818,10 @@ function AppRoutes() {
   }
 
   if (IS_DESKTOP_ONCE_BUILD && (onceSessionLoading || !session)) {
+    if (onceSessionLoading) {
+      return <ScreenLoadingSkeleton label="Opening Era Phase ERP" />;
+    }
+
     return (
       <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
         <section className="w-full max-w-lg rounded-3xl border border-white/10 bg-white p-8 text-center shadow-2xl">
@@ -825,13 +846,7 @@ function AppRoutes() {
   }
 
   if (sessionChecking && (!session || inspectionCode)) {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-5">
-        <p role="status" className="text-sm font-semibold text-white">
-          Checking your school session…
-        </p>
-      </main>
-    );
+    return <ScreenLoadingSkeleton label="Checking your school session" />;
   }
 
   if (inspectionError) {

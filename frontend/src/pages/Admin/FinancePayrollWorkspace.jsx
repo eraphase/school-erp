@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { AUTH_STORAGE_KEY } from '../../components/common/auth';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const money = (paise) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -306,7 +307,7 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             </Button>
           </div>
           <div className="glass-card overflow-hidden rounded-3xl">
-            {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading transactions…</p>
+            {loading ? <TableLoadingSkeleton label="Loading transactions" columns={7} className="overflow-hidden" />
               : !transactions.length ? <p className="p-8 text-center text-sm text-slate-500">No matching online fee transactions.</p>
                 : <div className="overflow-x-auto">
                   <table className="w-full min-w-[850px] text-left text-sm">

@@ -24,6 +24,7 @@ import {
 import { apiFetch } from '../../components/common/api';
 import { useAttendanceOverview } from '../../components/common/attendanceStore';
 import { useModuleState } from '../../components/common/moduleState';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 import { LEAVE_STATUS } from '../../components/common/leaveRequestStore';
 import { getClerkProfile } from './clerkPortalData';
 
@@ -246,7 +247,7 @@ const Dashboard = ({ session, setActivePage }) => {
           value={attendanceLoading ? '…' : `${attendance.rate}%`}
           note={
             attendanceLoading
-              ? 'Loading today’s registers'
+              ? <InlineLoadingSkeleton label="Loading today's registers" />
               : `${attendance.present}/${attendance.marked || 0} present today`
           }
         />

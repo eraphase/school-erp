@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarCheck, Clock, LocateFixed, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const EmployeeAttendance = () => {
   const [status, setStatus] = useState(null);
@@ -85,7 +86,7 @@ const EmployeeAttendance = () => {
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-700">{message}</p>}
       <section className="glass-card rounded-3xl p-6">
-        {isLoading ? <p className="text-xs font-bold text-slate-500">Loading today's attendance…</p> : (
+        {isLoading ? <InlineLoadingSkeleton label="Loading today's attendance" className="w-full py-4" /> : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

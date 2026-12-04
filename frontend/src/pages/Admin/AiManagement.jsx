@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const PROVIDERS = [
   { value: 'anthropic', label: 'Claude (Anthropic)' },
@@ -124,7 +125,7 @@ const AiManagement = () => {
 
         <form onSubmit={handleSave} className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           {isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading settings…</div>
+            <InlineLoadingSkeleton label="Loading settings" className="py-2" />
           ) : (
             <>
               <label className="block space-y-2">

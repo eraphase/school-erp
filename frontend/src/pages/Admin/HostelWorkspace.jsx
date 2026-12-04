@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const TITLES = {
   dashboard: 'Hostel Dashboard',
@@ -90,20 +91,25 @@ const SearchBox = ({ value, onChange, placeholder = 'Search…' }) => (
     />
   </label>
 );
-const DataTable = ({ headers, rows, loading, empty }) => (
-  <div className="glass-card overflow-hidden rounded-3xl">
-    {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading hostel data…</p>
-      : !rows.length ? <p className="p-8 text-center text-sm text-slate-500">{empty}</p>
-        : <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-white/60 text-[11px] uppercase tracking-wide text-slate-500">
-              <tr>{headers.map((header) => <th key={header} className="px-4 py-3 font-bold">{header}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/70">{rows}</tbody>
-          </table>
-        </div>}
-  </div>
-);
+const DataTable = ({ headers, rows, loading, empty }) => {
+  if (loading) return <TableLoadingSkeleton label="Loading hostel data" columns={headers.length} />;
+  if (!rows.length) {
+    return <div className="glass-card rounded-3xl p-8 text-center text-sm text-slate-500">{empty}</div>;
+  }
+
+  return (
+    <div className="glass-card overflow-hidden rounded-3xl">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-white/60 text-[11px] uppercase tracking-wide text-slate-500">
+            <tr>{headers.map((header) => <th key={header} className="px-4 py-3 font-bold">{header}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200/70">{rows}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
 const Cell = ({ children, className = '' }) => <td className={`px-4 py-3 align-middle ${className}`}>{children}</td>;
 
 const HostelWorkspace = ({ view = 'dashboard' }) => {

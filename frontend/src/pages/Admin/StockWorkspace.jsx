@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const EMPTY_ITEM = {
   sku: '',
@@ -116,15 +117,15 @@ const Message = ({ error, success }) => (
 );
 
 const TableFrame = ({ children, empty, isLoading, hasData = true }) => (
-  <div className="glass-card overflow-hidden rounded-3xl">
+  <>
     {isLoading ? (
-      <p className="p-8 text-center text-sm text-slate-500">Loading stock data…</p>
+      <TableLoadingSkeleton label="Loading stock data" />
     ) : !hasData ? (
-      <p className="p-8 text-center text-sm text-slate-500">{empty}</p>
+      <div className="glass-card rounded-3xl p-8 text-center text-sm text-slate-500">{empty}</div>
     ) : (
-      <div className="overflow-x-auto">{children}</div>
+      <div className="glass-card overflow-hidden rounded-3xl"><div className="overflow-x-auto">{children}</div></div>
     )}
-  </div>
+  </>
 );
 
 const Table = ({ headers, children }) => (

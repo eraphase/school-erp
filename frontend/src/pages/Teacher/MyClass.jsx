@@ -13,6 +13,7 @@ import { fetchEffectiveTimetable, getClassDayRows, todayIsoDate } from '../../co
 import { apiFetch } from '../../components/common/api';
 import { sortClassNames } from '../../components/common/masterData';
 import { getTeacherProfile } from './teacherPortalData';
+import { ListLoadingSkeleton, TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const MyClass = ({ session }) => {
   const profile = getTeacherProfile(session);
@@ -143,7 +144,7 @@ const MyClass = ({ session }) => {
 
           <div className="space-y-3">
             {timetableLoading ? (
-              <p className="text-xs font-bold text-slate-500 glass-soft rounded-2xl p-3">Loading today's periods…</p>
+              <ListLoadingSkeleton label="Loading today's periods" rows={2} />
             ) : liveTimetable.length ? (
               liveTimetable.map((period) => (
                 <div key={`${period.period}-${period.subject}`} className="glass-soft rounded-2xl p-3 flex items-center gap-3">
@@ -192,7 +193,7 @@ const MyClass = ({ session }) => {
           </div>
 
           {classInfoLoading ? (
-            <p className="text-xs font-bold text-slate-500 glass-soft rounded-2xl p-4">Loading class roster…</p>
+            <TableLoadingSkeleton label="Loading class roster" columns={4} className="overflow-hidden" />
           ) : classInfoError ? (
             <p className="text-xs font-bold text-red-500 glass-soft rounded-2xl p-4">{classInfoError}</p>
           ) : roster.length ? (

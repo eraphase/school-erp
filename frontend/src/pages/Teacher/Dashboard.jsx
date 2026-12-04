@@ -13,6 +13,7 @@ import {
 import { apiFetch } from '../../components/common/api';
 import { useNotificationsDatabase, formatNotificationTime } from '../../components/common/notificationStore';
 import { getTeacherProfile } from './teacherPortalData';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -273,7 +274,9 @@ const Dashboard = ({ session, setActivePage }) => {
               <CalendarDays className="w-4 h-4" /> Next Meeting
             </h3>
             {meetingLoading ? (
-              <p className="text-[10px] font-bold text-slate-500">Loading...</p>
+              <p className="text-[10px] font-bold text-slate-500">
+                <InlineLoadingSkeleton label="Loading next meeting" />
+              </p>
             ) : meetingError ? (
               <p className="text-[10px] font-bold text-red-500">{meetingError}</p>
             ) : meeting ? (

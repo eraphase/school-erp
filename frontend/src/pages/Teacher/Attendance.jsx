@@ -18,6 +18,7 @@ import {
   saveStudentAttendanceBatch,
   useAttendanceOverview,
 } from '../../components/common/attendanceStore';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const ATTENDANCE_TIMEZONE = 'Asia/Kolkata';
 const formatDateKey = (date) => {
@@ -279,7 +280,9 @@ const Attendance = ({ session }) => {
           })}
           {!roster.length && (
             <p className="py-10 text-center text-[10px] font-black uppercase tracking-widest text-neutral-400">
-              {isLoading ? 'Loading roster...' : 'No students found.'}
+              {isLoading
+                ? <InlineLoadingSkeleton label="Loading attendance roster" />
+                : 'No students found.'}
             </p>
           )}
         </div>

@@ -3,6 +3,7 @@ import { BriefcaseBusiness, GraduationCap, Pencil, Search, Users, X } from 'luci
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import { AUTH_STORAGE_KEY } from '../../components/common/auth';
 import { usePayrollAccess } from '../../components/common/usePayrollAccess';
+import { ListLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 import {
   formatCurrency,
   currentMonthKey,
@@ -130,7 +131,7 @@ const PayrollRulesList = ({ group, sharedRule, sharedRuleLoading, canEditSharedR
         </div>
       </div>
       {staffState.isLoading ? (
-        <p className="glass-card rounded-2xl p-8 text-center text-sm font-semibold text-slate-500">Loading payroll settings…</p>
+        <ListLoadingSkeleton label="Loading payroll settings" rows={3} />
       ) : filteredStaff.length ? (
         <section className="grid gap-4 lg:grid-cols-2">
           {filteredStaff.map((person) => (

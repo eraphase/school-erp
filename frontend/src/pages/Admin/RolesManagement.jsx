@@ -15,6 +15,7 @@ import {
 import { apiFetch } from '../../components/common/api';
 import { adminMenuItems } from '../../components/common/adminMenuItems';
 import { rolePermissionMenuItems } from '../../components/common/portalMenuItems';
+import { PageLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const ACCESS_OPTIONS = [
   { value: 'none', label: 'No Access' },
@@ -381,9 +382,7 @@ const RolesManagement = () => {
       </section>
 
       {isLoading ? (
-        <section role="status" className="glass-card rounded-2xl p-8 text-center text-sm font-bold text-slate-600">
-          Loading staff access settings...
-        </section>
+        <PageLoadingSkeleton label="Loading staff access settings" />
       ) : (
         <section className="glass-card space-y-4 rounded-2xl p-4 sm:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">

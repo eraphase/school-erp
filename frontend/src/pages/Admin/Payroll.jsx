@@ -19,6 +19,7 @@ import { apiFetch } from '../../components/common/api';
 import { fetchStaffAttendanceRecords } from '../../components/common/attendanceStore';
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import { usePayrollAccess } from '../../components/common/usePayrollAccess';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 import {
   currentMonthKey,
   calculatePayrollPeriod,
@@ -582,8 +583,8 @@ const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setA
         </div>
       )}
       {listState.isLoading && (
-        <div className="glass-card rounded-2xl p-6 mb-4 text-center text-xs font-semibold text-neutral-500">
-          Loading staff payroll records…
+        <div className="mb-4">
+          <TableLoadingSkeleton label="Loading staff payroll records" columns={6} />
         </div>
       )}
 

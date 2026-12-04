@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '../../components/common/api';
 import AuroraBackground from '../../components/common/AuroraBackground';
 import Logo from '../../assets/logo.png';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const formatMoney = (value) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -304,7 +305,7 @@ const CreateAccount = ({ onLoginSuccess }) => {
           {step === 2 && (
             <div className="space-y-5">
               {packagesLoading ? (
-                <p role="status" className="text-xs font-semibold text-slate-500">Loading membership packages…</p>
+                <InlineLoadingSkeleton label="Loading membership packages" className="w-full py-3" />
               ) : packages.length === 0 ? (
                 <p role="status" className="text-xs font-semibold text-slate-500">Packages are unavailable right now. Please try again later.</p>
               ) : (

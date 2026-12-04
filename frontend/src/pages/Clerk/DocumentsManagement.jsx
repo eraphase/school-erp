@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { API_BASE_URL, getAuthToken } from '../../components/common/api';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 // ---------------------------------------------------------------------------
 // Backend document API. Mirrors the studentDocumentsApi helper in
@@ -636,7 +637,7 @@ const DocumentsManagement = () => {
   return (
     <div className="glass-card rounded-3xl p-10 text-center text-slate-500 font-sans">
       <ShieldCheck className="w-10 h-10 mx-auto mb-2" />
-      <p className="text-xs font-black">Loading console...</p>
+      <InlineLoadingSkeleton label="Loading documents console" className="justify-center" />
     </div>
   );
 };

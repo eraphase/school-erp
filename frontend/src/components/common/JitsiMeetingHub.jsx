@@ -10,6 +10,7 @@ import {
   Video,
   XCircle,
 } from 'lucide-react';
+import { InlineLoadingSkeleton } from './LoadingSkeleton';
 import {
   canHostClassMeeting,
   createJitsiRoomName,
@@ -258,7 +259,7 @@ const JitsiMeetingHub = ({ session, role = session?.role }) => {
             <p className="text-xs font-black text-red-600 mt-2">{meetingError}</p>
           )}
           {meetingsLoading && (
-            <p className="text-xs font-black text-slate-500 mt-2">Loading meetings from database...</p>
+            <InlineLoadingSkeleton label="Loading meetings" className="mt-3" />
           )}
         </div>
 

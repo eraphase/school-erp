@@ -3,6 +3,7 @@ import { Bell, Lock, Settings as SettingsIcon, ShieldCheck, UserRound } from 'lu
 import { apiFetch } from '../../components/common/api';
 import { unwrapProfileValue } from '../../components/common/portalProfiles';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const Settings = ({ session }) => {
   const student = getPortalStudent(session);
@@ -97,7 +98,7 @@ const Settings = ({ session }) => {
               </div>
             )}
             {loading ? (
-              <p className="py-6 text-center text-xs font-semibold text-slate-500">Loading saved preferences…</p>
+              <InlineLoadingSkeleton label="Loading saved preferences" className="w-full justify-center py-6" />
             ) : settings && (
               <>
                 <ToggleRow label="Email alerts" description="Receive school notices on registered email." checked={settings.emailAlerts} disabled={saving} onClick={() => toggle('emailAlerts')} />

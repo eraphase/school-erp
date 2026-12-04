@@ -31,6 +31,11 @@ import {
   fetchStaffAttendanceRecords,
   useAttendanceOverview,
 } from '../../components/common/attendanceStore';
+import {
+  ChartLoadingSkeleton,
+  InlineLoadingSkeleton,
+  ListLoadingSkeleton,
+} from '../../components/common/LoadingSkeleton';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const BLUE = '#4338e8';
@@ -524,9 +529,16 @@ const Dashboard = ({ setActivePage }) => {
               </div>
               <p className="mt-1 text-xs text-slate-500">Teachers and employees · {todayDate}</p>
             </div>
-            <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
-              {staffAttendanceLoading ? 'Loading…' : `${staffAttendanceStats.total} staff`}
-            </span>
+            {staffAttendanceLoading ? (
+              <InlineLoadingSkeleton
+                label="Loading staff attendance count"
+                className="rounded-full bg-indigo-50 px-3 py-1.5"
+              />
+            ) : (
+              <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
+                {staffAttendanceStats.total} staff
+              </span>
+            )}
           </div>
 
           {staffAttendanceError ? (
@@ -534,7 +546,7 @@ const Dashboard = ({ setActivePage }) => {
               Staff attendance could not be loaded: {staffAttendanceError}
             </p>
           ) : staffAttendanceLoading ? (
-            <div className="mt-6 flex h-52 items-center justify-center text-sm text-slate-400">Loading today’s staff attendance…</div>
+            <ChartLoadingSkeleton label="Loading today's staff attendance" className="mt-6 h-52 w-full" />
           ) : staffAttendanceStats.total === 0 ? (
             <div className="mt-6 flex h-52 items-center justify-center rounded-2xl bg-slate-50 px-5 text-center text-sm text-slate-500">
               No teacher or employee records are available for attendance.
@@ -598,7 +610,7 @@ const Dashboard = ({ setActivePage }) => {
               Staff attendance chart is unavailable.
             </p>
           ) : staffAttendanceLoading ? (
-            <div className="mt-5 flex h-[245px] items-center justify-center text-sm text-slate-400">Loading chart…</div>
+            <ChartLoadingSkeleton label="Loading staff attendance chart" className="mt-5 h-[245px] w-full" />
           ) : staffAttendanceStats.total === 0 ? (
             <div className="mt-5 flex h-[245px] items-center justify-center rounded-2xl bg-slate-50 text-sm text-slate-500">
               No staff data to chart.
@@ -854,7 +866,7 @@ const Dashboard = ({ setActivePage }) => {
               Teacher attendance could not be loaded.
             </p>
           ) : staffAttendanceLoading ? (
-            <p className="py-8 text-center text-sm text-slate-400">Loading teacher attendance…</p>
+            <ListLoadingSkeleton label="Loading teacher attendance" rows={3} />
           ) : teacherAttendanceList.length ? (
             <div className="max-h-[360px] divide-y divide-slate-100 overflow-y-auto">
               {teacherAttendanceList.map((teacher) => {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { fetchAttendanceLogs } from '../../components/common/attendanceStore';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
+import { ListLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const today = new Date();
 const keyFromDate = (date) => date.toISOString().slice(0, 10);
@@ -152,7 +153,7 @@ const Attendance = ({ session }) => {
           </div>
           <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
             {isLoading ? (
-              <p className="py-10 text-center text-xs font-semibold text-slate-500">Loading attendance records…</p>
+              <ListLoadingSkeleton label="Loading attendance records" rows={4} />
             ) : rangedLogs.map((log) => (
               <div key={log._id || log.attendanceDate} className="rounded-2xl glass-soft p-3 flex items-center justify-between gap-3">
                 <div>

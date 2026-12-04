@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const TITLES = {
   dashboard: 'Library Dashboard',
@@ -90,20 +91,25 @@ const Notice = ({ error, success }) => (
     {success && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">{success}</p>}
   </>
 );
-const DataTable = ({ headers, children, empty, loading }) => (
-  <div className="glass-card overflow-hidden rounded-3xl">
-    {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading library data…</p>
-      : !children || children.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">{empty}</p>
-        : <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-white/60 text-[11px] uppercase tracking-wide text-slate-500">
-              <tr>{headers.map((header) => <th key={header} className="px-4 py-3 font-bold">{header}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/70">{children}</tbody>
-          </table>
-        </div>}
-  </div>
-);
+const DataTable = ({ headers, children, empty, loading }) => {
+  if (loading) return <TableLoadingSkeleton label="Loading library data" columns={headers.length} />;
+  if (!children || children.length === 0) {
+    return <div className="glass-card rounded-3xl p-8 text-center text-sm text-slate-500">{empty}</div>;
+  }
+
+  return (
+    <div className="glass-card overflow-hidden rounded-3xl">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-white/60 text-[11px] uppercase tracking-wide text-slate-500">
+            <tr>{headers.map((header) => <th key={header} className="px-4 py-3 font-bold">{header}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200/70">{children}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
 const Cell = ({ children, className = '' }) => <td className={`px-4 py-3 align-middle ${className}`}>{children}</td>;
 const Button = ({ children, className = '', ...props }) => (
   <button

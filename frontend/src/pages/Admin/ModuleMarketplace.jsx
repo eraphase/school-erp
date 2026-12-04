@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, LockKeyhole, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
+import { PageLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const money = (value) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -35,7 +36,7 @@ export default function ModuleMarketplace() {
   }, [retry]);
 
   if (!data && !error) {
-    return <div role="status" className="glass-card rounded-2xl p-6 text-sm font-bold text-slate-600">Loading school modules…</div>;
+    return <PageLoadingSkeleton label="Loading school modules" />;
   }
 
   if (error) {

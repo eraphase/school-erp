@@ -3,6 +3,7 @@ import { CreditCard, Loader2, LockKeyhole, RotateCcw } from 'lucide-react';
 import { apiFetch } from './api';
 import { checkoutMembershipForSession } from './membershipCheckout';
 import { IS_SUBSCRIPTION_DESKTOP_BUILD } from './runtimeMode';
+import { InlineLoadingSkeleton } from './LoadingSkeleton';
 
 const ACADEMIC_SESSION_STORAGE_KEY = 'era_phase_academic_session';
 
@@ -100,7 +101,7 @@ const AcademicSessionRenewal = () => {
         </p>
       )}
       {loading ? (
-        <p role="status" className="text-xs font-semibold text-slate-500">Loading session membership…</p>
+        <InlineLoadingSkeleton label="Loading session membership" className="py-2" />
       ) : (
         <>
           {membershipInfo?.required && (

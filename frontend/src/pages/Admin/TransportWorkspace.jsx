@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BusFront, Plus, RefreshCw, Search, Truck, UserCheck, Users } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const EMPTY_VEHICLE = { vehicleNumber: '', vehicleName: '', vehicleType: 'BUS', capacity: '40', driverName: '', driverPhone: '' };
 const EMPTY_ROUTE = { name: '', routeCode: '', vehicleId: '', startPoint: '', endPoint: '', pickupPoints: '', distanceKm: '', monthlyFee: '' };
@@ -164,7 +165,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
           </section>
           <section className="glass-card overflow-hidden rounded-3xl">
             <div className="border-b border-slate-200/70 p-5"><h2 className="text-sm font-bold">Assigned Students ({assignedStudents.length})</h2></div>
-            {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading...</p> : assignedStudents.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">No students assigned yet.</p> :
+            {loading ? <TableLoadingSkeleton label="Loading assigned students" columns={6} className="overflow-hidden" /> : assignedStudents.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">No students assigned yet.</p> :
               <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="bg-white/60 text-[11px] uppercase text-slate-500"><tr>{['Student','Route','Vehicle','Pickup Point','Fee','Action'].map((header) => <th key={header} className="px-4 py-3">{header}</th>)}</tr></thead>
                 <tbody className="divide-y divide-slate-200/70">{assignedStudents.map((student) => <tr key={student.username}>
@@ -219,7 +220,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
           </div>
           <section className="glass-card mt-6 overflow-hidden rounded-3xl">
             <div className="border-b border-slate-200/70 p-5"><h2 className="text-sm font-bold">Transport Vehicles & Routes</h2></div>
-            {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading...</p> :
+            {loading ? <TableLoadingSkeleton label="Loading transport routes" columns={6} className="overflow-hidden" /> :
               <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="bg-white/60 text-[11px] uppercase text-slate-500"><tr>{['Route','Vehicle','Driver','Pickup Points','Fee','Students'].map((header) => <th key={header} className="px-4 py-3">{header}</th>)}</tr></thead>
                 <tbody className="divide-y divide-slate-200/70">{routes.map((route) => <tr key={route.id}>

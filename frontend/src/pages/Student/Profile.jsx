@@ -10,6 +10,7 @@ import { apiFetch } from '../../components/common/api';
 import { calculateGrade } from '../../components/common/examinationStore';
 import { unwrapProfileValue } from '../../components/common/portalProfiles';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
+import { InlineLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
 const formatDate = (value) => {
   if (!value) return '—';
@@ -218,7 +219,11 @@ const Profile = ({ session }) => {
                     </thead>
                     <tbody className="divide-y divide-slate-100/80">
                       {records.loading ? (
-                        <tr><td className="px-3 py-5 text-slate-500" colSpan="4">Loading results…</td></tr>
+                        <tr>
+                          <td className="px-3 py-5 text-slate-500" colSpan="4">
+                            <InlineLoadingSkeleton label="Loading examination results" className="mx-auto" />
+                          </td>
+                        </tr>
                       ) : examRows.length ? examRows.map((exam) => (
                         <tr key={exam.id}>
                           <td className="px-3 py-2">{exam.exam}</td>
@@ -272,7 +277,7 @@ const Profile = ({ session }) => {
             {activeTab === 'documents' && (
               <div className="space-y-3">
                 {records.loading ? (
-                  <p className="py-8 text-center text-xs font-semibold text-slate-500">Loading document statuses…</p>
+                  <InlineLoadingSkeleton label="Loading document statuses" className="w-full justify-center py-8" />
                 ) : records.documents.length ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {records.documents.map((doc) => (
