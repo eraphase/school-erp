@@ -213,12 +213,18 @@ export const optionalAuth = async (request, response, next) => {
         const hydration = await hydrateAuthFromDatabase(auth, school);
         request.auth = hydration.auth;
         if (!request.auth) {
-          rejectAuthentication(request, response, hydration.reason);
+          request.auth = null;
+          next();
           return;
         }
         next();
       }, tenantAccessOptions(auth));
     } catch (error) {
+      if ([401, 403, 404].includes(error.statusCode)) {
+        request.auth = null;
+        next();
+        return;
+      }
       handleTenantAuthError(response, error);
     }
     return;
