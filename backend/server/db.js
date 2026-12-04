@@ -362,11 +362,108 @@ export const connectPostgres = async (
         username TEXT NOT NULL,
         token_hash TEXT NOT NULL UNIQUE,
         expires_at TIMESTAMPTZ NOT NULL,
+        email_payload_ciphertext BYTEA,
+        email_payload_iv BYTEA,
+        email_payload_auth_tag BYTEA,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         UNIQUE (school_id, username)
       );
+      ALTER TABLE public.auth_password_reset_tokens
+        ADD COLUMN IF NOT EXISTS email_payload_ciphertext BYTEA,
+        ADD COLUMN IF NOT EXISTS email_payload_iv BYTEA,
+        ADD COLUMN IF NOT EXISTS email_payload_auth_tag BYTEA;
       CREATE INDEX IF NOT EXISTS auth_password_reset_tokens_expiry_idx
-      ON public.auth_password_reset_tokens (school_id, expires_at)
+      ON public.auth_password_reset_tokens (school_id, expires_at);
+
+      CREATE TABLE IF NOT EXISTS public.password_reset_email_outbox (
+        id UUID PRIMARY KEY,
+        reset_id UUID NOT NULL UNIQUE,
+        payload_ciphertext BYTEA,
+        payload_iv BYTEA,
+        payload_auth_tag BYTEA,
+        status TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'sending', 'sent', 'failed')),
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+        available_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        locked_at TIMESTAMPTZ,
+        last_error_status INTEGER,
+        message_id TEXT,
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        sent_at TIMESTAMPTZ,
+        CONSTRAINT password_reset_email_outbox_payload_check CHECK (
+          (status IN ('sent', 'failed') AND payload_ciphertext IS NULL AND payload_iv IS NULL AND payload_auth_tag IS NULL)
+          OR (status IN ('queued', 'sending') AND payload_ciphertext IS NOT NULL AND payload_iv IS NOT NULL AND payload_auth_tag IS NOT NULL)
+        )
+      );
+      DO $migration$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_constraint
+          WHERE conrelid = 'public.password_reset_email_outbox'::regclass
+            AND conname = 'password_reset_email_outbox_payload_check'
+        ) THEN
+          ALTER TABLE public.password_reset_email_outbox
+            DROP CONSTRAINT IF EXISTS password_reset_email_outbox_check;
+          UPDATE public.password_reset_email_outbox
+          SET payload_ciphertext = NULL,
+              payload_iv = NULL,
+              payload_auth_tag = NULL
+          WHERE status IN ('sent', 'failed');
+          ALTER TABLE public.password_reset_email_outbox
+            ADD CONSTRAINT password_reset_email_outbox_payload_check CHECK (
+              (status IN ('sent', 'failed') AND payload_ciphertext IS NULL AND payload_iv IS NULL AND payload_auth_tag IS NULL)
+              OR (status IN ('queued', 'sending') AND payload_ciphertext IS NOT NULL AND payload_iv IS NOT NULL AND payload_auth_tag IS NOT NULL)
+            );
+        END IF;
+      END;
+      $migration$;
+      CREATE INDEX IF NOT EXISTS password_reset_email_outbox_pending_idx
+      ON public.password_reset_email_outbox (available_at, created_at)
+      WHERE status IN ('queued', 'sending');
+
+      CREATE OR REPLACE FUNCTION public.enqueue_password_reset_email()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS $function$
+      BEGIN
+        IF NEW.email_payload_ciphertext IS NULL
+           OR NEW.email_payload_iv IS NULL
+           OR NEW.email_payload_auth_tag IS NULL THEN
+          RETURN NEW;
+        END IF;
+
+        INSERT INTO public.password_reset_email_outbox (
+          id, reset_id, payload_ciphertext, payload_iv, payload_auth_tag, expires_at
+        ) VALUES (
+          NEW.id, NEW.id, NEW.email_payload_ciphertext,
+          NEW.email_payload_iv, NEW.email_payload_auth_tag, NEW.expires_at
+        )
+        ON CONFLICT (reset_id) DO UPDATE
+        SET payload_ciphertext = EXCLUDED.payload_ciphertext,
+            payload_iv = EXCLUDED.payload_iv,
+            payload_auth_tag = EXCLUDED.payload_auth_tag,
+            status = 'queued',
+            attempts = 0,
+            available_at = now(),
+            locked_at = NULL,
+            last_error_status = NULL,
+            message_id = NULL,
+            expires_at = EXCLUDED.expires_at,
+            sent_at = NULL,
+            updated_at = now();
+        RETURN NEW;
+      END;
+      $function$;
+
+      DROP TRIGGER IF EXISTS auth_password_reset_email_enqueue
+        ON public.auth_password_reset_tokens;
+      CREATE TRIGGER auth_password_reset_email_enqueue
+        AFTER INSERT OR UPDATE ON public.auth_password_reset_tokens
+        FOR EACH ROW
+        EXECUTE FUNCTION public.enqueue_password_reset_email()
     `);
     await activePool.query(`
       CREATE TABLE IF NOT EXISTS public.stock_categories (

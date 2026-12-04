@@ -14,6 +14,10 @@ import { desktopLicenseManager } from '../utils/desktopLicense.js';
 import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 import { resolveAcademicSession } from '../utils/academicSessionContext.js';
 import {
+  encryptPasswordResetEmail,
+  getPasswordResetEmailConfig,
+} from '../utils/passwordResetEmail.js';
+import {
   buildMailErrorPayload,
   closeMailTransporter,
   createMailTransporter,
@@ -823,9 +827,9 @@ router.post('/forgot-password', passwordResetRequestLimiter, ensurePostgres, asy
     response.json({ message: PASSWORD_RESET_GENERIC_MESSAGE });
     return;
   }
-  if (!getMailConfig().isDirectReady) {
+  if (!getPasswordResetEmailConfig().isReady) {
     response.status(503).json({
-      message: 'Password recovery email is not configured. Please contact the school administrator.',
+      message: 'Gmail SMTP recovery is not configured. Please contact the school administrator.',
     });
     return;
   }
@@ -849,15 +853,30 @@ router.post('/forgot-password', passwordResetRequestLimiter, ensurePostgres, asy
         const recipient = getLinkedEmails(user).find(
           (linkedEmail) => linkedEmail.trim().toLowerCase() === email.toLowerCase()
         );
+        const encryptedEmail = encryptPasswordResetEmail({
+          to: recipient,
+          subject: 'Reset your Era Phase ERP password',
+          text: [
+            `A password reset was requested for account ${user.username}.`,
+            '',
+            'Use this one-time link to choose a new password:',
+            resetUrl,
+            '',
+            'This link expires in 30 minutes. If you did not request this, you can ignore this email.',
+          ].join('\n'),
+        });
 
         await database.query(
           `INSERT INTO public.auth_password_reset_tokens
-             (id, school_id, username, token_hash, expires_at)
-           VALUES ($1, $2, $3, $4, $5)
+             (id, school_id, username, token_hash, expires_at,
+              email_payload_ciphertext, email_payload_iv, email_payload_auth_tag)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (school_id, username) DO UPDATE
-           SET id = EXCLUDED.id,
-               token_hash = EXCLUDED.token_hash,
+           SET token_hash = EXCLUDED.token_hash,
                expires_at = EXCLUDED.expires_at,
+               email_payload_ciphertext = EXCLUDED.email_payload_ciphertext,
+               email_payload_iv = EXCLUDED.email_payload_iv,
+               email_payload_auth_tag = EXCLUDED.email_payload_auth_tag,
                created_at = now()`,
           [
             randomUUID(),
@@ -865,31 +884,11 @@ router.post('/forgot-password', passwordResetRequestLimiter, ensurePostgres, asy
             user.username,
             tokenHash,
             new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+            encryptedEmail.ciphertext,
+            encryptedEmail.iv,
+            encryptedEmail.authTag,
           ]
         );
-
-        try {
-          await sendEmailDirect({
-            to: recipient,
-            subject: 'Reset your Era Phase ERP password',
-            text: [
-              `A password reset was requested for account ${user.username}.`,
-              '',
-              'Use this one-time link to choose a new password:',
-              resetUrl,
-              '',
-              'This link expires in 30 minutes. If you did not request this, you can ignore this email.',
-            ].join('\n'),
-          });
-        } catch (error) {
-          logSmtpError(error, { phase: 'password-reset-email' });
-          await database.query(
-            `DELETE FROM public.auth_password_reset_tokens
-             WHERE school_id = $1 AND username = $2 AND token_hash = $3`,
-            [school.id, user.username, tokenHash]
-          );
-          break;
-        }
       }
 
       response.json({ message: PASSWORD_RESET_GENERIC_MESSAGE });

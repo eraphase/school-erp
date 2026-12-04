@@ -53,6 +53,7 @@ import { verifyAuthToken } from './utils/authToken.js';
 import { setRealtimeServer, trackRealtimeSocket } from './realtime.js';
 import { createSessionMiddleware } from './utils/session.js';
 import { startBrevoOutboxWorker } from './utils/mailer.js';
+import { startPasswordResetEmailWorker } from './utils/passwordResetEmail.js';
 import { ensureSharedSchoolSchema } from './utils/sharedSchoolSchema.js';
 import {
   academicSessionMiddleware,
@@ -329,6 +330,7 @@ if (isLicensedDesktop()) {
   }, 10000).unref();
 }
 startBrevoOutboxWorker();
+startPasswordResetEmailWorker();
 
 // Events are transient: five days after an event finishes it (and its poster
 // image) is removed automatically. Runs at boot, then once a day.

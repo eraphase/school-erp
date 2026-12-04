@@ -144,15 +144,19 @@ data.
 ## Password recovery
 
 `POST /api/auth/forgot-password` accepts a school code and linked email address.
-For a matching active account, the backend sends a single-use reset link that
-expires after 30 minutes. The response does not disclose whether an account
-exists. `POST /api/auth/reset-password` accepts the school code, link token, and
-new password; successful resets revoke existing sessions.
+For a matching active account, a PostgreSQL trigger queues an encrypted
+single-use reset-link email in the durable outbox. A backend worker delivers it
+through Gmail SMTP; the link expires after 30 minutes. The response does not
+disclose whether an account exists. `POST /api/auth/reset-password` accepts the
+school code, link token, and new password; successful resets revoke existing
+sessions.
 
 Set `PUBLIC_APP_URL` (or `FRONTEND_URL`) to the canonical HTTPS frontend origin
-so recovery links open the correct deployment. Reset-token hashes are stored in
-a school-scoped PostgreSQL table protected by row-level security. Email delivery
-requires the existing `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` backend settings.
+so recovery links open the correct deployment. Configure `GMAIL_SMTP_USER` and
+`GMAIL_SMTP_APP_PASSWORD` in the backend environment. Gmail SMTP requires an
+App Password; the normal Google account password must not be used. Reset-token
+hashes are stored in a school-scoped PostgreSQL table protected by row-level
+security.
 
 ## Shared-database tenant isolation
 
@@ -163,9 +167,11 @@ to the shared connection pool. Tenant-owned model and relational tables enforce
 unique keys and composite relational foreign keys prevent collisions and
 cross-school references. Connections reset their tenant setting before reuse.
 
-Era-admin registry, shared login sessions, and the background email outbox are
-control-plane tables and are intentionally not tenant-scoped. The ERP database
-role must not be a superuser or have `BYPASSRLS`.
+Era-admin registry, shared login sessions, and email outboxes are control-plane
+tables and are intentionally not tenant-scoped. Password reset outbox payloads
+are encrypted before the PostgreSQL trigger copies them from the tenant-scoped
+reset-token table. The ERP database role must not be a superuser or have
+`BYPASSRLS`.
 
 The startup migration backfills existing rows only when there is one
 unambiguous school. If there are rows but no school records, it creates a
