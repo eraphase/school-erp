@@ -1,43 +1,206 @@
-# Era Phase company portal
+# ERA Admin
 
-This is the company-facing registration and subscription workspace, separate from the school ERP frontend.
+The app is split into an independent React/Tailwind frontend and an Express
+backend. The backend uses two PostgreSQL databases:
 
-## Run locally
+- `era-admin-school`: authorized email allowlist, one-time code challenges, and
+  revocable login sessions.
+- The existing School ERP database: a separate read-only connection for future
+  team-access lookups and other approved read-only queries. No ERP records are
+  copied into the admin database.
+- The School ERP's private administrator API: used by School / Tenant
+  Management for authorized ERP writes and school-scoped operations. The
+  read-only ERP connection is never used for writes.
 
-1. Start the existing ERP backend from `backend` (`npm run dev`) and make sure its PostgreSQL database is available.
-2. For local development, set `ERA_ADMIN_DEMO_LOGIN=true` in `backend/.env` while `NODE_ENV=development`. The demo account (`admin` / `admin123`) is created only when no company admin exists. Do not enable this in production.
-3. For production, leave demo login disabled and set `ERA_ADMIN_SETUP_KEY` in `backend/.env` to a unique random value of at least 32 characters. Generate one with:
+## Database setup
 
-   ```sh
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-   ```
+1. In Neon, create a PostgreSQL database named `era-admin-school`.
+2. Create a dedicated runtime role for the admin API. Give it `CONNECT` on the
+   database and `USAGE` on `public`. The migration command grants it `SELECT`
+   access to the authorized-email allowlist and only the required
+   `SELECT`/`INSERT`/`UPDATE`/`DELETE` access to OTP and session tables.
+3. Keep the database owner/migration connection separate from the runtime
+   connection. The owner URL is used only for migrations and adding/removing
+   authorized emails; do not deploy it with the API.
+4. Configure `SCHOOL_ERP_DATABASE_URL` with a dedicated read-only ERP database
+   role. Do not use a superuser or a role with `BYPASSRLS`. ERP requests run in
+   read-only transactions with a statement timeout as an additional safeguard.
+5. Configure the private administrator API connection in both backend
+   environments. Set `ERA_PHASE_ADMIN_API_KEY` in the root ERP backend and the
+   same independently generated 32-byte random key as
+   `SCHOOL_ERP_ADMIN_API_KEY` in `era-admin/backend`. Set
+   `SCHOOL_ERP_ADMIN_API_URL` to the root ERP service endpoint; the local
+   default is `http://localhost:5001/api/era-phase-administrator`. Production
+   deployments must use HTTPS. Never put this key in a frontend environment.
 
-4. Optionally copy `.env.example` to `.env` and set `VITE_ERP_LOGIN_URL` to the URL of the existing ERP login page.
-5. Install this portal's dependencies and start it:
+Neon database creation and credentials must be completed in your Neon account;
+this repository contains no database credentials.
 
-   ```sh
-   npm install
-   npm run dev
-   ```
+## Local setup
 
-6. With demo login enabled, sign in at `/admin/login` using `admin` / `admin123`. For production first-time setup, open `/admin/setup` and use the configured one-time setup key.
+Generate independent secrets in PowerShell:
 
-The backend creates the company-admin, module-pricing and school-registration tables on startup. The setup key is only accepted before the first company admin exists.
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
 
-## Current scope
+In `backend`, copy `.env.example` to `.env` and set both database URLs, the
+migration URL, the two generated secrets, `CLIENT_ORIGIN`, and Gmail SMTP
+credentials. Generate a separate service key and set it in both the root
+School ERP backend `.env` (`ERA_PHASE_ADMIN_API_KEY`) and this backend's
+`.env` (`SCHOOL_ERP_ADMIN_API_KEY`). Use a Google App Password, never a normal
+Gmail password. Keep the `.env` files private and out of version control.
 
-The company workspace includes registration, school overview charts, a searchable school desk, a read-only school detail page, manual school registry assignment, invoice and payment UI, school-consent support requests, dynamic module management, an offers desk, and a Desktop Desk for centrally registered Windows installations. Desktop Desk reads and updates installation licence records through the authenticated ERP API; it does not connect the browser directly to PostgreSQL. Company administrators manually set expiry dates and enable or disable access. Dates selected there expire at 11:59 PM India Standard Time. A desktop that is offline cannot receive an immediate remote switch-off; it observes the change at its next successful licensing check and remains governed by its locally saved expiry in the meantime.
+```powershell
+Set-Location era-admin\backend
+Copy-Item .env.example .env
+npm install
+npm run db:migrate
+npm run admin:bootstrap-owner -- admin@example.com Parv Chaturvedi
+npm run dev
+```
 
-Assignments require a school code, administrator username, contact details, city, state, and address. The initial module catalog is Default, Examination, Student Attendance, Faculty/Employee Attendance, Employee Desk with role management, Faculty Desk with subject management, Stock Management, Hostel Management, and Library Management. You can add modules by selecting pages currently present in the school admin sidebar; later sidebar pages appear in the selector. Detail pages open in a separate tab and do not provide ERP access.
+Run `admin:bootstrap-owner` once after the migration, replacing the example
+with the existing authorized account's email and the initial owner's name. It
+creates or activates that employee and assigns the protected Platform Owner
+role. The Platform Owner role receives all registered permissions in the Admin
+UI and API. Do not use an employee ID to sign in. `admin:add-email` is for allowing
+additional email accounts; there is no public registration endpoint or
+registration page. Use `npm run admin:add-email -- admin@example.com` to allow
+additional accounts, or update `public.era_admin_allowed_emails` using the
+migration/admin database credentials to add or disable email access.
 
-Company billing uses only the separate `ERA_ADMIN_RAZORPAY_KEY_ID` and `ERA_ADMIN_RAZORPAY_KEY_SECRET` backend settings. Do not reuse the existing `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`, which are for school fee collection. The UI creates invoices and requires a backend-generated Razorpay order and server-side payment verification; only captured, verified payments count as paid. Paid and outstanding totals come from the billing ledger, while recurring subscription value remains labeled as an estimate. Without the Era-admin Razorpay credentials, invoice creation works but checkout returns a configuration error.
+In another terminal, copy `frontend/.env.example` to `frontend/.env.local`,
+then start the Vite app:
 
-The backend creates the company-admin, module-pricing, school-registry, billing-ledger, and support-consent tables at startup. Company billing and school assignment APIs are documented in [`../backend/ERA_ADMIN_API.md`](../backend/ERA_ADMIN_API.md). Support requests expire if not approved; approval is limited to the assigned school admin and records consent only. It does not expose school data or start an impersonation session.
+```powershell
+Set-Location era-admin\frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
 
-Offers can discount one module or the total plan by percentage and have a start/end window. The offers desk lists recorded acceptances, but schools cannot complete purchases yet.
+Tailwind is imported from its package entrypoint in `src/main.jsx`; no custom
+stylesheet is used. Frontend environment variables are public and must never
+contain secrets. The frontend uses browser-history routes such as `/dashboard`,
+`/team-access-management`, and `/school-tenant-management`. Configure the
+frontend host to serve `index.html` for SPA paths so direct links and refreshes
+continue to work.
 
-**Database architecture:** all schools share one PostgreSQL database and schema. A school code resolves to its registry `school_id`; authenticated requests set that tenant context, and PostgreSQL row-level security enforces it on tenant-owned tables. Startup safely backfills legacy rows only when their school can be identified unambiguously. There is no per-school database provisioning.
+## Sign-in and security
 
-The school Modules Store shows assigned and available catalog modules and current offers, but checkout is disabled, and page selections are not yet used to enforce route/API access. School detail pages open separately and remain read-only; support consent does not create an impersonation or remote-control session.
+- Sign-in accepts an email only when it is on the admin database allowlist.
+  The response does not reveal whether an email is registered.
+- One-time codes are generated with cryptographic randomness, stored only as
+  keyed hashes, expire after five minutes, allow five verification attempts,
+  and have a one-minute resend cooldown.
+- OTP request and verification endpoints are rate-limited. Codes are single-use.
+- Successful sign-in uses an eight-hour JWT in an `HttpOnly` cookie; server-side
+  session records allow logout/revocation. Production cookies are `Secure`.
+- Exact-origin CORS, an Origin plus custom-header CSRF check, Helmet headers,
+  bounded JSON bodies, and generic API errors are enabled.
+- Team & Access Management uses database-backed employee roles and granular
+  permissions. Invitations continue to use the existing email + OTP sign-in.
+- School / Tenant Management uses the existing `era_schools` tenant IDs and a
+  private service-to-service API for writes. Its additive ERP schema migration
+  runs when the root backend starts; run `npm run db:migrate` in this app to
+  register the new employee permissions.
+- Tenant lifecycle restrictions are enforced by the ERP tenant resolver.
+  Offboarding requires a different employee to approve and archives the school
+  without deleting ERP data. Branch records are metadata only; they do not
+  provide branch-level data isolation. Custom-domain DNS verification confirms
+  ownership but does not configure hosting or domain routing.
+- The configuration page labels timezone and locale as metadata because the
+  current ERP runtime does not enforce those settings. Usage and user counts
+  are read from each tenant under its existing RLS context.
+- Data Management & Migration implements an internal, school-scoped Data
+  Requests workflow and a live School User Data lookup. Entering a school code
+  reads the school ERP through its authenticated tenant-scoped service; no user
+  records are copied into the Admin database. The user list is paginated, and
+  detailed CSV export requires `data_migration.school_users.view` and
+  `data_migration.school_users.export`, plus an active school access grant at
+  `export` level. The CSV keeps nested profile
+  fields in `profile_json` while omitting passwords, authentication tokens,
+  biometric values, and embedded photos. User-list views and export requests
+  are written to the Admin activity log. Request metadata and its append-only
+  activity trail are stored in the Admin database; school and branch choices
+  are read from the ERP database using the read-only connection. The Data
+  Requests workflow itself does not yet import, edit, export, merge, back up,
+  or restore ERP records, and it does not accept requests submitted from the
+  school portal. The separate Request Categories page requires
+  `data_migration.data_requests.configure`; authorized
+  administrators can maintain categories, approval requirements, active state,
+  and ordering, with changes written to the Admin audit log. Apply the Admin
+  migration with `npm run db:migrate` before using these pages. Request
+  navigation pages are filtered views of the same records: Pending includes
+  new, verification, approval-pending, approved, and on-hold states; In Progress
+  includes collection, processing, validation, execution, and verification.
+- Data Audit is read-only and shows recorded Data Request, category
+  configuration, and School User Data activity, restricted by the employee's
+  Data Management school access. Other import/export audit and ERP record-level
+  change history will remain empty until their underlying workflows are implemented.
+- Read-only ERP queries must continue to use the dedicated read-only pool.
+  The authenticated `/api/erp/health` endpoint checks connectivity only.
 
-For a deployed portal, set `ERA_ADMIN_ORIGIN` on the backend to the exact portal origin and configure `VITE_ERP_LOGIN_URL` to the deployed school ERP login page before building the frontend.
+## Production deployment (Vercel + Render)
+
+This deploys only ERA Admin. It does not deploy or change the School ERP
+backend. The already-published ERP must expose the private
+`/api/era-phase-administrator` endpoints over HTTPS and accept the matching
+service key; otherwise school-management and live school-user features will
+not work.
+
+### Render API
+
+1. In Render, create a Blueprint using this repository and set the Blueprint
+   file path to `era-admin/render.yaml`. The service builds from
+   `era-admin/backend`, runs the database migration as its pre-deploy command,
+   and checks `/api/health`.
+2. Provide the prompted environment values in Render:
+   - `ERA_ADMIN_DATABASE_URL`: runtime role for the separate ERA Admin database.
+   - `ERA_ADMIN_MIGRATION_DATABASE_URL`: distinct owner/migration role for that
+     same Admin database. The Blueprint uses it for each deployment migration.
+   - `SCHOOL_ERP_DATABASE_URL`: dedicated read-only role for the ERP database.
+   - `CLIENT_ORIGIN`: exactly `https://admin.eraphase.co.in`.
+   - `SCHOOL_ERP_ADMIN_API_URL`: HTTPS URL of the already-published ERP private
+     administrator API.
+   - `SCHOOL_ERP_ADMIN_API_KEY`: same private service key configured on the
+     published ERP backend.
+   - `GMAIL_SMTP_USER` and `GMAIL_SMTP_APP_PASSWORD`: Gmail address and Google
+     App Password used to deliver one-time codes.
+3. Keep the two database URLs pointed at separate databases. Do not use the
+   migration/owner URL as the runtime URL or use the ERP superuser for
+   `SCHOOL_ERP_DATABASE_URL`.
+4. After the first successful migration, run
+   `npm run admin:bootstrap-owner -- admin@example.com FirstName LastName`
+   once from the Render service shell, replacing the example with the
+   authorized owner's details.
+
+`JWT_SECRET` and `OTP_HASH_SECRET` are independently generated by Render and
+must remain stable across deployments. The configured `TRUST_PROXY=1` is for
+Render's proxy. The Blueprint sets `COOKIE_SAME_SITE=none` because the default
+Render hostname and the Vercel frontend are different sites. Browser policies
+may block third-party cookies; for more reliable sign-in, attach a dedicated
+ERA Admin API subdomain under `eraphase.co.in` in Render and use that HTTPS URL
+as the frontend API URL. Do not reuse a hostname already serving the School ERP.
+
+### Vercel frontend and domain
+
+1. Create a Vercel project from this repository and set its **Root Directory**
+   to `era-admin/frontend`. Use the Vite defaults (`npm run build`, output
+   directory `dist`). The local `vercel.json` keeps browser-history routes
+   working on refresh.
+2. Set the build environment variable `VITE_API_BASE_URL` to the Render API's
+   HTTPS base URL (or the dedicated Admin API subdomain if configured). This
+   URL is public; do not put any API keys or database credentials in Vercel.
+3. Add `admin.eraphase.co.in` to the Vercel project's Domains page. At the DNS
+   provider for `eraphase.co.in`, add exactly the record Vercel displays and
+   wait for domain verification and HTTPS to finish.
+4. Confirm Render's `CLIENT_ORIGIN` remains exactly
+   `https://admin.eraphase.co.in`, then redeploy the API and frontend after
+   changing environment variables.
+
+The Render Blueprint needs a plan that supports pre-deploy commands. If the
+selected plan does not support them, run `npm run db:migrate` once with the
+migration credentials before directing users to the deployed app. Never
+commit `.env` files or paste secrets into frontend settings.
