@@ -70,19 +70,50 @@ export function getConfig() {
     throw new Error('COOKIE_SAME_SITE=none requires NODE_ENV=production and HTTPS.');
   }
 
-  const smtpPort = Number(process.env.GMAIL_SMTP_PORT || 465);
-  if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
-    throw new Error('GMAIL_SMTP_PORT must be a valid port number.');
-  }
-
   const port = Number(process.env.PORT || 5002);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a valid port number.');
   }
 
-  const smtpSecureValue = String(process.env.GMAIL_SMTP_SECURE || 'true').toLowerCase();
-  if (!['true', 'false'].includes(smtpSecureValue)) {
-    throw new Error('GMAIL_SMTP_SECURE must be true or false.');
+  const emailProvider = String(process.env.EMAIL_PROVIDER || 'smtp').trim().toLowerCase();
+  if (!['smtp', 'resend'].includes(emailProvider)) {
+    throw new Error('EMAIL_PROVIDER must be smtp or resend.');
+  }
+
+  let emailFrom;
+  let resendApiKey = '';
+  let smtpHost = '';
+  let smtpPort = 465;
+  let smtpSecure = true;
+  let smtpUser = '';
+  let smtpAppPassword = '';
+
+  if (emailProvider === 'resend') {
+    resendApiKey = required('RESEND_API_KEY');
+    emailFrom = required('EMAIL_FROM');
+    const senderAddress = emailFrom.match(/<([^<>]+)>/)?.[1] || emailFrom;
+    if (
+      /[\r\n]/.test(emailFrom) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderAddress)
+    ) {
+      throw new Error('EMAIL_FROM must contain a valid sender email address.');
+    }
+  } else {
+    smtpPort = Number(process.env.GMAIL_SMTP_PORT || 465);
+    if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+      throw new Error('GMAIL_SMTP_PORT must be a valid port number.');
+    }
+
+    const smtpSecureValue = String(process.env.GMAIL_SMTP_SECURE || 'true').toLowerCase();
+    if (!['true', 'false'].includes(smtpSecureValue)) {
+      throw new Error('GMAIL_SMTP_SECURE must be true or false.');
+    }
+
+    smtpHost = process.env.GMAIL_SMTP_HOST || 'smtp.gmail.com';
+    smtpSecure = smtpSecureValue === 'true';
+    smtpUser = required('GMAIL_SMTP_USER');
+    smtpAppPassword = required('GMAIL_SMTP_APP_PASSWORD').replace(/\s/g, '');
+    emailFrom = process.env.EMAIL_FROM?.trim() || `"ERA Admin" <${smtpUser}>`;
   }
 
   const clientOrigin = required('CLIENT_ORIGIN').replace(/\/+$/, '');
@@ -129,11 +160,14 @@ export function getConfig() {
     cookieName: 'era_admin_session',
     cookieSameSite,
     cookieSecure: nodeEnv === 'production',
-    smtpHost: process.env.GMAIL_SMTP_HOST || 'smtp.gmail.com',
+    emailProvider,
+    emailFrom,
+    resendApiKey,
+    smtpHost,
     smtpPort,
-    smtpSecure: smtpSecureValue === 'true',
-    smtpUser: required('GMAIL_SMTP_USER'),
-    smtpAppPassword: required('GMAIL_SMTP_APP_PASSWORD').replace(/\s/g, ''),
+    smtpSecure,
+    smtpUser,
+    smtpAppPassword,
     schoolErpAdminApiUrl,
     schoolErpAdminApiKey: String(process.env.SCHOOL_ERP_ADMIN_API_KEY || '').trim(),
   };

@@ -62,3 +62,39 @@ test('production sessions require strong secrets and an HTTPS frontend origin', 
   process.env.JWT_SECRET = 'short';
   assert.throws(getConfig, /at least 32 bytes/);
 });
+
+test('Resend email config does not require SMTP credentials', (t) => {
+  withEnvironment(t, {
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://admin.example.com',
+    JWT_SECRET: 'j'.repeat(32),
+    OTP_HASH_SECRET: 'o'.repeat(32),
+    COOKIE_SAME_SITE: 'lax',
+    SCHOOL_ERP_ADMIN_API_URL: 'https://erp.example.com/api/era-phase-administrator',
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 'test-resend-key',
+    EMAIL_FROM: 'ERA Admin <no-reply@example.com>',
+    GMAIL_SMTP_USER: '',
+    GMAIL_SMTP_APP_PASSWORD: '',
+  });
+
+  const config = getConfig();
+  assert.equal(config.emailProvider, 'resend');
+  assert.equal(config.emailFrom, 'ERA Admin <no-reply@example.com>');
+
+  delete process.env.RESEND_API_KEY;
+  assert.throws(getConfig, /Missing required backend environment variable: RESEND_API_KEY/);
+});
+
+test('email provider configuration rejects unsupported providers', (t) => {
+  withEnvironment(t, {
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://admin.example.com',
+    JWT_SECRET: 'j'.repeat(32),
+    OTP_HASH_SECRET: 'o'.repeat(32),
+    SCHOOL_ERP_ADMIN_API_URL: 'https://erp.example.com/api/era-phase-administrator',
+    EMAIL_PROVIDER: 'unsupported',
+  });
+
+  assert.throws(getConfig, /EMAIL_PROVIDER must be smtp or resend/);
+});

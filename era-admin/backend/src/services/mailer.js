@@ -3,25 +3,26 @@ import { getConfig } from '../config/env.js';
 
 const config = getConfig();
 
-const transporter = nodemailer.createTransport({
-  host: config.smtpHost,
-  port: config.smtpPort,
-  secure: config.smtpSecure,
-  auth: {
-    user: config.smtpUser,
-    pass: config.smtpAppPassword,
-  },
-  tls: {
-    minVersion: 'TLSv1.2',
-  },
-  connectionTimeout: 10_000,
-  greetingTimeout: 10_000,
-  socketTimeout: 20_000,
-});
+const transporter = config.emailProvider === 'smtp'
+  ? nodemailer.createTransport({
+    host: config.smtpHost,
+    port: config.smtpPort,
+    secure: config.smtpSecure,
+    auth: {
+      user: config.smtpUser,
+      pass: config.smtpAppPassword,
+    },
+    tls: {
+      minVersion: 'TLSv1.2',
+    },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  })
+  : null;
 
 export async function sendSignInCode(email, otp) {
-  await transporter.sendMail({
-    from: `"ERA Admin" <${config.smtpUser}>`,
+  await sendEmail({
     to: email,
     subject: 'Your ERA Admin sign-in code',
     text: `Your ERA Admin verification code is ${otp}. It expires in 5 minutes. If you did not request this code, you can ignore this email.`,
@@ -32,8 +33,7 @@ export async function sendSignInCode(email, otp) {
 export async function sendEmployeeInvitation({ email, employeeName, inviterName, roleNames }) {
   const loginUrl = config.clientOrigin;
   const assignedRoles = roleNames.length ? roleNames.join(', ') : 'No roles assigned yet';
-  await transporter.sendMail({
-    from: `"ERA Admin" <${config.smtpUser}>`,
+  await sendEmail({
     to: email,
     subject: 'You have been invited to ERA Admin',
     text: [
@@ -47,6 +47,51 @@ export async function sendEmployeeInvitation({ email, employeeName, inviterName,
     ].join('\n'),
     html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#0f172a"><h2>ERA Admin invitation</h2><p>Hello ${escapeHtml(employeeName)},</p><p>${escapeHtml(inviterName)} invited you to the ERA Admin workspace.</p><p><strong>Assigned access:</strong> ${escapeHtml(assignedRoles)}</p><p><a href="${escapeHtml(loginUrl)}">Open ERA Admin</a>, enter your email address, and sign in with the one-time code sent to your inbox.</p><p>Never share your one-time code with anyone.</p></div>`,
   });
+}
+
+async function sendEmail({ to, subject, text, html }) {
+  if (config.emailProvider === 'smtp') {
+    await transporter.sendMail({
+      from: config.emailFrom,
+      to,
+      subject,
+      text,
+      html,
+    });
+    return;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  let response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: config.emailFrom, to: [to], subject, text, html }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const providerError = new Error('The HTTPS email provider could not be reached.');
+    providerError.name = 'EmailProviderError';
+    providerError.code = controller.signal.aborted
+      ? 'ETIMEDOUT'
+      : error.cause?.code || error.code || 'FETCH_ERROR';
+    throw providerError;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  await response.arrayBuffer();
+  if (!response.ok) {
+    const providerError = new Error(`The email provider returned HTTP ${response.status}.`);
+    providerError.name = 'EmailProviderError';
+    providerError.code = `HTTP_${response.status}`;
+    throw providerError;
+  }
 }
 
 function escapeHtml(value) {
