@@ -77,9 +77,19 @@ function SchoolsPanel({ page, permissions, onOpenSchool }) {
     if (lifecycle) params.set('lifecycle', lifecycle);
     try {
       const result = await apiRequest(`/api/schools/management/schools?${params}`);
+      if (
+        !Array.isArray(result?.schools) ||
+        !Number.isInteger(result?.pagination?.page) ||
+        !Number.isInteger(result?.pagination?.limit) ||
+        !Number.isInteger(result?.pagination?.total)
+      ) {
+        throw new Error('The School ERP returned an invalid schools response.');
+      }
       setSchools(result.schools);
       setPagination(result.pagination);
     } catch (requestError) {
+      setSchools([]);
+      setPagination({ page: 1, limit: 25, total: 0 });
       setError(requestError.message);
     } finally {
       setLoading(false);
