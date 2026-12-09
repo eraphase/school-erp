@@ -1,17 +1,22 @@
 import express from 'express';
 import { getPostgresPool } from '../db.js';
-import { CORE_PAGE_IDS, pagesForModules } from '../utils/membershipPackages.js';
+import {
+  CORE_PAGE_IDS,
+  getRoleSubscriptionEntitlements,
+  pagesForRoleSubscription,
+  SUBSCRIPTION_ROLES,
+} from '../utils/membershipPackages.js';
 
 const router = express.Router();
 
 router.get('/modules', async (request, response, next) => {
-  if (!['admin', 'clerk'].includes(request.auth?.role)) {
-    response.status(403).json({ message: 'Only school administrators and clerks can view membership modules.' });
+  if (!SUBSCRIPTION_ROLES.includes(request.auth?.role)) {
+    response.status(403).json({ message: 'This account role cannot view school membership access.' });
     return;
   }
   try {
     const schoolResult = await getPostgresPool().query(`
-      SELECT id, school_name, school_code, assigned_module_ids, module_ids, membership_required
+      SELECT id, school_name, school_code, assigned_module_ids, module_ids, subscription_required
       FROM public.era_schools
       WHERE id = $1
     `, [request.auth.schoolId]);
@@ -21,7 +26,7 @@ router.get('/modules', async (request, response, next) => {
       return;
     }
 
-    const [moduleResult, offerResult, membershipResult] = await Promise.all([
+    const [moduleResult, offerResult, subscriptionResult] = await Promise.all([
       getPostgresPool().query(`
         SELECT id, name, description, page_ids, monthly_price, yearly_price
         FROM public.era_modules
@@ -34,21 +39,36 @@ router.get('/modules', async (request, response, next) => {
         WHERE is_active = TRUE AND starts_at <= now() AND ends_at > now()
         ORDER BY ends_at
       `),
-      school.membership_required
+      school.subscription_required
         ? getPostgresPool().query(`
-            SELECT package_id, module_ids, session_name, amount_paise, paid_at
-            FROM public.era_school_memberships
-            WHERE school_id = $1 AND academic_session_id = $2 AND status = 'active'
+            SELECT subscription.subscription_status, subscription.billing_cycle,
+                   subscription.current_period_end, subscription.next_billing_date,
+                   subscription.plan_snapshot, subscription.entitlements_snapshot,
+                   version.module_ids, version.entitlements AS version_entitlements
+            FROM public.era_school_subscriptions subscription
+            JOIN public.era_billing_plan_versions version
+              ON version.id = subscription.plan_version_id
+            WHERE subscription.school_id = $1
+              AND subscription.subscription_status IN ('trial', 'active', 'renewal_due', 'past_due', 'grace_period')
             LIMIT 1
-          `, [school.id, request.currentAcademicSessionId || null])
+          `, [school.id])
         : Promise.resolve({ rows: [] }),
     ]);
 
-    const membership = membershipResult.rows[0] || null;
-    const assigned = school.membership_required
-      ? new Set(membership?.module_ids || [])
+    const subscription = subscriptionResult.rows[0] || null;
+    const roleEntitlements = getRoleSubscriptionEntitlements({
+      entitlements: subscription?.entitlements_snapshot,
+      planSnapshot: {
+        ...subscription?.plan_snapshot,
+        entitlements: subscription?.version_entitlements || subscription?.plan_snapshot?.entitlements,
+      },
+      legacyModuleIds: subscription?.module_ids || [],
+      role: request.auth.role,
+    });
+    const assigned = school.subscription_required
+      ? new Set(roleEntitlements.moduleIds)
       : new Set([...(school.assigned_module_ids || []), ...(school.module_ids || [])]);
-    assigned.add('default');
+    if (!school.subscription_required) assigned.add('default');
     const modules = moduleResult.rows.map((module) => ({
       id: module.id,
       name: module.name,
@@ -58,17 +78,24 @@ router.get('/modules', async (request, response, next) => {
       yearlyPrice: Number(module.yearly_price ?? 0),
       isPurchased: assigned.has(module.id),
       isMandatory: module.id === 'default',
-      isLocked: school.membership_required && !assigned.has(module.id),
+      isLocked: school.subscription_required && !assigned.has(module.id),
     }));
-    const allowedPageIds = pagesForModules([...assigned], moduleResult.rows);
+    const pageEntitlements = pagesForRoleSubscription({
+      moduleIds: [...assigned],
+      lockedPageIds: school.subscription_required ? roleEntitlements.lockedPageIds || [] : [],
+      catalogRows: moduleResult.rows,
+    });
+    const subscriptionLockedPageIds = pageEntitlements.lockedPageIds;
+    const allowedPageIds = pageEntitlements.allowedPageIds;
     const allowedPages = new Set(allowedPageIds);
-    const lockedPageIds = [...new Set(
+    const lockedPageIds = [...new Set([
+      ...subscriptionLockedPageIds,
       modules.filter((module) => module.isLocked)
         .flatMap((module) => module.pageIds)
-        .filter((pageId) => !allowedPages.has(pageId))
-    )];
+        .filter((pageId) => !allowedPages.has(pageId)),
+    ])];
     if (
-      school.membership_required &&
+      school.subscription_required &&
       !assigned.has('ai-assistant') &&
       !lockedPageIds.includes('AI Calling Agent')
     ) {
@@ -82,15 +109,17 @@ router.get('/modules', async (request, response, next) => {
       },
       canPurchase: false,
       purchaseMessage: 'Online module checkout is not available yet. Contact Era-Admin to request a module.',
-      membershipRequired: school.membership_required,
-      membership: membership ? {
-        packageId: membership.package_id,
-        sessionName: membership.session_name,
-        amountPaise: Number(membership.amount_paise),
-        paidAt: membership.paid_at,
+      membershipRequired: school.subscription_required,
+      subscriptionRequired: school.subscription_required,
+      subscription: subscription ? {
+        status: subscription.subscription_status,
+        billingCycle: subscription.billing_cycle,
+        currentPeriodEnd: subscription.current_period_end,
+        nextBillingDate: subscription.next_billing_date,
+        planName: subscription.plan_snapshot?.planName || '',
       } : null,
       modules,
-      allowedPageIds: school.membership_required ? allowedPageIds : [
+      allowedPageIds: school.subscription_required ? allowedPageIds : [
         ...new Set([
           ...CORE_PAGE_IDS,
           'AI Assistant',

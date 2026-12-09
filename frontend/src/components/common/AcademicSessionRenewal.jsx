@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CreditCard, Loader2, LockKeyhole, RotateCcw } from 'lucide-react';
+import { Loader2, LockKeyhole, RotateCcw } from 'lucide-react';
 import { apiFetch } from './api';
-import { checkoutMembershipForSession } from './membershipCheckout';
 import { IS_SUBSCRIPTION_DESKTOP_BUILD } from './runtimeMode';
 import { InlineLoadingSkeleton } from './LoadingSkeleton';
 
 const ACADEMIC_SESSION_STORAGE_KEY = 'era_phase_academic_session';
 
 const AcademicSessionRenewal = () => {
-  const [membershipInfo, setMembershipInfo] = useState(null);
+  const [billingInfo, setBillingInfo] = useState(null);
   const [nextSessionName, setNextSessionName] = useState('');
-  const [packageId, setPackageId] = useState('essential');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -20,11 +18,10 @@ const AcademicSessionRenewal = () => {
     apiFetch('/academic-sessions/membership')
       .then((result) => {
         if (!active) return;
-        setMembershipInfo(result);
-        setPackageId(result.membership?.packageId || 'essential');
+        setBillingInfo(result);
       })
       .catch((reason) => {
-        if (active) setError(reason.message || 'Membership details could not be loaded.');
+        if (active) setError(reason.message || 'Subscription details could not be loaded.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -41,40 +38,16 @@ const AcademicSessionRenewal = () => {
       setError('Enter the name for the next academic session.');
       return;
     }
-    if (membershipInfo?.required && !membershipInfo.packages.some((item) => item.id === packageId)) {
-      setError('Select a membership package for the new session.');
-      return;
-    }
     if (!window.confirm(
       `Move to ${name}? Students will advance one class with their sections. Students marked Repeat Class will stay in their current class, and that checkbox will be cleared. Students in the highest class will remain saved in the previous session and will not be copied to the new roster.`
     )) return;
 
     setSaving(true);
     setError('');
-    let membershipOrderId = '';
     try {
-      if (membershipInfo?.required) {
-        const existingOrder = await apiFetch(
-          `/academic-sessions/next/orders?name=${encodeURIComponent(name)}`
-        );
-        if (existingOrder.order?.membershipOrderId) {
-          membershipOrderId = existingOrder.order.membershipOrderId;
-          setPackageId(existingOrder.order.packageId);
-        } else {
-          const renewalPackageId = existingOrder.order?.packageId || packageId;
-          if (existingOrder.order?.packageId) setPackageId(existingOrder.order.packageId);
-          const verifiedOrder = await checkoutMembershipForSession({
-            name,
-            packageId: renewalPackageId,
-            existingOrder: existingOrder.order?.status === 'created' ? existingOrder.order : undefined,
-          });
-          membershipOrderId = verifiedOrder.membershipOrderId;
-        }
-      }
-
       const result = await apiFetch('/academic-sessions/next', {
         method: 'POST',
-        body: JSON.stringify({ name, ...(membershipOrderId ? { membershipOrderId } : {}) }),
+        body: JSON.stringify({ name }),
       });
       if (result.warning) window.alert(result.warning);
       localStorage.removeItem(ACADEMIC_SESSION_STORAGE_KEY);
@@ -101,38 +74,32 @@ const AcademicSessionRenewal = () => {
         </p>
       )}
       {loading ? (
-        <InlineLoadingSkeleton label="Loading session membership" className="py-2" />
+        <InlineLoadingSkeleton label="Loading subscription details" className="py-2" />
       ) : (
         <>
-          {membershipInfo?.required && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
-              <p className="flex items-center gap-1.5 text-[10px] font-black text-amber-900">
+          <div className={`rounded-xl border p-3 space-y-1 ${
+            billingInfo?.required
+              ? 'border-amber-200 bg-amber-50'
+              : 'border-emerald-200 bg-emerald-50'
+          }`}>
+            <p className={`flex items-center gap-1.5 text-[10px] font-black ${
+              billingInfo?.required ? 'text-amber-900' : 'text-emerald-900'
+            }`}>
+              {billingInfo?.required && (
                 <LockKeyhole className="h-3.5 w-3.5" />
-                One checkout is required for each academic session.
-              </p>
-              <p className="text-[10px] leading-relaxed text-amber-800">
-                Current session: {membershipInfo.currentSession?.name || 'Unknown'}.
-                {membershipInfo.membership
-                  ? ` Active package: ${membershipInfo.packages.find((item) => item.id === membershipInfo.membership.packageId)?.name || membershipInfo.membership.packageId}.`
-                  : ' The current session has no active package.'}
-              </p>
-              <label className="block space-y-1 text-[10px] font-bold text-amber-950">
-                Package for the new session
-                <select
-                  value={packageId}
-                  onChange={(event) => setPackageId(event.target.value)}
-                  disabled={saving}
-                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
-                >
-                  {membershipInfo.packages.map((membershipPackage) => (
-                    <option key={membershipPackage.id} value={membershipPackage.id}>
-                      {membershipPackage.name} · ₹{membershipPackage.amount.toLocaleString('en-IN')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
+              )}
+              Academic session moves never start a payment.
+            </p>
+            <p className={`text-[10px] leading-relaxed ${
+              billingInfo?.required ? 'text-amber-800' : 'text-emerald-800'
+            }`}>
+              {billingInfo?.required
+                ? `Subscription required. ${billingInfo.subscription
+                  ? `${billingInfo.subscription.planName || 'Current plan'} · ${billingInfo.subscription.status.replaceAll('_', ' ')} · renews ${billingInfo.subscription.nextBillingDate}.`
+                  : 'An active subscription is needed to move sessions. Contact your billing administrator for renewal.'}`
+                : 'Subscription renewal is handled separately from academic session changes.'}
+            </p>
+          </div>
           <form onSubmit={handleSubmit} className="space-y-2">
             <label htmlFor="next-academic-session-name-shared" className="block text-xs font-bold text-slate-700">
               New academic session
@@ -154,10 +121,8 @@ const AcademicSessionRenewal = () => {
               >
                 {saving
                   ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  : membershipInfo?.required
-                    ? <CreditCard className="h-3.5 w-3.5" />
-                    : <RotateCcw className="h-3.5 w-3.5" />}
-                {saving ? 'Please wait' : membershipInfo?.required ? 'Pay & move' : 'Move'}
+                  : <RotateCcw className="h-3.5 w-3.5" />}
+                {saving ? 'Please wait' : 'Move'}
               </button>
             </div>
           </form>

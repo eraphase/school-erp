@@ -227,7 +227,11 @@ router.get('/me', ensurePostgres, requireRole('teacher', 'clerk', 'employee'), a
 // Admin roster: totals for each staff category.
 router.get('/all', ensurePostgres, requireRole('admin'), async (request, response) => {
   const membership = request.auth?.schoolId
-    ? await getSchoolMembershipAccess(request.auth.schoolId, request.currentAcademicSessionId)
+    ? await getSchoolMembershipAccess(
+      request.auth.schoolId,
+      request.currentAcademicSessionId,
+      request.auth.role
+    )
     : { required: false, moduleIds: new Set() };
   const canViewTeachers = !membership.required || membership.moduleIds.has('faculty-desk');
   const canViewEmployees = !membership.required || membership.moduleIds.has('employee-desk');

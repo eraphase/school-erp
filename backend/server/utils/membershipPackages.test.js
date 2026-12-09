@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import {
   moduleForApiPath,
   moduleForStateNamespace,
+  getRoleSubscriptionEntitlements,
+  getRoleSidebarPages,
   MEMBERSHIP_PACKAGES,
+  pageForApiPath,
+  pageForStateNamespace,
   pagesForModules,
+  pagesForRoleSubscription,
+  sidebarPagesForRoles,
 } from './membershipPackages.js';
 
 test('school signup packages have the requested prices and module access', () => {
@@ -27,33 +33,61 @@ test('school signup packages have the requested prices and module access', () =>
 });
 
 test('page access includes shared pages and only selected module pages', () => {
-  const pages = pagesForModules(['default', 'examination'], [
-    { id: 'default', page_ids: ['Dashboard', 'Settings'] },
+  const pages = pagesForModules(['reception-desk', 'examination'], [
+    { id: 'reception-desk', page_ids: ['Reception Desk', 'Gate Pass'] },
     { id: 'examination', page_ids: ['Examinations', 'Marks Management'] },
     { id: 'library-management', page_ids: ['Book Catalogue'] },
   ]);
 
   assert.ok(pages.includes('Dashboard'));
+  assert.ok(pages.includes('Profile'));
+  assert.ok(pages.includes('Settings'));
   assert.ok(pages.includes('Reception Desk'));
   assert.ok(pages.includes('Gate Pass'));
-  assert.ok(pages.includes('Enquiry Form'));
-  assert.ok(pages.includes('Clerk Management'));
   assert.ok(pages.includes('Examinations'));
   assert.ok(pages.includes('Marks Management'));
+  assert.ok(!pages.includes('Clerk Management'));
   assert.ok(!pages.includes('AI Assistant'));
   assert.ok(!pages.includes('Book Catalogue'));
   assert.equal(new Set(pages).size, pages.length);
 });
 
+test('role sidebar catalog includes only the selected role pages', () => {
+  const pages = sidebarPagesForRoles(['student', 'employee']);
+  assert.ok(pages.student.includes('Examinations'));
+  assert.ok(pages.student.includes('Dashboard'));
+  assert.ok(!pages.student.includes('Employee Management'));
+  assert.ok(pages.employee.includes('Payroll'));
+  assert.ok(!pages.employee.includes('Student Management'));
+  assert.ok(!getRoleSidebarPages('invalid').length);
+  assert.ok(Object.values(pages).flat().every((page) =>
+    !['Paper Creation', 'Paper Analysis', 'Paper Selected'].includes(page)
+  ));
+});
+
+test('role page locks remove only selected pages from allowed navigation', () => {
+  const entitlements = pagesForRoleSubscription({
+    moduleIds: ['class-desk'],
+    lockedPageIds: ['Complaint Board'],
+    catalogRows: [{
+      id: 'class-desk',
+      page_ids: ['Class Management', 'Complaint Board'],
+    }],
+  });
+  assert.ok(entitlements.allowedPageIds.includes('Class Management'));
+  assert.ok(!entitlements.allowedPageIds.includes('Complaint Board'));
+  assert.deepEqual(entitlements.lockedPageIds, ['Complaint Board']);
+});
+
 test('AI Assistant access requires its package module', () => {
-  const pages = pagesForModules(['default', 'ai-assistant'], [
+  const pages = pagesForModules(['ai-assistant'], [
     { id: 'ai-assistant', page_ids: ['AI Assistant'] },
   ]);
   assert.ok(pages.includes('AI Assistant'));
   assert.ok(pages.includes('AI Calling Agent'));
+  assert.ok(!pagesForModules([], []).includes('AI Calling Agent'));
   assert.equal(moduleForApiPath('/ai/assistant/chat'), 'ai-assistant');
   assert.equal(moduleForApiPath('/ai-calling/campaigns'), 'ai-assistant');
-  assert.ok(!pagesForModules(['default'], []).includes('AI Calling Agent'));
 });
 
 test('API paths resolve to their protected membership module', () => {
@@ -61,16 +95,66 @@ test('API paths resolve to their protected membership module', () => {
   assert.equal(moduleForApiPath('/attendance/staff-report'), 'faculty-employee-attendance');
   assert.equal(moduleForApiPath('/attendance/logs'), 'student-attendance');
   assert.equal(moduleForApiPath('/transport/routes'), 'transport-management');
-  assert.equal(moduleForApiPath('/fees'), null);
+  assert.equal(moduleForApiPath('/fees'), 'finance-desk');
+  assert.equal(moduleForApiPath('/students/list'), 'student-desk');
+  assert.equal(moduleForApiPath('/attendance/logs', 'teacher'), 'faculty-employee-attendance');
   assert.equal(moduleForApiPath('/payroll/me', 'teacher'), 'faculty-desk');
   assert.equal(moduleForApiPath('/payroll/me', 'employee'), 'employee-desk');
-  assert.equal(moduleForApiPath('/payroll/all', 'admin'), null);
+  assert.equal(moduleForApiPath('/payroll/all', 'admin'), 'payroll-desk');
+  assert.equal(pageForApiPath('/examinations/results', 'teacher'), 'Marks Management');
+  assert.equal(pageForApiPath('/ai-calling/campaigns', 'admin'), 'AI Calling Agent');
+  assert.equal(pageForApiPath('/fees', 'student'), 'Fees');
+  assert.equal(pageForStateNamespace('admin-student-complaints'), 'Complaint Board');
 });
 
 test('module-state namespaces resolve staff and examination access', () => {
   assert.equal(moduleForStateNamespace('admin-teacher-management-list'), 'faculty-desk');
   assert.equal(moduleForStateNamespace('admin-employee-management-list'), 'employee-desk');
-  assert.equal(moduleForStateNamespace('admin-clerk-management-list'), null);
+  assert.equal(moduleForStateNamespace('admin-clerk-management-list'), 'clerk-desk');
   assert.equal(moduleForStateNamespace('admin-examination-results'), 'examination');
-  assert.equal(moduleForStateNamespace('admin-student-management-students'), null);
+  assert.equal(moduleForStateNamespace('admin-student-management-students'), 'student-desk');
+});
+
+test('role modules restrict each role while preserving legacy global module access', () => {
+  const entitlements = {
+    allowedRoles: ['admin', 'clerk', 'student'],
+    roleModules: {
+      admin: ['finance-desk'],
+      clerk: [],
+      student: ['student-desk'],
+    },
+  };
+  assert.deepEqual(getRoleSubscriptionEntitlements({
+    entitlements,
+    role: 'clerk',
+  }), {
+    allowedRoles: ['admin', 'clerk', 'student'],
+    moduleIds: [],
+    lockedPageIds: [],
+  });
+  assert.deepEqual(getRoleSubscriptionEntitlements({
+    entitlements,
+    role: 'student',
+  }).moduleIds, ['student-desk']);
+  assert.deepEqual(getRoleSubscriptionEntitlements({
+    legacyModuleIds: ['default', 'examination'],
+    role: 'teacher',
+  }), {
+    allowedRoles: ['admin', 'clerk', 'student', 'teacher', 'employee'],
+    moduleIds: ['default', 'examination'],
+    lockedPageIds: [],
+  });
+});
+
+test('role page locks are returned alongside role module grants', () => {
+  const entitlements = {
+    allowedRoles: ['admin', 'teacher'],
+    roleModules: { admin: ['examination'], teacher: ['examination'] },
+    roleLockedPages: { admin: [], teacher: ['Marks Management'] },
+  };
+  assert.deepEqual(getRoleSubscriptionEntitlements({ entitlements, role: 'teacher' }), {
+    allowedRoles: ['admin', 'teacher'],
+    moduleIds: ['examination'],
+    lockedPageIds: ['Marks Management'],
+  });
 });

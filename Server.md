@@ -401,10 +401,10 @@ CORS_ORIGINS=https://www.your-domain.example,https://your-domain.example
 JWT_SECRET=PURANE_LIVE_SERVER_WALA_JWT_SECRET
 SESSION_SECRET=PURANE_LIVE_SERVER_WALA_SESSION_SECRET
 
-BREVO_API_KEY=PURANE_BREVO_API_KEY
-BREVO_SENDER_EMAIL=SCHOOL_SENDER_EMAIL
-BREVO_SENDER_NAME=Era Phase ERP Portal
-BREVO_OUTBOX_ENCRYPTION_KEY=PURANE_LIVE_SERVER_WALA_64_CHARACTER_HEX_KEY
+GMAIL_SMTP_USER=SCHOOL_SMTP_EMAIL
+GMAIL_SMTP_APP_PASSWORD=GOOGLE_APP_PASSWORD
+# Optional dedicated 32-byte key; email payloads are otherwise encrypted using a stable app secret.
+# EMAIL_OUTBOX_ENCRYPTION_KEY=64_CHARACTER_HEX_KEY
 
 CLOUDINARY_URL=PURANA_CLOUDINARY_URL
 GEMINI_API_KEY=PURANA_GEMINI_API_KEY
@@ -419,11 +419,12 @@ Rules:
   password se badlo. Password mein URL ke special characters (`@`, `/`, `:`,
   `#`, `%`) hon to connection URL mein percent-encode karna padta hai. Isi liye
   simple letters+numbers ka random hex password chunna aasaan hai.
-- `JWT_SECRET`, `SESSION_SECRET` aur `BREVO_OUTBOX_ENCRYPTION_KEY` ke liye
-  **purane live backend ki asli values** lo; example words ko kabhi mat chhodo.
-  Purane secrets nahi mil rahe to technician se madad lo. Secret badalne par
-  existing logins expire ho sakte hain. Brevo encryption key badalne se pending
-  encrypted email queue decrypt nahi ho sakti.
+- `JWT_SECRET` aur `SESSION_SECRET` ke liye **purane live backend ki asli
+  values** lo; example words ko kabhi mat chhodo. Purane secrets nahi mil rahe
+  to technician se madad lo. Secret badalne par existing logins expire ho
+  sakte hain. Gmail SMTP ke liye Google App Password use karo; normal account
+  password mat use karo. Agar `EMAIL_OUTBOX_ENCRYPTION_KEY` set karte ho to
+  usse stable rakho, warna pending encrypted email decrypt nahi hogi.
 - `.env.example` mein aur optional settings bhi hain. Purane live server par
   configured mail/AI/Cloudinary features use hote hon to unki values ko secure
   tareeqe se copy karo; `.env.example` mein dikhaye placeholder values real

@@ -1,4 +1,4 @@
-import { createDecipheriv, createCipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createDecipheriv, createCipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { getPostgresPool } from '../db.js';
 
 const MAX_ATTEMPTS = 10;
@@ -6,10 +6,50 @@ const BASE_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 const WORKER_INTERVAL_MS = 2_000;
 
+const getApplicationSecret = () =>
+  process.env.SESSION_SECRET ||
+  process.env.JWT_SECRET ||
+  process.env.AUTH_TOKEN_SECRET ||
+  '';
+
+export const isEmailOutboxEncryptionReady = () => {
+  const dedicatedKey = String(process.env.EMAIL_OUTBOX_ENCRYPTION_KEY || '').trim();
+  if (dedicatedKey) return /^[a-f\d]{64}$/i.test(dedicatedKey);
+  const credentialKey = String(process.env.AI_CREDENTIAL_ENCRYPTION_KEY || '').trim();
+  if (credentialKey) return /^[a-f\d]{64}$/i.test(credentialKey);
+  return Buffer.byteLength(getApplicationSecret(), 'utf8') >= 32;
+};
+
 const getEncryptionKey = () => {
+  const dedicatedKey = String(process.env.EMAIL_OUTBOX_ENCRYPTION_KEY || '').trim();
+  if (dedicatedKey) {
+    if (!/^[a-f\d]{64}$/i.test(dedicatedKey)) {
+      throw new Error('EMAIL_OUTBOX_ENCRYPTION_KEY must be a 64-character hexadecimal key.');
+    }
+    return Buffer.from(dedicatedKey, 'hex');
+  }
+
+  const credentialKey = String(process.env.AI_CREDENTIAL_ENCRYPTION_KEY || '').trim();
+  if (credentialKey) {
+    if (!/^[a-f\d]{64}$/i.test(credentialKey)) {
+      throw new Error('AI_CREDENTIAL_ENCRYPTION_KEY must be a 64-character hexadecimal key.');
+    }
+    return Buffer.from(credentialKey, 'hex');
+  }
+
+  const secret = getApplicationSecret();
+  if (Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('A stable 32-byte application secret is required to encrypt queued emails.');
+  }
+  return createHmac('sha256', secret)
+    .update('school-erp:email-outbox:v1')
+    .digest();
+};
+
+const getLegacyEncryptionKey = () => {
   const value = String(process.env.BREVO_OUTBOX_ENCRYPTION_KEY || '').trim();
   if (!/^[a-f\d]{64}$/i.test(value)) {
-    throw new Error('BREVO_OUTBOX_ENCRYPTION_KEY must be a 64-character hexadecimal key.');
+    throw new Error('The previous encryption key for queued emails is unavailable.');
   }
   return Buffer.from(value, 'hex');
 };
@@ -24,23 +64,41 @@ const encryptPayload = (payload) => {
   return { encrypted, iv, authTag: cipher.getAuthTag() };
 };
 
-const decryptPayload = ({ payload_ciphertext, payload_iv, payload_auth_tag }) => {
-  const decipher = createDecipheriv('aes-256-gcm', getEncryptionKey(), payload_iv);
-  decipher.setAuthTag(payload_auth_tag);
+const decryptPayload = (email) => {
+  const key =
+    email.payload_key_source === 'legacy' ? getLegacyEncryptionKey() : getEncryptionKey();
+  const decipher = createDecipheriv('aes-256-gcm', key, email.payload_iv);
+  decipher.setAuthTag(email.payload_auth_tag);
   const plaintext = Buffer.concat([
-    decipher.update(payload_ciphertext),
+    decipher.update(email.payload_ciphertext),
     decipher.final(),
   ]).toString('utf8');
   return JSON.parse(plaintext);
 };
 
-export const enqueueBrevoEmail = async (payload) => {
+const reencryptLegacyPayload = async (email, payload) => {
+  if (email.payload_key_source !== 'legacy') return;
+  const { encrypted, iv, authTag } = encryptPayload(payload);
+  await getPostgresPool().query(
+    `UPDATE public.email_outbox
+     SET payload_ciphertext = $2,
+         payload_iv = $3,
+         payload_auth_tag = $4,
+         payload_key_source = 'current',
+         updated_at = now()
+     WHERE id = $1`,
+    [email.id, encrypted, iv, authTag]
+  );
+  email.payload_key_source = 'current';
+};
+
+export const enqueueEmail = async (payload) => {
   const { encrypted, iv, authTag } = encryptPayload(payload);
   const id = randomUUID();
   await getPostgresPool().query(
-    `INSERT INTO public.brevo_email_outbox
-      (id, payload_ciphertext, payload_iv, payload_auth_tag)
-     VALUES ($1, $2, $3, $4)`,
+    `INSERT INTO public.email_outbox
+      (id, payload_ciphertext, payload_iv, payload_auth_tag, payload_key_source)
+     VALUES ($1, $2, $3, $4, 'current')`,
     [id, encrypted, iv, authTag]
   );
   return id;
@@ -48,7 +106,7 @@ export const enqueueBrevoEmail = async (payload) => {
 
 const claimEmail = async (id) => {
   await getPostgresPool().query(
-    `UPDATE public.brevo_email_outbox
+    `UPDATE public.email_outbox
      SET status = 'failed', locked_at = NULL, updated_at = now()
      WHERE status = 'sending'
        AND attempts >= $1
@@ -60,7 +118,7 @@ const claimEmail = async (id) => {
   const result = await getPostgresPool().query(
     `WITH candidate AS (
        SELECT id
-       FROM public.brevo_email_outbox
+       FROM public.email_outbox
        WHERE attempts < $${values.length + 1}
          AND (
            (status = 'queued' AND available_at <= now())
@@ -71,7 +129,7 @@ const claimEmail = async (id) => {
        FOR UPDATE SKIP LOCKED
        LIMIT 1
      )
-     UPDATE public.brevo_email_outbox AS outbox
+     UPDATE public.email_outbox AS outbox
      SET status = 'sending',
          attempts = outbox.attempts + 1,
          locked_at = now(),
@@ -79,7 +137,7 @@ const claimEmail = async (id) => {
      FROM candidate
      WHERE outbox.id = candidate.id
      RETURNING outbox.id, outbox.payload_ciphertext, outbox.payload_iv,
-               outbox.payload_auth_tag, outbox.attempts`,
+               outbox.payload_auth_tag, outbox.payload_key_source, outbox.attempts`,
     [...values, MAX_ATTEMPTS]
   );
   return result.rows[0] || null;
@@ -92,7 +150,7 @@ const recordDeliveryFailure = async (email, error) => {
   );
   const permanentlyFailed = email.attempts >= MAX_ATTEMPTS;
   await getPostgresPool().query(
-    `UPDATE public.brevo_email_outbox
+    `UPDATE public.email_outbox
      SET status = $2,
          available_at = CASE WHEN $2 = 'queued'
            THEN now() + ($3 * interval '1 millisecond')
@@ -102,13 +160,18 @@ const recordDeliveryFailure = async (email, error) => {
          last_error_status = $4,
          updated_at = now()
      WHERE id = $1`,
-    [email.id, permanentlyFailed ? 'failed' : 'queued', retryDelayMs, Number(error?.status) || null]
+    [
+      email.id,
+      permanentlyFailed ? 'failed' : 'queued',
+      retryDelayMs,
+      Number(error?.responseCode || error?.status) || null,
+    ]
   );
 };
 
 const recordDeliverySuccess = async (id, messageId) => {
   await getPostgresPool().query(
-    `UPDATE public.brevo_email_outbox
+    `UPDATE public.email_outbox
      SET status = 'sent',
          payload_ciphertext = NULL,
          payload_iv = NULL,
@@ -123,25 +186,28 @@ const recordDeliverySuccess = async (id, messageId) => {
   );
 };
 
-export const dispatchBrevoEmail = async (deliver, id) => {
+export const dispatchEmail = async (deliver, id) => {
   const email = await claimEmail(id);
   if (!email) return null;
 
   try {
     const payload = decryptPayload(email);
+    await reencryptLegacyPayload(email, payload);
     const result = await deliver(payload);
     await recordDeliverySuccess(email.id, result.messageId || '');
     return { ...result, queued: false, outboxId: email.id };
   } catch (error) {
     await recordDeliveryFailure(email, error);
-    error.outboxQueued = email.attempts < MAX_ATTEMPTS;
-    error.outboxFailed = email.attempts >= MAX_ATTEMPTS;
-    error.outboxId = email.id;
+    if (error && typeof error === 'object') {
+      error.outboxQueued = email.attempts < MAX_ATTEMPTS;
+      error.outboxFailed = email.attempts >= MAX_ATTEMPTS;
+      error.outboxId = email.id;
+    }
     throw error;
   }
 };
 
-export const startBrevoOutboxWorker = (deliver) => {
+export const startEmailOutboxWorker = (deliver) => {
   let stopped = false;
   let timeout;
   let working = false;
@@ -155,22 +221,24 @@ export const startBrevoOutboxWorker = (deliver) => {
         if (!email) break;
         try {
           const payload = decryptPayload(email);
+          await reencryptLegacyPayload(email, payload);
           const result = await deliver(payload);
           await recordDeliverySuccess(email.id, result.messageId || '');
         } catch (error) {
           await recordDeliveryFailure(email, error);
-          console.error('[brevo-outbox] Delivery attempt failed', {
+          console.error('[email-outbox] Delivery attempt failed', {
             outboxId: email.id,
             attempt: email.attempts,
-            status: Number(error?.status) || undefined,
+            responseCode: Number(error?.responseCode) || undefined,
             name: error?.name || 'Error',
+            code: error?.code,
           });
         }
       }
     } catch (error) {
-      console.error('[brevo-outbox] Worker failed', {
-        name: error.name,
-        code: error.code,
+      console.error('[email-outbox] Worker failed', {
+        name: error?.name || 'Error',
+        code: error?.code,
       });
     } finally {
       working = false;

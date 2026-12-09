@@ -168,9 +168,6 @@ const allAdminMenuItems = [
     hasSub: true,
     subItems: [
       { name: 'Exam Creation', icon: Plus },
-      { name: 'Paper Creation', icon: PenTool },
-      { name: 'Paper Analysis', icon: Search },
-      { name: 'Paper Selected', icon: ClipboardCheck },
       { name: 'Report Card Management', icon: FileText },
       { name: 'Marks Management', icon: BarChart3 },
     ],

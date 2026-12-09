@@ -5,6 +5,7 @@ import User from '../models/User.js';
 import { getControlPostgresPool, runWithPostgresPool } from '../db.js';
 import { createPasswordHash } from '../utils/identity.js';
 import { getMembershipPackage, MEMBERSHIP_PACKAGES } from '../utils/membershipPackages.js';
+import { getBillingPeriod } from '../utils/subscriptionBillingDates.js';
 import {
   createRazorpayMembershipOrder,
   verifyCapturedRazorpayMembershipPayment,
@@ -32,6 +33,233 @@ const slugify = (value) => normalize(value, 80)
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '')
   .slice(0, 60);
+
+const ensureSignupPlanVersion = async (client, signupOrder, membershipPackage) => {
+  const planCode = `SIGNUP_${membershipPackage.id.toUpperCase()}`;
+  let planResult = await client.query(`
+    SELECT id, plan_code, plan_name, status, current_version
+    FROM public.era_billing_plans
+    WHERE plan_code = $1
+    FOR UPDATE
+  `, [planCode]);
+  if (!planResult.rowCount) {
+    await client.query(`
+      INSERT INTO public.era_billing_plans (
+        id, plan_code, plan_name, category, description, is_public, is_custom,
+        created_by, updated_by
+      ) VALUES ($1,$2,$3,'school_signup',$4,FALSE,FALSE,'school-signup','school-signup')
+      ON CONFLICT (plan_code) DO NOTHING
+    `, [
+      randomUUID(),
+      planCode,
+      `School signup - ${membershipPackage.name} [${planCode}]`,
+      membershipPackage.description,
+    ]);
+    planResult = await client.query(`
+      SELECT id, plan_code, plan_name, status, current_version
+      FROM public.era_billing_plans
+      WHERE plan_code = $1
+      FOR UPDATE
+    `, [planCode]);
+  }
+  const plan = planResult.rows[0];
+  if (plan.status !== 'active') {
+    const error = new Error('The school signup plan is archived and cannot receive new subscriptions.');
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const currentVersion = await client.query(`
+    SELECT id, billing_prices, module_ids, entitlements, version
+    FROM public.era_billing_plan_versions
+    WHERE plan_id = $1 AND version = $2
+    FOR UPDATE
+  `, [plan.id, plan.current_version]);
+  const amountPaise = Number(signupOrder.amount_paise);
+  const moduleIds = signupOrder.module_ids;
+  const entitlements = { allowedRoles: membershipPackage.allowedRoles };
+  const versionMatches = currentVersion.rowCount
+    && Number(currentVersion.rows[0].billing_prices?.yearly?.amountPaise) === amountPaise
+    && JSON.stringify(currentVersion.rows[0].module_ids) === JSON.stringify(moduleIds)
+    && JSON.stringify(currentVersion.rows[0].entitlements || {}) === JSON.stringify(entitlements);
+  if (versionMatches) {
+    return { plan, version: currentVersion.rows[0] };
+  }
+
+  const versionNumber = Number(plan.current_version) + (currentVersion.rowCount ? 1 : 0);
+  const version = await client.query(`
+    INSERT INTO public.era_billing_plan_versions (
+      id, plan_id, version, billing_prices, module_ids, entitlements,
+      feature_entitlements, change_reason, created_by
+    ) VALUES ($1,$2,$3,$4::jsonb,$5,$6::jsonb,'{}'::jsonb,$7,'school-signup')
+    RETURNING *
+  `, [
+    randomUUID(),
+    plan.id,
+    versionNumber,
+    JSON.stringify({ yearly: { amountPaise } }),
+    moduleIds,
+    JSON.stringify(entitlements),
+    'Published from a verified school signup payment.',
+  ]);
+  if (versionNumber !== Number(plan.current_version)) {
+    await client.query(`
+      UPDATE public.era_billing_plans
+      SET current_version = $2, updated_by = 'school-signup', updated_at = now()
+      WHERE id = $1
+    `, [plan.id, versionNumber]);
+  }
+  return { plan, version: version.rows[0] };
+};
+
+const createPaidSignupSubscription = async ({
+  client,
+  signupOrder,
+  membershipPackage,
+  schoolId,
+  paymentId,
+}) => {
+  const { plan, version } = await ensureSignupPlanVersion(client, signupOrder, membershipPackage);
+  const email = String(signupOrder.admin_email).trim().toLowerCase();
+  const account = await client.query(`
+    INSERT INTO public.era_customer_accounts (
+      id, account_name, contact_email, contact_phone, billing_address, created_by
+    ) VALUES ($1,$2,$3,$4,$5,'school-signup')
+    ON CONFLICT (lower(contact_email))
+    DO UPDATE SET updated_at = now()
+    RETURNING id
+  `, [
+    randomUUID(),
+    signupOrder.school_name,
+    email,
+    signupOrder.admin_phone,
+    signupOrder.address,
+  ]);
+
+  const todayResult = await client.query(`
+    SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS today
+  `);
+  const startedOn = todayResult.rows[0].today;
+  const amountPaise = Number(signupOrder.amount_paise);
+  const period = getBillingPeriod(startedOn, 'yearly');
+  const subscriptionId = randomUUID();
+  const planSnapshot = {
+    planCode: plan.plan_code,
+    planName: plan.plan_name,
+    version: Number(version.version),
+    billingPrices: version.billing_prices,
+    moduleIds: version.module_ids,
+    entitlements: version.entitlements || {},
+    featureEntitlements: version.feature_entitlements || {},
+  };
+  await client.query(`
+    INSERT INTO public.era_school_subscriptions (
+      id, school_id, customer_account_id, plan_version_id,
+      subscription_type, subscription_status, service_status, billing_status,
+      billing_cycle, currency, started_on, current_period_start, current_period_end,
+      next_billing_date, effective_service_expiry, billing_timezone, billing_anchor_day,
+      plan_snapshot, entitlements_snapshot, created_by, updated_by
+    ) VALUES (
+      $1,$2,$3,$4,'paid','active','active','paid','yearly','INR',
+      $5,$5,$6,$7,$6,'Asia/Kolkata',EXTRACT(DAY FROM $5::date)::smallint,
+      $8::jsonb,$9::jsonb,'school-signup','school-signup'
+    )
+  `, [
+    subscriptionId,
+    schoolId,
+    account.rows[0].id,
+    version.id,
+    startedOn,
+    period.endOn,
+    period.nextBillingDate,
+    JSON.stringify(planSnapshot),
+    JSON.stringify(version.entitlements || { allowedRoles: membershipPackage.allowedRoles }),
+  ]);
+
+  const invoiceId = randomUUID();
+  const invoiceNumber = `SUB-${startedOn.slice(0, 4)}-${invoiceId.replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+  const invoice = await client.query(`
+    INSERT INTO public.era_billing_invoices (
+      id, school_id, invoice_number, description, amount_paise, amount_paid_paise,
+      currency, status, due_at, created_by, subscription_id, customer_account_id,
+      invoice_state, invoice_date, period_start, period_end, subtotal_paise,
+      taxable_paise, tax_snapshot, invoice_snapshot, issued_at, updated_by
+    ) VALUES (
+      $1,$2,$3,$4,$5,$5,'INR','paid',$6,'school-signup',$7,$8,
+      'paid',$6,$6,$9,$5,$5,'{}'::jsonb,$10::jsonb,now(),'school-signup'
+    )
+    RETURNING id, invoice_number
+  `, [
+    invoiceId,
+    schoolId,
+    invoiceNumber,
+    `School signup subscription: ${plan.plan_name}`,
+    amountPaise,
+    startedOn,
+    subscriptionId,
+    account.rows[0].id,
+    period.endOn,
+    JSON.stringify({
+      subscriptionId,
+      planName: plan.plan_name,
+      planVersion: Number(version.version),
+      billingCycle: 'yearly',
+      lineItems: [{ description: `${plan.plan_name} subscription`, amountPaise }],
+      signupOrderId: signupOrder.id,
+    }),
+  ]);
+  await client.query(`
+    INSERT INTO public.era_billing_invoice_items (
+      id, invoice_id, description, quantity, unit_amount_paise, line_amount_paise, item_snapshot
+    ) VALUES ($1,$2,$3,1,$4,$4,$5::jsonb)
+  `, [
+    randomUUID(),
+    invoiceId,
+    `${plan.plan_name} subscription`,
+    amountPaise,
+    JSON.stringify({ planVersionId: version.id, billingCycle: 'yearly' }),
+  ]);
+  await client.query(`
+    INSERT INTO public.era_billing_payments (
+      id, invoice_id, razorpay_order_id, razorpay_payment_id, amount_paise,
+      status, signature_verified, paid_at, subscription_id, payment_method,
+      transaction_reference, verification_status, entered_by, verified_by
+    ) VALUES ($1,$2,$3,$4,$5,'paid',TRUE,now(),$6,'razorpay',$4,'verified','school-signup','razorpay-signature')
+  `, [
+    randomUUID(),
+    invoice.rows[0].id,
+    signupOrder.razorpay_order_id,
+    paymentId,
+    amountPaise,
+    subscriptionId,
+  ]);
+  await client.query(`
+    UPDATE public.era_schools
+    SET subscription_required = TRUE, subscription_status = 'active',
+        module_ids = $2, assigned_module_ids = $2, updated_at = now()
+    WHERE id = $1
+  `, [schoolId, signupOrder.module_ids]);
+  await client.query(`
+    INSERT INTO public.era_subscription_events (
+      id, subscription_id, school_id, actor, event_type, reason,
+      new_state, details
+    ) VALUES ($1,$2,$3,'school-signup','subscription.created',
+              'Subscription established from verified school signup payment',$4::jsonb,$5::jsonb)
+  `, [
+    randomUUID(),
+    subscriptionId,
+    schoolId,
+    JSON.stringify({ subscriptionStatus: 'active', serviceStatus: 'active', billingStatus: 'paid' }),
+    JSON.stringify({
+      signupOrderId: signupOrder.id,
+      invoiceId: invoice.rows[0].id,
+      paymentId,
+      planVersionId: version.id,
+      periodStart: startedOn,
+      periodEnd: period.endOn,
+    }),
+  ]);
+};
 router.get('/config', (_request, response) => {
   const origin = String(process.env.ERA_ADMIN_ORIGIN || '').trim().replace(/\/+$/, '');
   if (!origin) {
@@ -237,6 +465,11 @@ router.post('/verify', verifyLimiter, async (request, response, next) => {
     const schoolId = randomUUID();
     const sessionId = randomUUID();
     const membershipId = randomUUID();
+    const membershipPackage = getMembershipPackage(signupOrder.package_id) || {
+      id: normalize(signupOrder.package_id, 40).toLowerCase(),
+      name: normalize(signupOrder.package_id, 80),
+      description: 'School signup package.',
+    };
     const handoffToken = randomBytes(32).toString('base64url');
     const handoffId = randomUUID();
     await client.query(`
@@ -244,9 +477,9 @@ router.post('/verify', verifyLimiter, async (request, response, next) => {
         id, school_name, admin_name, admin_email, admin_phone, city, state, address,
         module_ids, assigned_module_ids, billing_period, quoted_amount, application_status,
         subscription_status, school_code, slug, admin_username, admin_activated_at,
-        membership_required
+        membership_required, subscription_required
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$9,'yearly',$10,'approved','active',$11,$12,$13,now(),TRUE
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$9,'yearly',$10,'approved','active',$11,$12,$13,now(),TRUE,TRUE
       )
     `, [
       schoolId,
@@ -300,6 +533,13 @@ router.post('/verify', verifyLimiter, async (request, response, next) => {
       razorpayOrderId,
       razorpayPaymentId,
     ]);
+    await createPaidSignupSubscription({
+      client,
+      signupOrder,
+      membershipPackage,
+      schoolId,
+      paymentId: razorpayPaymentId,
+    });
     await client.query(
       `UPDATE public.era_school_signup_orders
        SET status = 'paid', razorpay_payment_id = $2, school_id = $3, paid_at = now()

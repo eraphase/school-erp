@@ -53,15 +53,21 @@ const validateMessage = (message) => {
 router.get('/status', (_request, response) => {
   const mailConfig = getMailConfig();
   response.json({
-    service: 'brevo-api',
+    service: 'gmail-smtp',
     configured: mailConfig.isReady,
-    hasApiKey: Boolean(mailConfig.apiKey),
+    hasSmtpCredentials: mailConfig.hasSmtpCredentials,
     hasSenderEmail: Boolean(mailConfig.senderEmail),
     hasOutboxEncryptionKey: mailConfig.hasOutboxEncryptionKey,
     senderName: mailConfig.senderName,
     senderEmail: mailConfig.senderEmail,
+    smtpHost: mailConfig.host,
+    smtpPort: mailConfig.port,
     maxConnections: mailConfig.maxConnections,
-    requiredEnv: ['BREVO_API_KEY', 'BREVO_SENDER_EMAIL', 'BREVO_OUTBOX_ENCRYPTION_KEY'],
+    requiredEnv: [
+      'GMAIL_SMTP_USER',
+      'GMAIL_SMTP_APP_PASSWORD',
+      'EMAIL_OUTBOX_ENCRYPTION_KEY or stable SESSION_SECRET/JWT_SECRET',
+    ],
   });
 });
 
@@ -71,7 +77,7 @@ router.post('/send', requireRole('admin', 'clerk'), async (request, response) =>
   if (!mailConfig.isReady) {
     response.status(503).json({
       message:
-        'Email requires BREVO_API_KEY, BREVO_SENDER_EMAIL, and BREVO_OUTBOX_ENCRYPTION_KEY in the backend environment.',
+        'Email requires Gmail SMTP credentials and a stable PostgreSQL outbox encryption key.',
     });
     return;
   }

@@ -18,7 +18,12 @@ const unavailableSchool = () => {
   return error;
 };
 
-const enforceSchoolAvailability = (school, options = {}) => {
+export const enforceSchoolAvailability = (school, options = {}) => {
+  if (!options.allowInactive && school.tenant_lifecycle_status !== 'active') {
+    const error = new Error('This school tenant is not active.');
+    error.statusCode = 403;
+    throw error;
+  }
   if (!options.allowDisabled && school.portal_enabled === false) {
     const error = new Error('This school portal is currently disabled.');
     error.statusCode = 403;
@@ -54,7 +59,8 @@ export const withSchoolCode = async (schoolCode, operation, options = {}) => {
   }
 
   const result = await getControlPostgresPool().query(
-    `SELECT id, school_code, school_name, admin_username, portal_enabled, maintenance_mode
+    `SELECT id, school_code, school_name, admin_username, portal_enabled, maintenance_mode,
+            tenant_lifecycle_status
      FROM public.era_schools
      WHERE lower(school_code) = lower($1)
        AND application_status = 'approved'`,
@@ -71,7 +77,8 @@ export const withSchoolId = async (schoolId, operation, options = {}) => {
   if (!uuidPattern.test(normalizedId)) throw unavailableSchool();
 
   const result = await getControlPostgresPool().query(
-    `SELECT id, school_code, school_name, admin_username, portal_enabled, maintenance_mode
+    `SELECT id, school_code, school_name, admin_username, portal_enabled, maintenance_mode,
+            tenant_lifecycle_status
      FROM public.era_schools
      WHERE id = $1 AND application_status = 'approved'`,
     [normalizedId]

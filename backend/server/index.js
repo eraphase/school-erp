@@ -26,6 +26,10 @@ import eraPhaseAdministratorRoutes, {
   auditSuperAdminImpersonation,
   ensureEraPhaseAdministratorSchema,
 } from './routes/eraPhaseAdministrator.js';
+import schoolTenantManagementRoutes from './routes/schoolTenantManagement.js';
+import subscriptionBillingRoutes from './routes/subscriptionBilling.js';
+import tenantBillingRoutes from './routes/tenantBilling.js';
+import razorpayBillingWebhookRoutes from './routes/razorpayBillingWebhook.js';
 import eraSchoolModulesRoutes from './routes/eraSchoolModules.js';
 import eraSupportRoutes from './routes/eraSupport.js';
 import gmailRoutes from './routes/gmail.js';
@@ -50,11 +54,13 @@ import { scheduleEventCleanup } from './utils/eventCleanup.js';
 import { hydrateRealtimeAuth, optionalAuth, requireAuth } from './middleware/auth.js';
 import { enforceDesignationPermissions } from './utils/rolePermissions.js';
 import { verifyAuthToken } from './utils/authToken.js';
-import { setRealtimeServer, trackRealtimeSocket } from './realtime.js';
+import { disconnectSchoolSockets, setRealtimeServer, trackRealtimeSocket } from './realtime.js';
 import { createSessionMiddleware } from './utils/session.js';
-import { startBrevoOutboxWorker } from './utils/mailer.js';
+import { startEmailOutboxWorker } from './utils/mailer.js';
 import { startPasswordResetEmailWorker } from './utils/passwordResetEmail.js';
 import { ensureSharedSchoolSchema } from './utils/sharedSchoolSchema.js';
+import { ensureSchoolTenantManagementSchema } from './utils/schoolTenantManagementSchema.js';
+import { ensureSubscriptionBillingSchema } from './utils/subscriptionBillingSchema.js';
 import {
   academicSessionMiddleware,
   resolveAcademicSession,
@@ -64,6 +70,11 @@ import { desktopPublicRoutes, ensureDesktopRegistrySchema } from './routes/deskt
 import desktopLocalRoutes from './routes/desktopLocal.js';
 import { desktopAccessGuard, desktopLicenseManager, isLicensedDesktop } from './utils/desktopLicense.js';
 import { enforceModuleMembership } from './middleware/membershipAccess.js';
+import {
+  enforceSubscriptionAccess,
+  getSchoolSubscriptionAccess,
+} from './middleware/subscriptionAccess.js';
+import { startSubscriptionBillingWorker } from './utils/subscriptionBillingWorker.js';
 
 const app = express();
 const server = createServer(app);
@@ -127,6 +138,7 @@ app.use(compression());
 app.use(corsMiddleware);
 app.options(/.*/, corsMiddleware);
 app.use(sessionMiddleware);
+app.use('/api/razorpay/webhooks', razorpayBillingWebhookRoutes);
 // 25mb so base64 document/photo payloads inside master-data blobs (e.g. the
 // student roster with attached documents) aren't rejected as "payload too large"
 // on save. Binary documents are stored in dedicated PostgreSQL tables.
@@ -185,6 +197,14 @@ io.use(async (socket, next) => {
       return;
     }
     socket.data.auth = hydratedAuth;
+    const subscriptionAccess = await getSchoolSubscriptionAccess(schoolId);
+    if (
+      subscriptionAccess.required &&
+      (!subscriptionAccess.allowed || subscriptionAccess.readOnly)
+    ) {
+      next(new Error('School service access is not available.'));
+      return;
+    }
     if (Number.isFinite(hydratedAuth.exp)) {
       const expiryTimer = setTimeout(
         () => socket.disconnect(true),
@@ -221,11 +241,15 @@ app.use('/api/desktop-license', desktopPublicRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/era-admin', eraAdminRoutes);
 app.use('/api/era-phase-administrator', eraPhaseAdministratorRoutes);
+app.use('/api/era-phase-administrator', schoolTenantManagementRoutes);
+app.use('/api/era-phase-administrator/billing', subscriptionBillingRoutes);
 app.use('/api', optionalAuth);
 app.use('/api', auditSuperAdminImpersonation);
 app.use('/api', academicSessionMiddleware);
 app.use('/api/auth', authRoutes);
 app.use('/api', requireAuth);
+app.use('/api/tenant-billing', tenantBillingRoutes);
+app.use('/api', enforceSubscriptionAccess);
 app.use('/api', enforceModuleMembership);
 app.use('/api', enforceDesignationPermissions);
 app.use('/api/academic-sessions', academicSessionRoutes);
@@ -321,6 +345,8 @@ await ensureEraAdminSchema();
 await connectPostgres();
 await ensureSharedSchoolSchema();
 await ensureEraPhaseAdministratorSchema();
+await ensureSchoolTenantManagementSchema();
+await ensureSubscriptionBillingSchema();
 await ensureDesktopRegistrySchema();
 if (isLicensedDesktop()) {
   // Revoke live sockets at expiry even while no HTTP requests are being made.
@@ -329,8 +355,9 @@ if (isLicensedDesktop()) {
     catch { io.disconnectSockets(true); }
   }, 10000).unref();
 }
-startBrevoOutboxWorker();
+startEmailOutboxWorker();
 startPasswordResetEmailWorker();
+startSubscriptionBillingWorker();
 
 // Events are transient: five days after an event finishes it (and its poster
 // image) is removed automatically. Runs at boot, then once a day.

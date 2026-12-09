@@ -5,7 +5,6 @@ import { getControlPostgresPool } from '../db.js';
 import User from '../models/User.js';
 import { createAuthToken } from '../utils/authToken.js';
 import { withSchoolId } from '../utils/tenantContext.js';
-import { getMembershipPackage } from '../utils/membershipPackages.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const inspectionTtlMs = 20 * 60 * 1000;
@@ -64,7 +63,7 @@ const constantTimeMatch = (provided, expected) => {
   return timingSafeEqual(providedBuffer, expectedBuffer);
 };
 
-const requireServiceAuth = (request, response, next) => {
+export const requireServiceAuth = (request, response, next) => {
   const configuredKey = String(process.env.ERA_PHASE_ADMIN_API_KEY || '');
   if (Buffer.byteLength(configuredKey) < 32) {
     response.status(503).json({ message: 'Administrator service connection is not configured.' });
@@ -76,13 +75,20 @@ const requireServiceAuth = (request, response, next) => {
     response.status(401).json({ message: 'Administrator service authentication is required.' });
     return;
   }
-  request.superAdminActor = String(
-    process.env.ERA_PHASE_ADMIN_USERNAME || 'admin@eraphase.com'
+  const actor = String(
+    request.get('x-era-admin-actor') ||
+    process.env.ERA_PHASE_ADMIN_USERNAME ||
+    'admin@eraphase.com'
   ).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(actor)) {
+    response.status(400).json({ message: 'A valid administrator actor is required.' });
+    return;
+  }
+  request.superAdminActor = actor;
   next();
 };
 
-const auditAction = (client, { actor, action, schoolId, reason, details = {} }) =>
+export const auditAction = (client, { actor, action, schoolId, reason, details = {} }) =>
   client.query(
     `INSERT INTO public.era_phase_admin_audit_log (
        id, actor_username, action, school_id, reason, details
@@ -367,145 +373,10 @@ router.patch('/schools/:id/access', async (request, response, next) => {
   }
 });
 
-router.patch('/schools/:id/membership', async (request, response, next) => {
-  const schoolId = request.params.id;
-  const enabled = request.body?.enabled;
-  const packageId = String(request.body?.packageId || '');
-  const selectedPackage = getMembershipPackage(packageId);
-  const reason = normalizedReason(request.body?.reason);
-  if (
-    !uuidPattern.test(schoolId) ||
-    typeof enabled !== 'boolean' ||
-    (enabled && !selectedPackage) ||
-    !hasValidReason(reason)
-  ) {
-    response.status(400).json({ message: 'Choose a valid membership package and provide a reason of at least 8 characters.' });
-    return;
-  }
-
-  const client = await getControlPostgresPool().connect();
-  try {
-    await client.query('BEGIN');
-    const schoolResult = await client.query(
-      `SELECT id, subscription_status
-       FROM public.era_schools
-       WHERE id = $1
-       FOR UPDATE`,
-      [schoolId]
-    );
-    if (!schoolResult.rowCount) {
-      await client.query('ROLLBACK');
-      response.status(404).json({ message: 'School not found.' });
-      return;
-    }
-    const currentSessionResult = await client.query(
-      `SELECT id, name
-       FROM public.era_academic_sessions
-       WHERE school_id = $1 AND is_current = TRUE
-       LIMIT 1`,
-      [schoolId]
-    );
-    const currentSession = currentSessionResult.rows[0];
-    if (!currentSession) {
-      await client.query('ROLLBACK');
-      response.status(409).json({ message: 'Set a current academic session before changing membership access.' });
-      return;
-    }
-
-    const existingResult = await client.query(
-      `SELECT id, package_id, status
-       FROM public.era_school_memberships
-       WHERE school_id = $1 AND academic_session_id = $2
-       ORDER BY created_at DESC
-       LIMIT 1
-       FOR UPDATE`,
-      [schoolId, currentSession.id]
-    );
-    const existing = existingResult.rows[0] || null;
-    let membershipId = existing?.id || null;
-    let effectivePackageId = existing?.package_id || null;
-
-    if (enabled) {
-      if (existing?.package_id && existing.package_id !== packageId) {
-        await client.query('ROLLBACK');
-        response.status(409).json({
-          message: 'A different package is already recorded for this academic session. Use the membership renewal flow to change its package.',
-        });
-        return;
-      }
-      if (existing) {
-        await client.query(
-          `UPDATE public.era_school_memberships SET status = 'active'
-           WHERE id = $1 AND status <> 'active'`,
-          [existing.id]
-        );
-      } else {
-        membershipId = randomUUID();
-        await client.query(
-          `INSERT INTO public.era_school_memberships (
-             id, school_id, academic_session_id, session_name, package_id,
-             module_ids, amount_paise, status
-           ) VALUES ($1, $2, $3, $4, $5, $6, 0, 'active')`,
-          [
-            membershipId,
-            schoolId,
-            currentSession.id,
-            currentSession.name,
-            selectedPackage.id,
-            selectedPackage.moduleIds,
-          ]
-        );
-      }
-      effectivePackageId = packageId;
-      await client.query(
-        `UPDATE public.era_schools
-         SET membership_required = TRUE, subscription_status = 'active', updated_at = now()
-         WHERE id = $1`,
-        [schoolId]
-      );
-    } else {
-      if (existing?.status === 'active') {
-        await client.query(
-          `UPDATE public.era_school_memberships SET status = 'cancelled' WHERE id = $1`,
-          [existing.id]
-        );
-      }
-      await client.query(
-        `UPDATE public.era_schools
-         SET membership_required = TRUE, subscription_status = 'suspended', updated_at = now()
-         WHERE id = $1`,
-        [schoolId]
-      );
-    }
-
-    await auditAction(client, {
-      actor: request.superAdminActor,
-      action: enabled ? 'school.membership.enabled' : 'school.membership.disabled',
-      schoolId,
-      reason,
-      details: {
-        membershipId,
-        packageId: effectivePackageId,
-        academicSession: currentSession.name,
-        manuallyGranted: Boolean(enabled && !existing),
-      },
-    });
-    await client.query('COMMIT');
-    response.json({
-      membership: {
-        id: membershipId,
-        packageId: effectivePackageId,
-        sessionName: currentSession.name,
-        status: enabled ? 'active' : 'cancelled',
-        manuallyGranted: Boolean(enabled && !existing),
-      },
-    });
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* transaction may already be closed */ }
-    next(error);
-  } finally {
-    client.release();
-  }
+router.patch('/schools/:id/membership', (_request, response) => {
+  response.status(410).json({
+    message: 'Session-based membership controls are retired. Manage subscription and service access in ERA Admin > Subscription & Billing.',
+  });
 });
 
 router.post('/schools/:id/inspection-links', async (request, response, next) => {

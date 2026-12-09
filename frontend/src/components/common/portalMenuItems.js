@@ -96,9 +96,6 @@ export const clerkMenuItems = [
     hasSub: true,
     subItems: [
       { name: 'Exam Creation', icon: Plus },
-      { name: 'Paper Creation', icon: PenTool },
-      { name: 'Paper Analysis', icon: Search },
-      { name: 'Paper Selected', icon: ClipboardCheck },
       { name: 'Marks Management', icon: BarChart3 },
     ],
   },
@@ -154,7 +151,6 @@ export const teacherMenuItems = [
     icon: GraduationCap,
     hasSub: true,
     subItems: [
-      { name: 'Paper Analysis', icon: Search },
       { name: 'Marks Management', icon: BarChart3 },
     ],
   },

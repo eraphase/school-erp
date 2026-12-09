@@ -195,7 +195,7 @@ const Profile = ({ session }) => {
           <IdCard className="w-4 h-4" /> Faculty Permission Summary
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-          {['Attendance Register', 'Assignment Publishing', 'Paper Analysis', 'Marks Management'].map((item) => (
+          {['Attendance Register', 'Assignment Publishing', 'Marks Management'].map((item) => (
             <div key={item} className="glass-soft rounded-2xl p-4">
               <p className="text-xs font-black">{item}</p>
               <p className="text-[10px] font-bold text-emerald-700 mt-1">Enabled</p>

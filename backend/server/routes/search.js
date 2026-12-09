@@ -41,9 +41,6 @@ const PAGE_CATALOG = {
     'Documents Management',
     'Events',
     'Exam Creation',
-    'Paper Creation',
-    'Paper Analysis',
-    'Paper Selected',
     'Report Card Management',
     'Marks Management',
     'Feature Page',
@@ -82,9 +79,6 @@ const PAGE_CATALOG = {
     'Documents Management',
     'Events',
     'Exam Creation',
-    'Paper Creation',
-    'Paper Analysis',
-    'Paper Selected',
     'Marks Management',
     'Id Card',
     'Leave Requests',
@@ -106,7 +100,6 @@ const PAGE_CATALOG = {
     'Attendance',
     'Communication',
     'Events',
-    'Paper Analysis',
     'Marks Management',
     'Id Card',
     'Leave Requests',
@@ -230,7 +223,8 @@ router.get('/', ensurePostgres, async (request, response) => {
   if (role === 'admin' || role === 'clerk') {
     const membership = await getSchoolMembershipAccess(
       auth.schoolId,
-      request.currentAcademicSessionId
+      request.currentAcademicSessionId,
+      role
     );
     const [students, teachers, classes] = await Promise.all([
       readState(STUDENTS_NAMESPACE),

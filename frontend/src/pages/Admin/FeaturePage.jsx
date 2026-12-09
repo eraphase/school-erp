@@ -39,7 +39,6 @@ import {
 } from 'recharts';
 import { apiFetch } from '../../services/api';
 
-const SCHOOL_NAME = 'Era Phase';
 const AI_ENDPOINT = '/api/ai';
 const CHART_COLORS = ['#6366f1', '#8b5cf6', '#0ea5e9', '#f43f5e', '#10b981'];
 
@@ -191,9 +190,11 @@ const providerLabels = {
   'development-fallback': 'Fallback',
 };
 
-const initialAiMessage = () =>
+const initialAiMessage = (schoolName = '') =>
   createMessage('ai', {
-    text: `Namaste. Main ${SCHOOL_NAME} ki AI assistant hoon. Main short answers dungi, aur ERP records ke liye live context use karungi.`,
+    text: schoolName
+      ? `Namaste. Main ${schoolName} ki AI assistant hoon. Main short answers dungi, aur ERP records ke liye live context use karungi.`
+      : 'Namaste. Main aapke school ki AI assistant hoon. Main short answers dungi, aur ERP records ke liye live context use karungi.',
     elements: [],
     actions: [],
     isGreeting: true,
@@ -421,6 +422,7 @@ const FeaturePage = () => {
     defaultProvider: 'development-fallback',
     providers: { gemini: false },
     role: '',
+    schoolName: '',
   });
   const [mode, setMode] = useState('chat');
   const [input, setInput] = useState('');
@@ -441,6 +443,7 @@ const FeaturePage = () => {
   const [isActionWorking, setIsActionWorking] = useState(false);
 
   const speechSupported = useMemo(() => Boolean(getSpeechRecognition()), []);
+  const schoolName = config.schoolName || 'School';
 
   useEffect(() => {
     let active = true;
@@ -448,6 +451,14 @@ const FeaturePage = () => {
       .then((payload) => {
         if (!active) return;
         setConfig(payload);
+        if (payload.schoolName) {
+          setMessages((current) => {
+            if (current.length !== 1 || !current[0].isGreeting) return current;
+            const nextMessages = [initialAiMessage(payload.schoolName)];
+            messagesRef.current = nextMessages;
+            return nextMessages;
+          });
+        }
       })
       .catch((fetchError) => {
         if (active) setError(fetchError.message);
@@ -742,7 +753,7 @@ const FeaturePage = () => {
     const doc = new jsPDF();
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
-    doc.text(SCHOOL_NAME, 16, 18);
+    doc.text(schoolName, 16, 18);
     doc.setFontSize(12);
     doc.text('Fee Receipt', 16, 30);
     doc.setFont('helvetica', 'normal');
@@ -763,7 +774,7 @@ const FeaturePage = () => {
   };
 
   const resetChat = () => {
-    const freshMessages = [initialAiMessage()];
+    const freshMessages = [initialAiMessage(config.schoolName || '')];
     conversationIdRef.current = createConversationId();
     messagesRef.current = freshMessages;
     setMessages(freshMessages);
@@ -777,7 +788,7 @@ const FeaturePage = () => {
     const doc = new jsPDF();
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text(`${SCHOOL_NAME} - AI Assistant Transcript`, 14, 16);
+    doc.text(`${schoolName} - AI Assistant Transcript`, 14, 16);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
 
@@ -868,7 +879,7 @@ const FeaturePage = () => {
               </div>
               <div>
                 <h1 className="text-lg font-black tracking-tight md:text-xl">
-                  AI Assistant for {SCHOOL_NAME}
+                  AI Assistant for {schoolName}
                 </h1>
                 <p className="mt-1 max-w-3xl text-xs font-semibold leading-relaxed text-neutral-600">
                   Fast Groq replies first, then Gemini adds a concise detailed answer when ready.
@@ -939,7 +950,7 @@ const FeaturePage = () => {
                 <p>General questions are answered normally.</p>
                 <p>ERP records are answered from live ERP context.</p>
                 <p>Sensitive actions always require confirmation.</p>
-                <p>School recommendation stays with {SCHOOL_NAME}.</p>
+                <p>School recommendation stays with {schoolName}.</p>
               </div>
             </section>
           </aside>

@@ -126,9 +126,6 @@ const getPortalPageAccess = (roleAccess, pageName) => {
     'Clerk Management': 'Clerk Desk',
     Examinations: 'Examination Desk',
     'Exam Creation': 'Examination Desk',
-    'Paper Creation': 'Examination Desk',
-    'Paper Analysis': 'Examination Desk',
-    'Paper Selected': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',
@@ -299,7 +296,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   const location = useLocation();
   const isStaffRole = ['teacher', 'clerk', 'employee'].includes(role);
   const [moduleAccess, setModuleAccess] = useState({
-    status: ['admin', 'clerk'].includes(role) ? 'loading' : 'loaded',
+    status: 'loading',
     lockedPageIds: [],
     error: '',
     errorStatus: null,
@@ -333,7 +330,6 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     'Academic Calender',
   ]);
   useEffect(() => {
-    if (!['admin', 'clerk'].includes(role)) return undefined;
     let active = true;
     setModuleAccess({ status: 'loading', lockedPageIds: [], error: '', errorStatus: null });
     apiFetch('/era-school/modules')
@@ -368,9 +364,10 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
           adminPageNames.has(page.name) &&
           !protectedEmployeePages.has(page.name)
         )) &&
-        getPortalPageAccess(roleAccess, page.name) !== 'none'
+        (getPortalPageAccess(roleAccess, page.name) !== 'none' ||
+          moduleAccess.lockedPageIds.includes(page.name))
       )
-    : [], [isStaffRole, pageRoutes, role, roleAccess]);
+    : [], [isStaffRole, moduleAccess.lockedPageIds, pageRoutes, role, roleAccess]);
   const defaultStaffRoute = staffRoutes[0];
   const isStaffPageAllowed = !isStaffRole || (
     roleAccess.status === 'loaded' &&
@@ -445,20 +442,20 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   }, [currentPath, defaultPage, defaultStaffRoute, isStaffRole, matchedRoute, navigate, role, roleAccess.status, staffRoutes]);
 
   let employeePageContent;
-  if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'loading') {
+  if (moduleAccess.status === 'loading') {
     employeePageContent = (
       <InlineLoadingSkeleton
         label="Loading membership access"
         className="glass-card w-full rounded-2xl p-6"
       />
     );
-  } else if (['admin', 'clerk'].includes(role) && moduleAccess.status === 'error') {
+  } else if (moduleAccess.status === 'error') {
     employeePageContent = (
       <div role="alert" className="glass-card rounded-2xl border border-red-200 p-6">
         <p className="text-sm font-black text-red-800">
           {moduleAccess.errorStatus === 401
             ? 'Your school sign-in needs to be refreshed.'
-            : 'Unable to load your school’s module access.'}
+            : 'Unable to load your school’s page access.'}
         </p>
         <p className="mt-1 text-xs font-semibold text-red-700">
           {moduleAccess.errorStatus === 401
@@ -474,14 +471,14 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         )}
       </div>
     );
-  } else if (['admin', 'clerk'].includes(role) && moduleAccess.lockedPageIds.includes(activePage)) {
+  } else if (moduleAccess.lockedPageIds.includes(activePage)) {
     employeePageContent = (
       <div className="glass-card rounded-2xl border border-amber-200 p-6">
         <h1 className="flex items-center gap-2 text-sm font-black text-slate-900">
-          <LockKeyhole className="h-4 w-4 text-amber-700" aria-hidden="true" /> Module locked
+          <LockKeyhole className="h-4 w-4 text-amber-700" aria-hidden="true" /> This page is locked
         </h1>
         <p className="mt-2 text-xs font-semibold text-slate-600">
-          {activePage} isn’t included in this school’s package. Contact the school administrator to upgrade or renew the membership for this academic session.
+          {activePage} is not available in this school’s subscription. Contact the school administrator for access.
         </p>
       </div>
     );
@@ -525,6 +522,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
             session={session}
             role={pageRole}
             activePage={activePage}
+            lockedPageIds={moduleAccess.lockedPageIds}
           />
         </fieldset>
       </>

@@ -23,7 +23,7 @@ const SEARCH_TYPE_LABELS = {
   page: 'Page',
 };
 
-const Header = ({ session, onLogout, onPageChange, onStudentChange, rolePermissions = {} }) => {
+const Header = ({ session, onLogout, onPageChange, onStudentChange, rolePermissions = {}, variant = 'default' }) => {
   // UI Interactive Toggle States
   const [showSearchInput, setShowSearchInput] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,6 +97,9 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange, rolePermissi
     ? `${activeStudent.className}-${activeStudent.section} | Roll ${activeStudent.rollNo}`
     : '';
   const avatarUrl = activeStudent?.photoDataUrl || session?.photoDataUrl || '';
+  const headerSurface = variant === 'admin'
+    ? 'border-slate-200 bg-[#fdfdfd]'
+    : 'border-slate-100 bg-[#f9f9a]';
 
   const handleSearchChange = (e) => {
     const value = e.target.value;
@@ -171,7 +174,7 @@ const Header = ({ session, onLogout, onPageChange, onStudentChange, rolePermissi
 
   return (
     // shrink-0 lagaya hai taaki page content ise compress na kare
-    <header className="relative z-40 -ml-[100px] flex w-[calc(100%+100px)] shrink-0 items-center justify-between border-b border-slate-100 bg-[#f9f9a] py-4 pl-[124px] pr-4 font-sans select-none sm:pr-6 max-[500px]:ml-0 max-[500px]:w-full max-[500px]:pl-16">
+    <header className={`relative z-40 -ml-[100px] flex w-[calc(100%+100px)] shrink-0 items-center justify-between border-b py-4 pl-[124px] pr-4 font-sans select-none sm:pr-6 max-[500px]:ml-0 max-[500px]:w-full max-[500px]:pl-16 ${headerSurface}`}>
 
       {/* Left Side: Welcome Message */}
       <div className="flex flex-col min-w-0">

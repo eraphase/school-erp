@@ -92,9 +92,6 @@ export const PORTAL_GUIDE = `
 
 ## EXAMINATIONS  (Sidebar → "Examinations", header "Examination Desk" — a top "School Examination" / "Board Examination" toggle + tabs)
 - "Exam Creation" tab: create an exam — "Add Examination" → "Name" + "Academic Year" → "Add Examination". Mark board classes in "Board Exam Classes".
-- "Paper Creation" tab: pick "Examination"/"Class"/"Subject"/"Type" → "Create" → edit in the Word-style editor → "Save Draft" or "Send To Teacher".
-- "Paper Analysis" tab: approval cycle — "Preview", then "Approve" / "Reject" (reject needs a comment); "Rework" reopens a paper.
-- "Paper Selected" tab: pick exam → class → "Print Papers".
 - "Marks Management" tab: ENTER MARKS — choose "Examination"/"Class"/"Subject", set "Max Marks", type each student's "Marks" (Grade auto-fills) + "Remark" → "Save Marks". Admin extras: "Enable Teacher Edit", "Print Report Cards", "WhatsApp", "Gmail".
 - "Report Card Management" tab: admit cards — pick class + exam, fill per-subject "Date"/"Start"/"End" → "Save Schedule" → "Generate Admit Cards" / "Print All".
 - "Board Examination" desk: upload board results as PDF — "Board Results" → select "Class" → "Exam Title" → "Result PDF (max 10MB)" → "Publish".

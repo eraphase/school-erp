@@ -46,6 +46,15 @@ export const disconnectUserSockets = (schoolId, username) => {
   }
 };
 
+export const disconnectSchoolSockets = (schoolId) => {
+  if (!realtimeServer || !schoolId) return;
+
+  for (const socket of realtimeServer.sockets.sockets.values()) {
+    const socketSchoolId = socket.data.auth?.tenantId || socket.data.auth?.schoolId;
+    if (socketSchoolId === schoolId) socket.disconnect(true);
+  }
+};
+
 export const isUserActiveOnErp = (username = '', schoolId = '') =>
   Boolean(username && schoolId && activeSocketsByUsername.has(userKeyFor(schoolId, username)));
 

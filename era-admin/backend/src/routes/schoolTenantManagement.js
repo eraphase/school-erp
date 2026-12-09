@@ -7,10 +7,12 @@ import { adminPool } from '../db/pools.js';
 import { recordActivity, requireAnyPermission, requirePermission } from '../auth/authorization.js';
 import { getConfig } from '../config/env.js';
 import { canManuallySetTenantLifecycleStatus } from '../utils/tenantLifecycle.js';
+import { sendSchoolActivationLink } from '../services/mailer.js';
 
 const config = getConfig();
 const router = express.Router();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
@@ -204,18 +206,117 @@ router.get('/accounts', requireAnyPermission(['school_tenant.schools.view', 'sch
   proxy({ path: (request) => queryPath('/management/accounts', request, ['q']) }));
 router.get('/schools', requirePermission('school_tenant.schools.view'),
   proxy({
-    path: (request) => queryPath('/management/schools', request, ['q', 'lifecycle', 'page', 'limit']),
+    path: (request) => queryPath('/management/schools', request, ['q', 'lifecycle', 'page', 'limit', 'includeUserCounts']),
   }));
-router.post('/schools', requirePermission('school_tenant.schools.create'),
-  proxy({ method: 'POST', path: '/management/schools', body: (request) => request.body }));
-router.get('/schools/:id', requirePermission('school_tenant.school_profile.view'),
+router.post('/schools', requirePermission('school_tenant.schools.create'), async (request, response, next) => {
+  try {
+    const result = await erpRequest(request, {
+      method: 'POST',
+      path: '/management/schools',
+      body: request.body,
+    });
+    if (result.status < 200 || result.status >= 300) {
+      response.status(result.status).json(result.body);
+      return;
+    }
+    const activationUrl = result.body.activationUrl;
+    if (!activationUrl) {
+      response.status(502).json({ message: 'The school was created, but the ERP did not return its setup link.' });
+      return;
+    }
+    delete result.body.activationUrl;
+    if (request.body?.sendActivationEmail === false) {
+      result.body.activationEmailSent = false;
+      response.status(result.status).json(result.body);
+      return;
+    }
+    try {
+      await sendSchoolActivationLink({
+        email: result.body.school?.adminEmail || request.body?.adminEmail,
+        schoolName: result.body.school?.name || request.body?.schoolName,
+        adminName: result.body.school?.adminName || request.body?.adminName,
+        activationUrl,
+      });
+      result.body.activationEmailSent = true;
+    } catch (error) {
+      console.error('[school-onboarding:activation-email]', {
+        schoolId: result.body.school?.id,
+        name: error.name,
+        code: error.code,
+      });
+      result.body.activationEmailSent = false;
+      result.body.notificationWarning = 'The school was created, but the setup email could not be sent. Resend the activation link after checking email settings.';
+    }
+    response.status(result.status).json(result.body);
+  } catch (error) {
+    next(error);
+  }
+});
+router.get('/schools/:id', requireAnyPermission(['school_tenant.school_profile.view', 'school_tenant.school_profile.edit']),
   proxy({ path: (request) => `/management/schools/${encodeURIComponent(request.params.id)}` }));
-router.post('/schools/:id/activation-link', requirePermission('school_tenant.onboarding.manage'),
-  proxy({
-    method: 'POST',
-    path: (request) => `/management/schools/${encodeURIComponent(request.params.id)}/activation-link`,
-    body: (request) => request.body,
-  }));
+router.post('/schools/:id/activation-link', requirePermission('school_tenant.onboarding.manage'), async (request, response, next) => {
+  try {
+    const requestedEmail = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+    if (requestedEmail && (requestedEmail.length > 254 || !emailPattern.test(requestedEmail))) {
+      response.status(400).json({ message: 'Enter a valid email address for the activation link.' });
+      return;
+    }
+    const schoolPath = `/management/schools/${encodeURIComponent(request.params.id)}`;
+    const schoolResult = await erpRequest(request, { path: schoolPath });
+    if (schoolResult.status < 200 || schoolResult.status >= 300) {
+      response.status(schoolResult.status).json(schoolResult.body);
+      return;
+    }
+    const linkResult = await erpRequest(request, {
+      method: 'POST',
+      path: `${schoolPath}/activation-link`,
+      body: {
+        reason: request.body?.reason,
+        ...(requestedEmail ? { email: requestedEmail } : {}),
+      },
+    });
+    if (linkResult.status < 200 || linkResult.status >= 300) {
+      response.status(linkResult.status).json(linkResult.body);
+      return;
+    }
+    const activationUrl = linkResult.body.activationUrl;
+    if (!activationUrl) {
+      response.status(502).json({ message: 'The activation link was created, but the ERP did not return its URL.' });
+      return;
+    }
+    const responseBody = { ...linkResult.body };
+    delete responseBody.activationUrl;
+    const school = schoolResult.body.school || {};
+    const recipientEmail = linkResult.body.activationEmail || school.adminEmail;
+    try {
+      await sendSchoolActivationLink({
+        email: recipientEmail,
+        schoolName: school.name,
+        adminName: school.adminName,
+        activationUrl,
+      });
+      response.status(linkResult.status).json({
+        ...responseBody,
+        activationEmailSent: true,
+        sentTo: recipientEmail,
+      });
+    } catch (error) {
+      console.error('[school-onboarding:activation-email]', {
+        schoolId: request.params.id,
+        name: error.name,
+        code: error.code,
+      });
+      response.status(linkResult.status).json({
+        ...responseBody,
+        activationEmailSent: false,
+        sentTo: recipientEmail,
+        notificationWarning: 'The activation link was created, but the email could not be sent. Check email settings and retry.',
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+});
 router.patch('/schools/:id', requirePermission('school_tenant.school_profile.edit'),
   proxy({
     method: 'PATCH',

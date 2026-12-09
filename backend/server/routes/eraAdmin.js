@@ -6,7 +6,7 @@ import { getPostgresPool } from '../db.js';
 import { createPasswordHash, verifyPassword } from '../utils/identity.js';
 import { attachEraBillingRoutes } from './eraBilling.js';
 import schoolSignupRoutes from './schoolSignup.js';
-import { CORE_PAGE_IDS } from '../utils/membershipPackages.js';
+import { LEGACY_DEFAULT_PAGE_IDS } from '../utils/membershipPackages.js';
 
 const router = express.Router();
 const dummyPasswordHash = createPasswordHash(randomBytes(32).toString('hex'));
@@ -14,17 +14,32 @@ const DEMO_ADMIN_EMAIL = 'admin@eraphase.local';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const moduleCatalog = [
-  ['default', 'Default', 'Core school portal access.', CORE_PAGE_IDS],
-  ['ai-assistant', 'AI Assistant', 'AI-powered school assistance.', ['AI Assistant', 'AI Management', 'AI Calling Agent']],
-  ['examination', 'Examination', 'Exam schedules, marks entry and report cards.', ['Examinations', 'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected', 'Report Card Management', 'Marks Management']],
+  ['default', 'Default', 'Legacy core school portal access.', LEGACY_DEFAULT_PAGE_IDS],
+  ['reception-desk', 'Reception Desk', 'Gate passes and school enquiries.', ['Reception Desk', 'Gate Pass', 'Enquiry Form']],
+  ['ai-assistant', 'AI Feature', 'AI-powered school assistance.', ['AI Feature', 'AI Assistant', 'AI Management', 'AI Calling Agent']],
+  ['academic-operations', 'Academic Operations', 'Academic calendar and timetables.', ['Academic Calender', 'Timetable']],
+  ['applications', 'Applications', 'School application workflows.', ['Application']],
+  ['assignments', 'Assignments', 'Class and student assignments.', ['Assignment']],
+  ['examination', 'Examination Desk', 'Exam schedules, marks entry and report cards.', ['Examination Desk', 'Examinations', 'Exam Creation', 'Report Card Management', 'Marks Management']],
   ['student-attendance', 'Student Attendance', 'Student attendance and reporting.', ['Attendance']],
   ['faculty-employee-attendance', 'Faculty & Employee Attendance', 'Staff attendance and reporting.', ['Attendance']],
+  ['admin-management', 'Admin Management', 'School administrator and user management.', ['Admin Management', 'Roles Management', 'Users Management', 'Integration Settings']],
+  ['class-desk', 'Class Desk', 'Classes, sections, streams and class preferences.', ['Class Desk', 'Class Management', 'Complaint Board', 'Class Preferences', 'Section Management', 'Stream Management']],
   ['employee-desk', 'Employee Desk with role management', 'Employee records, payroll, and role management.', ['Employee Desk', 'Employee Management', 'Employee Assignment Management', 'Roles Management', 'Payroll Management', 'Payroll', 'Manual Payroll', 'My Salary']],
   ['faculty-desk', 'Faculty Desk with subject management', 'Faculty records and subject management.', ['Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Teacher Profile', 'Subject Management', 'Payroll Management', 'Payroll']],
+  ['student-desk', 'Student Desk', 'Student profiles and student assignments.', ['Student Desk', 'Student Management', 'Student Assigning', 'Sibling Assigning', 'My Class']],
+  ['clerk-desk', 'Clerk Desk', 'Clerk account management.', ['Clerk Desk', 'Clerk Management', 'Clerk Profile']],
+  ['documents', 'Documents & Vault', 'School documents and secure vault.', ['Documents Management', 'Vault']],
+  ['events', 'Events', 'School events and activities.', ['Events']],
+  ['finance-desk', 'Finance Desk', 'School finance, fees and payment records.', ['Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Online Fee Payments', 'Payment Transactions', 'Finance', 'Fees', 'Fees Receipt']],
+  ['payroll-desk', 'Payroll Desk', 'Payroll and salary records.', ['Payroll Desk', 'Payroll Management', 'Payroll', 'Manual Payroll', 'My Salary']],
   ['stock-management', 'Stock Management', 'Inventory, suppliers and stock transactions.', ['Stock Dashboard', 'Stock Item Register', 'Stock Categories', 'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger']],
   ['hostel-management', 'Hostel Management', 'Hostels, rooms and resident records.', ['Hostel Dashboard', 'Hostel Register', 'Room Management', 'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger']],
   ['library-management', 'Library Management', 'Book catalogue, circulation and members.', ['Library Dashboard', 'Book Catalogue', 'Library Members', 'Issue & Return', 'Circulation Ledger', 'Fine Management', 'Library Settings']],
   ['transport-management', 'Transport Management', 'School transport, vehicles, routes, and student assignments.', ['Transportation Desk', 'Transport Students']],
+  ['certificates', 'Certificates & ID Cards', 'School certificates and identification cards.', ['Id Card', 'Transfer Certificate', 'Study Certificate', 'Certification']],
+  ['communication', 'Communication', 'School notices, meetings and leave requests.', ['Leave Requests', 'Meetings', 'Notices']],
+  ['modules-store', 'Modules Store', 'Browse school ERP module information.', ['Modules Store']],
 ];
 const legacyModuleAliases = {
   'student-management': ['default'],
@@ -121,6 +136,7 @@ const serializeSchool = (row) => ({
   id: row.id,
   schoolName: row.school_name,
   adminName: row.admin_name,
+  adminGender: row.admin_gender || '',
   adminEmail: row.admin_email,
   adminPhone: row.admin_phone,
   city: row.city,
@@ -192,6 +208,7 @@ export const ensureEraAdminSchema = async () => {
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS school_code TEXT;
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS slug TEXT;
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS admin_username TEXT;
+    ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS admin_gender TEXT NOT NULL DEFAULT '';
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS logo_url TEXT;
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS alternate_phone TEXT;
     ALTER TABLE public.era_schools ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
@@ -321,6 +338,14 @@ export const ensureEraAdminSchema = async () => {
       consumed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE public.era_school_activation_tokens
+      ADD COLUMN IF NOT EXISTS otp_hash TEXT,
+      ADD COLUMN IF NOT EXISTS otp_expires_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS otp_attempts INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS otp_send_count INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS otp_sent_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS otp_verified_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS recipient_email TEXT;
     CREATE INDEX IF NOT EXISTS era_school_activation_tokens_school_idx
       ON public.era_school_activation_tokens (school_id, created_at DESC);
 
@@ -720,16 +745,27 @@ const normalizeModuleIds = (value) => [...new Set([
 ])];
 
 const getSchoolColumns = `id, school_name, admin_name, admin_email, admin_phone, city, state,
-  module_ids, billing_period, quoted_amount, application_status, subscription_status,
+  admin_gender, module_ids, billing_period, quoted_amount, application_status, subscription_status,
   school_code, slug, admin_username, logo_url, alternate_phone, address,
   assigned_module_ids, admin_activated_at, created_at`;
 
-const createSchoolActivationLink = async (schoolId) => {
-  const pool = getPostgresPool();
-  const schoolResult = await pool.query(
-    `SELECT id, school_code, admin_username, application_status, admin_activated_at
+export const createSchoolActivationLink = async (
+  schoolId,
+  connection = getPostgresPool(),
+  requestedEmail = '',
+) => {
+  const recipientEmail = String(requestedEmail || '').trim().toLowerCase();
+  if (recipientEmail && (recipientEmail.length > 254 || !emailPattern.test(recipientEmail))) {
+    const error = new Error('Enter a valid email address for the activation link.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const schoolResult = await connection.query(
+    `SELECT id, school_code, admin_username, admin_email, application_status, admin_activated_at,
+            tenant_lifecycle_status
      FROM public.era_schools
-     WHERE id = $1`,
+     WHERE id = $1
+     FOR UPDATE`,
     [schoolId]
   );
   const school = schoolResult.rows[0];
@@ -748,24 +784,45 @@ const createSchoolActivationLink = async (schoolId) => {
     error.statusCode = 409;
     throw error;
   }
+  if (!['active', 'pending_onboarding'].includes(school.tenant_lifecycle_status || 'active')) {
+    const error = new Error('A setup link cannot be issued while this tenant is suspended or archived.');
+    error.statusCode = 409;
+    throw error;
+  }
   if (!school.admin_username || !school.school_code) {
     const error = new Error('Assign the school code and administrator username before issuing a setup link.');
     error.statusCode = 409;
     throw error;
   }
 
+  const activationEmail = recipientEmail || school.admin_email;
+  if (activationEmail.toLowerCase() !== String(school.admin_email || '').toLowerCase()) {
+    const existingEmail = await connection.query(
+      `SELECT 1
+       FROM public.era_schools
+       WHERE lower(admin_email) = lower($1) AND id <> $2
+       LIMIT 1`,
+      [activationEmail, schoolId],
+    );
+    if (existingEmail.rowCount) {
+      const error = new Error('That email address is already assigned to another school.');
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
   const token = randomBytes(32).toString('base64url');
-  await pool.query(
+  await connection.query(
     `UPDATE public.era_school_activation_tokens
      SET consumed_at = now()
      WHERE school_id = $1 AND consumed_at IS NULL`,
     [schoolId]
   );
-  await pool.query(
+  await connection.query(
     `INSERT INTO public.era_school_activation_tokens (
-       id, school_id, token_hash, expires_at
-     ) VALUES ($1, $2, $3, now() + interval '24 hours')`,
-    [randomUUID(), schoolId, createHash('sha256').update(token).digest('hex')]
+       id, school_id, token_hash, expires_at, recipient_email
+     ) VALUES ($1, $2, $3, now() + interval '24 hours', $4)`,
+    [randomUUID(), schoolId, createHash('sha256').update(token).digest('hex'), activationEmail]
   );
 
   const frontendOrigin = process.env.ERA_SCHOOL_ORIGIN || process.env.CLIENT_ORIGIN || 'http://localhost:5173';

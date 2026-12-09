@@ -1,14 +1,14 @@
+import nodemailer from 'nodemailer';
 import { getPostgresPool } from '../db.js';
 import {
-  dispatchBrevoEmail,
-  enqueueBrevoEmail,
-  startBrevoOutboxWorker as startOutboxWorker,
-} from './brevoOutbox.js';
+  dispatchEmail,
+  enqueueEmail,
+  isEmailOutboxEncryptionReady,
+  startEmailOutboxWorker as startOutboxWorker,
+} from './emailOutbox.js';
 
 const DEFAULT_FROM_NAME = 'Era Phase ERP Portal';
 const DEFAULT_MAX_CONNECTIONS = 3;
-const BREVO_API_BASE_URL = 'https://api.brevo.com/v3';
-const BREVO_API_TIMEOUT_MS = 20_000;
 
 const firstEnv = (...keys) => {
   for (const key of keys) {
@@ -21,6 +21,11 @@ const firstEnv = (...keys) => {
 const parsePositiveInteger = (value, fallback) => {
   const parsed = Number.parseInt(String(value || ''), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const parseBoolean = (value, fallback) => {
+  if (value === undefined || value === '') return fallback;
+  return /^(1|true|yes)$/i.test(String(value).trim());
 };
 
 const isEmailAddress = (value = '') => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
@@ -45,136 +50,91 @@ const normalizeRecipients = (recipients) => {
 };
 
 export const logSmtpError = (error, context = {}) => {
-  const details = {
+  console.error('[smtp-email] Mail error', {
     ...context,
     name: error?.name,
     code: error?.code,
-    status: error?.status,
-    statusText: error?.statusText,
-  };
-
-  console.error('[brevo-api] Mail error', details);
+    responseCode: Number(error?.responseCode) || undefined,
+  });
 };
 
 const isAuthError = (error) =>
-  /unauthorized|invalid api key|api key|forbidden|authorization/i.test(error?.message || '') ||
-  [401, 403].includes(error?.status);
+  error?.code === 'EAUTH' ||
+  /auth|authentication|credentials|username|password/i.test(error?.message || '') ||
+  [534, 535].includes(Number(error?.responseCode));
 
 const isNetworkError = (error) =>
-  /failed to fetch|network|timeout|etimedout|econnrefused|econnreset|enotfound|eai_again/i.test(
-    error?.message || ''
-  ) ||
-  [408, 429, 500, 502, 503, 504].includes(error?.status);
-
-const parseResponseError = async (response) => {
-  const rawBody = await response.text().catch(() => '');
-
-  if (!rawBody) {
-    return response.statusText || `Brevo API request failed with status ${response.status}.`;
-  }
-
-  try {
-    const parsed = JSON.parse(rawBody);
-    return parsed?.message || parsed?.error?.message || parsed?.detail || rawBody;
-  } catch {
-    return rawBody;
-  }
-};
-
-const sendBrevoRequest = async (mailConfig, payload) => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), BREVO_API_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`${BREVO_API_BASE_URL}/smtp/email`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'api-key': mailConfig.apiKey,
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const message = await parseResponseError(response);
-      const error = new Error(message);
-      error.status = response.status;
-      error.statusText = response.statusText;
-      throw error;
-    }
-
-    const data = await response.json().catch(() => ({}));
-    return {
-      messageId: data.messageId || data.id || data.messageIds?.[0] || '',
-    };
-  } catch (error) {
-    if (error?.name === 'AbortError') {
-      const timeoutError = new Error('Brevo API request timed out.');
-      timeoutError.status = 504;
-      throw timeoutError;
-    }
-
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-};
-
-const deliverOutboxPayload = (payload) => sendBrevoRequest(getMailConfig(), payload);
-
-export const startBrevoOutboxWorker = () => {
-  if (!getMailConfig().isReady) {
-    console.warn('[brevo-outbox] Worker not started; Brevo or outbox encryption configuration is missing.');
-    return () => {};
-  }
-  return startOutboxWorker(deliverOutboxPayload);
-};
-
-const createBrevoPayload = ({ senderEmail, senderName, to, subject, text, html }) => {
-  const recipients = normalizeRecipients(to);
-
-  if (recipients.length === 0) {
-    throw new Error('At least one recipient is required.');
-  }
-
-  return {
-    sender: {
-      email: senderEmail,
-      name: senderName,
-    },
-    to: recipients.map((email) => ({ email })),
-    subject,
-    ...(text ? { textContent: text } : {}),
-    ...(html ? { htmlContent: html } : {}),
-  };
-};
+  /network|timeout|etimedout|econnrefused|econnreset|econnection|enotfound|eai_again|ehostunreach|epipe/i.test(
+    `${error?.message || ''} ${error?.code || ''}`.toLowerCase()
+  ) || /temporarily unavailable|try again/i.test(error?.message || '');
 
 export const getMailConfig = () => {
-  const apiKey = String(firstEnv('BREVO_API_KEY')).trim();
-  const senderEmail = String(firstEnv('BREVO_SENDER_EMAIL', 'BREVO_FROM_EMAIL')).trim();
-  const senderName = String(firstEnv('BREVO_SENDER_NAME', 'BREVO_FROM_NAME', 'EMAIL_FROM_NAME') || DEFAULT_FROM_NAME).trim();
-  const outboxEncryptionKey = String(firstEnv('BREVO_OUTBOX_ENCRYPTION_KEY')).trim();
+  const host = String(firstEnv('EMAIL_SMTP_HOST') || 'smtp.gmail.com').trim();
+  const port = parsePositiveInteger(firstEnv('EMAIL_SMTP_PORT'), 465);
+  const user = String(firstEnv('EMAIL_SMTP_USER', 'GMAIL_SMTP_USER')).trim();
+  const password = String(firstEnv('EMAIL_SMTP_PASSWORD', 'GMAIL_SMTP_APP_PASSWORD')).replace(/\s/g, '');
+  const senderEmail = String(firstEnv('EMAIL_FROM', 'GMAIL_SMTP_USER', 'EMAIL_SMTP_USER')).trim();
+  const senderName = String(firstEnv('EMAIL_FROM_NAME') || DEFAULT_FROM_NAME).trim();
+  const hasSmtpCredentials = Boolean(host && user && password);
+  const hasOutboxEncryptionKey = isEmailOutboxEncryptionReady();
 
   return {
-    apiKey,
+    host,
+    port,
+    secure: parseBoolean(firstEnv('EMAIL_SMTP_SECURE'), port === 465),
+    user,
+    password,
     senderEmail,
     senderName,
-    maxConnections: parsePositiveInteger(firstEnv('BREVO_MAX_CONNECTIONS'), DEFAULT_MAX_CONNECTIONS),
-    hasOutboxEncryptionKey: /^[a-f\d]{64}$/i.test(outboxEncryptionKey),
-    isDirectReady: Boolean(apiKey && senderEmail),
-    isReady: Boolean(apiKey && senderEmail && /^[a-f\d]{64}$/i.test(outboxEncryptionKey)),
+    maxConnections: parsePositiveInteger(
+      firstEnv('EMAIL_SMTP_MAX_CONNECTIONS'),
+      DEFAULT_MAX_CONNECTIONS
+    ),
+    hasSmtpCredentials,
+    hasOutboxEncryptionKey,
+    isReady: Boolean(
+      hasSmtpCredentials && isEmailAddress(senderEmail) && hasOutboxEncryptionKey
+    ),
   };
 };
 
 export const getSenderAddress = (mailConfig = getMailConfig()) =>
   `"${mailConfig.senderName.replace(/"/g, '\\"')}" <${mailConfig.senderEmail}>`;
 
+const createSmtpTransport = (mailConfig) =>
+  nodemailer.createTransport({
+    host: mailConfig.host,
+    port: mailConfig.port,
+    secure: mailConfig.secure,
+    auth: { user: mailConfig.user, pass: mailConfig.password },
+    pool: true,
+    maxConnections: mailConfig.maxConnections,
+  });
+
+const createEmailPayload = (message, mailConfig) => {
+  const recipients = normalizeRecipients(message.to);
+  if (recipients.length === 0) throw new Error('At least one recipient is required.');
+
+  const subject = String(message.subject || '').trim();
+  const text = message.text ? String(message.text) : '';
+  const html = message.html ? String(message.html) : '';
+  if (!subject || (!text && !html)) {
+    throw new Error('Email subject and body are required.');
+  }
+
+  return {
+    from: getSenderAddress(mailConfig),
+    to: recipients,
+    subject,
+    ...(text ? { text } : {}),
+    ...(html ? { html } : {}),
+  };
+};
+
 export const createMailTransporter = async (mailConfig = getMailConfig()) => {
   if (!mailConfig.isReady) {
     throw new Error(
-      'Email requires BREVO_API_KEY, BREVO_SENDER_EMAIL, and a valid BREVO_OUTBOX_ENCRYPTION_KEY.'
+      'Email requires Gmail SMTP credentials and a stable PostgreSQL outbox encryption key.'
     );
   }
 
@@ -182,23 +142,16 @@ export const createMailTransporter = async (mailConfig = getMailConfig()) => {
     throw new Error('Sender email must be a valid email address.');
   }
 
+  const smtpTransport = createSmtpTransport(mailConfig);
   return {
     sendMail: async (message) => {
-      const payload = createBrevoPayload({
-        senderEmail: mailConfig.senderEmail,
-        senderName: mailConfig.senderName,
-        to: message.to,
-        subject: String(message.subject || '').trim(),
-        text: message.text ? String(message.text) : undefined,
-        html: message.html ? String(message.html) : undefined,
-      });
-
-      const outboxId = await enqueueBrevoEmail(payload);
-      const delivery = await dispatchBrevoEmail(deliverOutboxPayload, outboxId);
+      const payload = createEmailPayload(message, mailConfig);
+      const outboxId = await enqueueEmail(payload);
+      const delivery = await dispatchEmail((email) => smtpTransport.sendMail(email), outboxId);
       if (delivery) return delivery;
 
       const result = await getPostgresPool().query(
-        'SELECT status, message_id FROM public.brevo_email_outbox WHERE id = $1',
+        'SELECT status, message_id FROM public.email_outbox WHERE id = $1',
         [outboxId]
       );
       if (!result.rowCount) throw new Error('Queued email disappeared before delivery.');
@@ -208,46 +161,62 @@ export const createMailTransporter = async (mailConfig = getMailConfig()) => {
         outboxId,
       };
     },
-    close: () => {},
+    close: () => smtpTransport.close(),
   };
 };
 
-export const sendEmailDirect = async (message, mailConfig = getMailConfig()) => {
-  if (!mailConfig.isDirectReady) {
+export const sendEmail = async (message, mailConfig = getMailConfig()) => {
+  if (!mailConfig.isReady) {
     throw Object.assign(
-      new Error('Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.'),
-      { directEmail: true }
+      new Error(
+        'Email requires Gmail SMTP credentials and a stable PostgreSQL outbox encryption key.'
+      ),
+      { emailConfigurationError: true }
     );
   }
 
   if (!isEmailAddress(mailConfig.senderEmail)) {
-    throw Object.assign(new Error('Sender email must be a valid email address.'), { directEmail: true });
+    throw Object.assign(new Error('Sender email must be a valid email address.'), {
+      emailConfigurationError: true,
+    });
   }
 
-  const payload = createBrevoPayload({
-    senderEmail: mailConfig.senderEmail,
-    senderName: mailConfig.senderName,
-    to: message.to,
-    subject: String(message.subject || '').trim(),
-    text: message.text ? String(message.text) : undefined,
-    html: message.html ? String(message.html) : undefined,
-  });
-
-  return sendBrevoRequest(mailConfig, payload);
+  const transporter = await createMailTransporter(mailConfig);
+  try {
+    return await transporter.sendMail(message);
+  } finally {
+    closeMailTransporter(transporter);
+  }
 };
 
-export const closeMailTransporter = (_transporter) => {};
+export const closeMailTransporter = (transporter) => transporter?.close?.();
+
+export const startEmailOutboxWorker = () => {
+  const mailConfig = getMailConfig();
+  if (!mailConfig.isReady) {
+    console.warn('[email-outbox] Worker not started; Gmail SMTP or encryption configuration is missing.');
+    return () => {};
+  }
+
+  const smtpTransport = createSmtpTransport(mailConfig);
+  const stopWorker = startOutboxWorker((payload) => smtpTransport.sendMail(payload));
+  return () => {
+    stopWorker();
+    smtpTransport.close();
+  };
+};
 
 export const buildMailErrorPayload = (error) => {
   logSmtpError(error, { phase: 'dispatch' });
 
-  const detail = error?.message || 'Unknown Brevo API error.';
+  const detail = error?.message || 'Unknown SMTP delivery error.';
 
-  if (error?.directEmail && /not configured/i.test(detail)) {
+  if (error?.emailConfigurationError) {
     return {
       status: 503,
       body: {
-        message: 'Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.',
+        message:
+          'Email requires GMAIL_SMTP_USER, GMAIL_SMTP_APP_PASSWORD, and a stable email outbox encryption key.',
         detail,
       },
     };
@@ -268,7 +237,7 @@ export const buildMailErrorPayload = (error) => {
       status: 503,
       body: {
         message:
-          'Email requires BREVO_API_KEY, BREVO_SENDER_EMAIL, and BREVO_OUTBOX_ENCRYPTION_KEY in the backend environment.',
+          'Email requires GMAIL_SMTP_USER, GMAIL_SMTP_APP_PASSWORD, and a stable email outbox encryption key.',
         detail,
       },
     };
@@ -281,9 +250,9 @@ export const buildMailErrorPayload = (error) => {
     status: 502,
     body: {
       message: isAuthFailure
-        ? 'Email authentication failed. Please check your Brevo API key.'
+        ? 'Gmail SMTP authentication failed. Check the email address and Google App Password.'
         : isNetworkFailure
-          ? 'Email API request failed. Check your Brevo API key, network connectivity, and API usage limits.'
+          ? 'SMTP delivery failed because the server could not connect. Check SMTP connectivity and try again.'
           : 'Email dispatch failed.',
       detail,
     },

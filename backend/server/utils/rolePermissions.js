@@ -9,7 +9,7 @@ const staffRoles = new Set(['teacher', 'clerk', 'employee']);
 const defaultRolePermissions = {
   teacher: [
     'Dashboard', 'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment',
-    'Attendance', 'Events', 'Examination Desk', 'Paper Analysis', 'Marks Management',
+    'Attendance', 'Events', 'Examination Desk', 'Marks Management',
     'Id Card', 'Leave Requests', 'Meetings', 'Notices', 'Profile', 'My Salary', 'Vault',
     'Certification', 'About Us', 'Settings',
   ],
@@ -20,8 +20,7 @@ const defaultRolePermissions = {
     'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
     'Employee Management', 'Employee Assignment Management', 'Student Desk',
     'Student Management', 'Student Assigning', 'Sibling Assigning', 'Documents Management',
-    'Events', 'Examination Desk', 'Exam Creation', 'Paper Creation', 'Paper Analysis',
-    'Paper Selected', 'Marks Management', 'Id Card', 'Transfer Certificate',
+    'Events', 'Examination Desk', 'Exam Creation', 'Marks Management', 'Id Card', 'Transfer Certificate',
     'Study Certificate', 'Leave Requests', 'Meetings', 'Timetable', 'Notices', 'Profile',
     'My Salary', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
   ],
@@ -230,18 +229,13 @@ const getPermissionPagesForRequest = (request) => {
     if (subPath === 'state' || !subPath) {
       return [
         'Exam Creation',
-        'Paper Creation',
-        'Paper Analysis',
-        'Paper Selected',
         'Report Card Management',
         'Marks Management',
       ];
     }
-    if (/paper.*analysis|analysis/i.test(subPath)) return ['Paper Analysis'];
-    if (/selected/i.test(subPath)) return ['Paper Selected'];
+    if (/paper/i.test(subPath)) return [];
     if (/report|board-results|board-student-result/i.test(subPath)) return ['Report Card Management'];
     if (/mark|result/i.test(subPath)) return ['Marks Management'];
-    if (/paper/i.test(subPath)) return ['Paper Creation'];
     return ['Exam Creation'];
   }
 
@@ -308,9 +302,6 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Manual Payroll': 'Payroll Desk',
     'Clerk Management': 'Clerk Desk',
     'Exam Creation': 'Examination Desk',
-    'Paper Creation': 'Examination Desk',
-    'Paper Analysis': 'Examination Desk',
-    'Paper Selected': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',

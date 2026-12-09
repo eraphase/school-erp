@@ -6,6 +6,7 @@ const CONFIG_AAD = Buffer.from('mgps-erp:razorpay-config:v1');
 
 const getEncryptionKey = (requestedSource) => {
   const value = String(process.env.RAZORPAY_CONFIG_ENCRYPTION_KEY || '').trim();
+  const emailOutboxKey = String(process.env.EMAIL_OUTBOX_ENCRYPTION_KEY || '').trim();
   const sharedEncryptionKey = String(process.env.BREVO_OUTBOX_ENCRYPTION_KEY || '').trim();
   const stableApplicationSecret = String(
     process.env.SESSION_SECRET ||
@@ -16,7 +17,7 @@ const getEncryptionKey = (requestedSource) => {
   let source = requestedSource;
   if (!source) {
     if (value) source = 'razorpay';
-    else if (/^[a-f\d]{64}$/i.test(sharedEncryptionKey)) source = 'brevo';
+    else if (/^[a-f\d]{64}$/i.test(emailOutboxKey)) source = 'email-outbox';
     else source = 'application';
   }
 
@@ -28,6 +29,21 @@ const getEncryptionKey = (requestedSource) => {
       );
     }
     return { key: Buffer.from(value, 'hex'), source };
+  }
+
+  if (source === 'email-outbox') {
+    if (!/^[a-f\d]{64}$/i.test(emailOutboxKey)) {
+      throw Object.assign(
+        new Error('The saved Razorpay credential encryption key is unavailable.'),
+        { status: 503 }
+      );
+    }
+    return {
+      key: createHmac('sha256', Buffer.from(emailOutboxKey, 'hex'))
+        .update(CONFIG_AAD)
+        .digest(),
+      source,
+    };
   }
 
   if (source === 'brevo') {

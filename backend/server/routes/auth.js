@@ -1,5 +1,5 @@
 import express from 'express';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { randomInt } from 'crypto';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
@@ -24,7 +24,7 @@ import {
   getMailConfig,
   getSenderAddress,
   logSmtpError,
-  sendEmailDirect,
+  sendEmail,
 } from '../utils/mailer.js';
 import {
   createPasswordHash,
@@ -59,7 +59,7 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Online Fee Payments', 'Payment Transactions',
   'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk', 'Examinations',
   'Gate Pass', 'Enquiry Form',
-  'Exam Creation', 'Paper Creation', 'Paper Analysis', 'Paper Selected',
+  'Exam Creation',
   'Report Card Management', 'Marks Management', 'Finance', 'Payroll', 'Timetable',
   'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
   'Employee Management', 'Employee Assignment Management', 'Id Card',
@@ -119,6 +119,13 @@ const activationLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Too many setup attempts. Wait 15 minutes and try again.' },
 });
+const activationOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many setup-code attempts. Wait 15 minutes and try again.' },
+});
 const desktopRegistrationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -165,7 +172,7 @@ const validatePasswordAccessOtp = ({ username, otp, requestedBy }) => {
 const sendMail = async ({ to, subject, text }) => {
   const mailConfig = getMailConfig();
   if (!mailConfig.isReady) {
-    throw new Error('Email is not configured. Set BREVO_API_KEY and BREVO_SENDER_EMAIL in backend/.env.');
+    throw new Error('Email is not configured. Set GMAIL_SMTP_USER and GMAIL_SMTP_APP_PASSWORD in backend/.env.');
   }
 
   const transporter = await createMailTransporter(mailConfig);
@@ -182,7 +189,7 @@ const sendMail = async ({ to, subject, text }) => {
 };
 
 const sendCredentialMail = (mailConfig, user, email) =>
-  sendEmailDirect({
+  sendEmail({
     to: email,
     subject: `Era Phase ERP login credentials - ${user.username}`,
     text: buildCredentialMessage(user),
@@ -798,7 +805,7 @@ router.post('/login', loginLimiter, ensurePostgres, async (request, response, ne
       }
 
       const currentSession = await resolveAcademicSession(school.id);
-      const membership = await getSchoolMembershipAccess(school.id, currentSession.id);
+      const membership = await getSchoolMembershipAccess(school.id, currentSession.id, user.role);
       if (membership.required && !membership.allowedRoles.has(user.role)) {
         response.status(403).json({
           code: 'MEMBERSHIP_PORTAL_LOCKED',
@@ -1044,12 +1051,17 @@ router.post('/signup-handoff', activationLimiter, ensurePostgres, async (request
       JOIN public.era_schools s ON s.id = h.school_id
       JOIN public.era_academic_sessions current_session
         ON current_session.school_id = s.id AND current_session.is_current = TRUE
-      JOIN public.era_school_memberships membership
-        ON membership.school_id = s.id
-       AND membership.academic_session_id = current_session.id
-       AND membership.status = 'active'
       WHERE h.token_hash = $1 AND h.consumed_at IS NULL
         AND h.expires_at > now() AND s.application_status = 'approved'
+        AND EXISTS (
+          SELECT 1
+          FROM public.era_school_subscriptions subscription
+          WHERE subscription.school_id = s.id
+            AND subscription.subscription_status = 'active'
+            AND subscription.service_status = 'active'
+            AND subscription.effective_service_expiry >=
+                (now() AT TIME ZONE subscription.billing_timezone)::date
+        )
       LIMIT 1
     `, [tokenHash]);
     const handoff = result.rows[0];
@@ -1090,6 +1102,169 @@ router.post('/signup-handoff', activationLimiter, ensurePostgres, async (request
   }
 });
 
+router.post('/request-school-activation-otp', activationOtpLimiter, ensurePostgres, async (request, response, next) => {
+  const schoolCode = normalizeSchoolCode(request.body?.schoolCode);
+  const token = String(request.body?.activationToken || '').trim();
+  if (!schoolCodePattern.test(schoolCode) || token.length < 32 || token.length > 200) {
+    response.status(400).json({ message: 'This school setup link is invalid or expired.' });
+    return;
+  }
+
+  const client = await getControlPostgresPool().connect();
+  let activation;
+  const otp = String(randomInt(100000, 1000000));
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(`
+      SELECT t.id, t.expires_at, t.consumed_at, t.otp_sent_at, t.otp_send_count,
+             COALESCE(t.recipient_email, s.admin_email) AS activation_email,
+             s.admin_name, s.application_status, s.admin_activated_at,
+             s.tenant_lifecycle_status
+      FROM public.era_school_activation_tokens t
+      JOIN public.era_schools s ON s.id = t.school_id
+      WHERE t.token_hash = $1 AND lower(s.school_code) = lower($2)
+      FOR UPDATE OF t
+    `, [createHash('sha256').update(token).digest('hex'), schoolCode]);
+    activation = result.rows[0];
+    if (
+      !activation ||
+      activation.consumed_at ||
+      new Date(activation.expires_at).getTime() <= Date.now() ||
+      activation.application_status !== 'approved' ||
+      !['active', 'pending_onboarding'].includes(activation.tenant_lifecycle_status || 'active') ||
+      activation.admin_activated_at
+    ) {
+      await client.query('ROLLBACK');
+      response.status(400).json({ message: 'This school setup link is invalid or expired.' });
+      return;
+    }
+    if (Number(activation.otp_send_count) >= 5) {
+      await client.query('ROLLBACK');
+      response.status(429).json({ message: 'The setup code has already been sent the maximum number of times for this link.' });
+      return;
+    }
+    if (activation.otp_sent_at && Date.now() - new Date(activation.otp_sent_at).getTime() < 60_000) {
+      await client.query('ROLLBACK');
+      response.status(429).json({ message: 'Wait one minute before requesting another setup code.' });
+      return;
+    }
+    const otpHash = createHash('sha256').update(`${activation.id}:${otp}`).digest('hex');
+    await client.query(`
+      UPDATE public.era_school_activation_tokens
+      SET otp_hash = $2, otp_expires_at = now() + interval '10 minutes',
+          otp_attempts = 0, otp_send_count = otp_send_count + 1,
+          otp_sent_at = now(), otp_verified_at = NULL
+      WHERE id = $1
+    `, [activation.id, otpHash]);
+    await client.query('COMMIT');
+
+    try {
+      await sendMail({
+        to: activation.activation_email,
+        subject: 'Your school ERP setup verification code',
+        text: `Hello ${activation.admin_name}, your school ERP setup verification code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+      });
+    } catch (error) {
+      try {
+        await getControlPostgresPool().query(`
+          UPDATE public.era_school_activation_tokens
+          SET otp_hash = NULL, otp_expires_at = NULL
+          WHERE id = $1 AND otp_hash = $2 AND otp_verified_at IS NULL
+        `, [activation.id, otpHash]);
+      } catch (cleanupError) {
+        console.error('[auth:school-activation-otp-cleanup]', {
+          name: cleanupError.name,
+          code: cleanupError.code,
+        });
+      }
+      handleMailError(response, error);
+      return;
+    }
+    response.json({ message: 'A verification code has been sent to the school administrator email.' });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* transaction may already be closed */ }
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/verify-school-activation-otp', activationOtpLimiter, ensurePostgres, async (request, response, next) => {
+  const schoolCode = normalizeSchoolCode(request.body?.schoolCode);
+  const token = String(request.body?.activationToken || '').trim();
+  const otp = String(request.body?.otp || '').trim();
+  if (!schoolCodePattern.test(schoolCode) || token.length < 32 || token.length > 200 || !/^\d{6}$/.test(otp)) {
+    response.status(400).json({ message: 'Enter the six-digit setup code from the school administrator email.' });
+    return;
+  }
+
+  const client = await getControlPostgresPool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(`
+      SELECT t.id, t.expires_at, t.consumed_at, t.otp_hash, t.otp_expires_at,
+             t.otp_attempts, t.otp_verified_at, s.application_status,
+             s.admin_activated_at, s.tenant_lifecycle_status
+      FROM public.era_school_activation_tokens t
+      JOIN public.era_schools s ON s.id = t.school_id
+      WHERE t.token_hash = $1 AND lower(s.school_code) = lower($2)
+      FOR UPDATE OF t
+    `, [createHash('sha256').update(token).digest('hex'), schoolCode]);
+    const activation = result.rows[0];
+    if (
+      !activation ||
+      activation.consumed_at ||
+      new Date(activation.expires_at).getTime() <= Date.now() ||
+      activation.application_status !== 'approved' ||
+      !['active', 'pending_onboarding'].includes(activation.tenant_lifecycle_status || 'active') ||
+      activation.admin_activated_at
+    ) {
+      await client.query('ROLLBACK');
+      response.status(400).json({ message: 'This school setup link is invalid or expired.' });
+      return;
+    }
+    if (Number(activation.otp_attempts) >= 5) {
+      await client.query('ROLLBACK');
+      response.status(429).json({ message: 'Too many incorrect setup codes. Request a new code or ask ERA Admin to resend the setup link.' });
+      return;
+    }
+    if (
+      !activation.otp_hash ||
+      !activation.otp_expires_at ||
+      new Date(activation.otp_expires_at).getTime() <= Date.now()
+    ) {
+      await client.query('ROLLBACK');
+      response.status(400).json({ message: 'The setup code is missing or expired. Request a new one.' });
+      return;
+    }
+    const suppliedHash = createHash('sha256').update(`${activation.id}:${otp}`).digest();
+    const storedHash = Buffer.from(activation.otp_hash, 'hex');
+    const otpMatches = storedHash.length === suppliedHash.length && timingSafeEqual(storedHash, suppliedHash);
+    if (!otpMatches) {
+      await client.query(`
+        UPDATE public.era_school_activation_tokens
+        SET otp_attempts = otp_attempts + 1
+        WHERE id = $1
+      `, [activation.id]);
+      await client.query('COMMIT');
+      response.status(400).json({ message: 'The setup code is incorrect.' });
+      return;
+    }
+    await client.query(`
+      UPDATE public.era_school_activation_tokens
+      SET otp_hash = NULL, otp_expires_at = NULL, otp_verified_at = now()
+      WHERE id = $1
+    `, [activation.id]);
+    await client.query('COMMIT');
+    response.json({ message: 'Email verified. You can now choose your school administrator password.' });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* transaction may already be closed */ }
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/activate-school', activationLimiter, ensurePostgres, async (request, response, next) => {
   const schoolCode = String(request.body.schoolCode || '').trim().toUpperCase();
   const token = String(request.body.activationToken || '').trim();
@@ -1108,8 +1283,9 @@ router.post('/activate-school', activationLimiter, ensurePostgres, async (reques
     await client.query('BEGIN');
     const result = await client.query(
       `SELECT t.id AS activation_id, t.school_id, t.expires_at, t.consumed_at,
-              s.school_code, s.school_name, s.admin_name, s.admin_username,
-              s.application_status, s.admin_activated_at
+             t.otp_verified_at, t.recipient_email,
+             s.school_code, s.school_name, s.admin_name, s.admin_email, s.admin_username,
+              s.application_status, s.admin_activated_at, s.tenant_lifecycle_status
        FROM public.era_school_activation_tokens t
        JOIN public.era_schools s ON s.id = t.school_id
        WHERE t.token_hash = $1 AND lower(s.school_code) = lower($2)
@@ -1122,11 +1298,20 @@ router.post('/activate-school', activationLimiter, ensurePostgres, async (reques
       activation.consumed_at ||
       new Date(activation.expires_at).getTime() <= Date.now() ||
       activation.application_status !== 'approved' ||
+      !['active', 'pending_onboarding'].includes(activation.tenant_lifecycle_status || 'active') ||
       activation.admin_activated_at ||
       !/^ADM-[A-Z0-9._-]{1,76}$/.test(activation.admin_username || '')
     ) {
       await client.query('ROLLBACK');
       response.status(400).json({ message: 'This school setup link is invalid, expired, or already used.' });
+      return;
+    }
+    if (
+      !activation.otp_verified_at ||
+      Date.now() - new Date(activation.otp_verified_at).getTime() > 10 * 60 * 1000
+    ) {
+      await client.query('ROLLBACK');
+      response.status(403).json({ message: 'Verify the school administrator email with a new setup code before choosing a password.' });
       return;
     }
 
@@ -1153,7 +1338,7 @@ router.post('/activate-school', activationLimiter, ensurePostgres, async (reques
           allottedClasses: [],
         },
       });
-    });
+    }, { allowInactive: true });
 
     await client.query(
       `UPDATE public.era_school_activation_tokens
@@ -1163,9 +1348,17 @@ router.post('/activate-school', activationLimiter, ensurePostgres, async (reques
     );
     await client.query(
       `UPDATE public.era_schools
-       SET admin_activated_at = now(), updated_at = now()
+       SET admin_email = COALESCE(NULLIF($2, ''), admin_email),
+           admin_activated_at = now(), tenant_lifecycle_status = 'active',
+           updated_at = now()
        WHERE id = $1`,
-      [activation.school_id]
+      [activation.school_id, activation.recipient_email || activation.admin_email]
+    );
+    await client.query(
+      `UPDATE public.era_school_contacts
+       SET email = $2, updated_at = now()
+       WHERE school_id = $1 AND is_primary = TRUE`,
+      [activation.school_id, activation.recipient_email || activation.admin_email]
     );
     await client.query('COMMIT');
     activationCommitted = true;
@@ -1587,10 +1780,10 @@ router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireR
   }
 
   const mailConfig = getMailConfig();
-  if (!mailConfig.isDirectReady) {
+  if (!mailConfig.isReady) {
     handleMailError(response, Object.assign(
-      new Error('Email requires BREVO_API_KEY and BREVO_SENDER_EMAIL in the backend environment.'),
-      { directEmail: true }
+      new Error('Email requires Gmail SMTP credentials and a stable PostgreSQL outbox encryption key.'),
+      { emailConfigurationError: true }
     ));
     return;
   }

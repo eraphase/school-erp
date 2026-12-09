@@ -51,6 +51,7 @@ const Sidebar = ({
       [menuName]: !prev[menuName]
     }));
   };
+  const lockedPages = new Set(lockedPageIds);
 
   const getPortalPageAccess = (pageName) => {
     const parentByPage = {
@@ -93,9 +94,6 @@ const Sidebar = ({
       'Manual Payroll': 'Payroll Desk',
       'Clerk Management': 'Clerk Desk',
       'Exam Creation': 'Examination Desk',
-      'Paper Creation': 'Examination Desk',
-      'Paper Analysis': 'Examination Desk',
-      'Paper Selected': 'Examination Desk',
       'Report Card Management': 'Examination Desk',
       'Marks Management': 'Examination Desk',
       'Teacher Management': 'Faculty Desk',
@@ -139,12 +137,12 @@ const Sidebar = ({
     if (item.hasSub) {
       const subItems = item.subItems.filter((subItem) =>
         !(role === 'employee' && protectedEmployeePages.has(subItem.name)) &&
-        getPortalPageAccess(subItem.name) !== 'none'
+        (getPortalPageAccess(subItem.name) !== 'none' || lockedPages.has(subItem.name))
       );
       return subItems.length ? [{ ...item, subItems }] : [];
     }
     return !(role === 'employee' && protectedEmployeePages.has(item.name)) &&
-      getPortalPageAccess(item.name) !== 'none'
+      (getPortalPageAccess(item.name) !== 'none' || lockedPages.has(item.name))
       ? [item]
       : [];
   });
@@ -159,7 +157,6 @@ const Sidebar = ({
   const navigationItems = menuItems.filter((item) => !['Settings', 'Profile'].includes(item.name));
   const quickLinks = navigationItems.slice(0, 4);
   const profilePhoto = session?.activeStudent?.photoDataUrl || session?.photoDataUrl || '';
-  const lockedPages = new Set(lockedPageIds);
   const isLocked = (item) => lockedPages.has(item.name) ||
     (item.hasSub && item.subItems.length > 0 && item.subItems.every((subItem) => lockedPages.has(subItem.name)));
 
@@ -261,14 +258,15 @@ const Sidebar = ({
   const renderUtilityButton = (item, compact = false) => {
     const IconComponent = item.icon;
     const isActive = currentActive === item.name;
+    const locked = lockedPages.has(item.name);
 
     return (
       <button
         key={item.name}
         type="button"
         onClick={() => handleItemClick(item)}
-        aria-label={item.name}
-        title={compact ? item.name : undefined}
+        aria-label={locked ? `${item.name}, locked by membership` : item.name}
+        title={locked ? `${item.name} · Locked by membership` : compact ? item.name : undefined}
         className={compact
           ? `flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full transition-colors
               ${isActive ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:bg-blue-50'}`
@@ -276,10 +274,13 @@ const Sidebar = ({
               ${isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700'}`
         }
       >
-        {item.name === 'Profile' && profilePhoto
-          ? <img src={profilePhoto} alt="" className="h-9 w-9 rounded-full object-cover" />
-          : <IconComponent className={`${compact ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]'} shrink-0`} strokeWidth={2.2} />
-        }
+        <span className="relative shrink-0">
+          {item.name === 'Profile' && profilePhoto
+            ? <img src={profilePhoto} alt="" className="h-9 w-9 rounded-full object-cover" />
+            : <IconComponent className={`${compact ? 'h-[21px] w-[21px]' : 'h-[18px] w-[18px]'}`} strokeWidth={2.2} />
+          }
+          {locked && <Lock className="absolute -right-1 -top-1 h-3 w-3 text-amber-600" aria-hidden="true" />}
+        </span>
         {!compact && <span className="truncate">{item.name}</span>}
       </button>
     );

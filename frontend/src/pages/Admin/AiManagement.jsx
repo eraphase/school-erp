@@ -16,20 +16,34 @@ const AiManagement = () => {
   const [apiKey, setApiKey] = useState('');
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [updatedAt, setUpdatedAt] = useState('');
+  const [schoolName, setSchoolName] = useState('');
+  const [registeredSchoolName, setRegisteredSchoolName] = useState('');
+  const [schoolCode, setSchoolCode] = useState('');
+  const [schoolWebsite, setSchoolWebsite] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isIdentitySaving, setIsIdentitySaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [identityError, setIdentityError] = useState('');
+  const [identitySuccess, setIdentitySuccess] = useState('');
 
   useEffect(() => {
     let active = true;
-    apiFetch('/ai/management-config')
-      .then((config) => {
+    Promise.all([
+      apiFetch('/ai/management-config'),
+      apiFetch('/ai/management-identity'),
+    ])
+      .then(([config, identity]) => {
         if (!active) return;
         setProvider(config.provider || '');
         setSavedProvider(config.provider || '');
         setKeyConfigured(Boolean(config.keyConfigured));
         setUpdatedAt(config.updatedAt || '');
+        setSchoolName(identity.schoolName || '');
+        setRegisteredSchoolName(identity.registeredSchoolName || '');
+        setSchoolCode(identity.schoolCode || '');
+        setSchoolWebsite(identity.schoolWebsite || '');
       })
       .catch((requestError) => {
         if (active) setError(requestError.message || 'AI settings could not be loaded.');
@@ -39,6 +53,29 @@ const AiManagement = () => {
       });
     return () => { active = false; };
   }, []);
+
+  const handleIdentitySave = async (event) => {
+    event.preventDefault();
+    setIdentityError('');
+    setIdentitySuccess('');
+    setIsIdentitySaving(true);
+    try {
+      const identity = await apiFetch('/ai/management-identity', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schoolName, schoolWebsite }),
+      });
+      setSchoolName(identity.schoolName || '');
+      setRegisteredSchoolName(identity.registeredSchoolName || '');
+      setSchoolCode(identity.schoolCode || '');
+      setSchoolWebsite(identity.schoolWebsite || '');
+      setIdentitySuccess('School AI identity saved. Chat and voice will use these details.');
+    } catch (requestError) {
+      setIdentityError(requestError.message || 'School AI identity could not be saved.');
+    } finally {
+      setIsIdentitySaving(false);
+    }
+  };
 
   const handleSave = async (event) => {
     event.preventDefault();
@@ -115,13 +152,65 @@ const AiManagement = () => {
           <div className="flex items-start gap-3">
             <ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={20} />
             <div className="space-y-1">
-              <h2 className="font-bold text-emerald-900">School data stays in this school’s ERP database</h2>
+              <h2 className="font-bold text-emerald-900">AI is scoped to the logged-in school</h2>
               <p className="text-sm leading-6 text-emerald-900/80">
-                Student, parent, finance, attendance, and academic questions are handled by this school’s authenticated backend and are not sent to the selected AI provider. The provider is used only for general, non-ERP questions. The API key is encrypted on the server and is never returned to the browser.
+                ERP lookups run against the authenticated school’s isolated data. When an AI response needs ERP context, only that school’s context is sent to its configured provider. The API key is encrypted on the server and is never returned to the browser; voice uses a short-lived token.
               </p>
             </div>
           </div>
         </section>
+
+        <form onSubmit={handleIdentitySave} className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div>
+            <h2 className="text-lg font-black text-slate-900">School AI identity</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-500">
+              AI chat and voice use this school name and optional website. Other schools, companies, and businesses are outside this assistant’s scope.
+            </p>
+            {schoolCode && (
+              <p className="mt-2 text-xs font-medium text-slate-500">
+                School code: {schoolCode}
+                {registeredSchoolName && ` · Registration record: ${registeredSchoolName}`}
+              </p>
+            )}
+          </div>
+
+          <label className="block space-y-2">
+            <span className="text-sm font-bold text-slate-700">School name for AI</span>
+            <input
+              required
+              maxLength={160}
+              value={schoolName}
+              onChange={(event) => setSchoolName(event.target.value)}
+              placeholder="Enter the registered school name"
+              disabled={isLoading || isIdentitySaving}
+              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
+            />
+            <span className="block text-xs leading-5 text-slate-500">
+              If the registration record above is incorrect, enter the verified name here. This changes the AI identity, not the school’s legal registration.
+            </span>
+          </label>
+
+          <label className="block space-y-2">
+            <span className="text-sm font-bold text-slate-700">School website (optional)</span>
+            <input
+              type="url"
+              maxLength={2048}
+              value={schoolWebsite}
+              onChange={(event) => setSchoolWebsite(event.target.value)}
+              placeholder="https://www.example-school.edu"
+              disabled={isLoading || isIdentitySaving}
+              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50"
+            />
+          </label>
+
+          {identityError && <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700"><AlertTriangle size={18} />{identityError}</p>}
+          {identitySuccess && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-700">{identitySuccess}</p>}
+
+          <button type="submit" disabled={isLoading || isIdentitySaving} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+            {isIdentitySaving ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />}
+            Save school identity
+          </button>
+        </form>
 
         <form onSubmit={handleSave} className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           {isLoading ? (
@@ -139,6 +228,9 @@ const AiManagement = () => {
                   <option value="">Select a provider</option>
                   {PROVIDERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                 </select>
+                <span className="block text-xs leading-5 text-slate-500">
+                  Gemini is required for the tool-enabled text and voice assistant. Other providers support general AI chat.
+                </span>
               </label>
 
               <label className="block space-y-2">

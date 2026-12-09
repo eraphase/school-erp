@@ -79,6 +79,15 @@ const queryPath = (base, request, keys) => {
 
 router.get('/modules', requirePermission('plans_products.plans.view'),
   proxy({ permission: 'plans_products.plans.view', path: '/modules' }));
+router.get('/pages', requirePermission('plans_products.plans.view'),
+  proxy({
+    permission: 'plans_products.plans.view',
+    path: (request) => queryPath('/pages', request, ['roles']),
+  }));
+router.get('/templates', requirePermission('plans_products.plans.view'),
+  proxy({ permission: 'plans_products.plans.view', path: '/templates' }));
+router.post('/templates', requirePermission('plans_products.plans.create'),
+  proxy({ permission: 'plans_products.plans.create', method: 'POST', path: '/templates', body: (request) => request.body }));
 router.get('/schools', requirePermission('subscription_billing.subscriptions.view'),
   proxy({
     permission: 'subscription_billing.subscriptions.view',
@@ -121,6 +130,12 @@ router.post('/subscriptions/:id/extensions', requirePermission('subscription_bil
     permission: 'subscription_billing.extensions.create',
     method: 'POST',
     path: (request) => `/subscriptions/${encodeURIComponent(request.params.id)}/extensions`,
+    body: (request) => request.body,
+  }));
+router.post('/subscriptions/:id/grace-period', requirePermission('subscription_billing.extensions.create'),
+  proxy({
+    method: 'POST',
+    path: (request) => `/subscriptions/${encodeURIComponent(request.params.id)}/grace-period`,
     body: (request) => request.body,
   }));
 router.post('/subscriptions/:id/renewal-invoices', requirePermission('subscription_billing.invoices.create'),

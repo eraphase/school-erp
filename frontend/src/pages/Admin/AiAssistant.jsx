@@ -23,25 +23,17 @@ import irisVoice from '../../components/iris/irisVoice';
 // Orb is R3F/WebGL — lazy-load so the page shell paints instantly.
 const IrisSphere = lazy(() => import('../../components/iris/IrisSphere'));
 
-// Best-effort read of the logged-in user for the assistant persona.
-const readAuthUser = () => {
-  try {
-    const s = JSON.parse(localStorage.getItem('erp_phase_school_auth_session') || '{}');
-    return {
-      userName: s?.user?.displayName || s?.user?.name || s?.displayName || s?.username || '',
-      role: s?.user?.role || s?.role || 'admin',
-    };
-  } catch {
-    return { userName: '', role: 'admin' };
-  }
-};
-
 const glassPanel = 'bg-zinc-950/40 backdrop-blur-xl border border-white/5 rounded-2xl shadow-xl';
+
+const isSchoolIdentityQuestion = (message = '') =>
+  /\bwho\s+(?:are|am)\s+you\b|\bwhich\s+school\b|\bwhat\s+school\b|\b(?:your|the)\s+school\s+name\b|\bwho\s+do\s+you\s+(?:represent|serve)\b|\b(?:aap|ap|tum|tu)\s+(?:kaun|kon|koun)\s+(?:ho|hain|hai)\b|\b(?:aap|ap|tum|tu)\s+(?:kis|kaunse|konse|kaunsa|konsa)\s+school\b|\bschool\s+(?:ka\s+)?(?:naam|name)\s+(?:kya|kyaa)\b|(?:आप|तुम)\s*(?:कौन|कौनसे|कौन-से)\s*(?:हो|हैं|है)|(?:किस|कौनसे|कौन-से)\s*स्कूल|स्कूल\s*(?:का|की)?\s*(?:नाम|नाव)/i.test(
+    String(message)
+  );
 
 const WELCOME_MESSAGE = {
   role: 'model',
   content:
-    "Hello! I'm your Era Phase assistant. I can collect a student fee payment or broadcast a notice for you. Just tell me what you need — for example, \"Collect 5000 fees from admission EP-101\" or \"Send a notice about the annual sports day\".",
+    "Hello! I'm your school's AI assistant. I can answer questions using this school's ERP records and help with supported tasks. Tell me what you need.",
 };
 
 const AiAssistant = () => {
@@ -65,6 +57,8 @@ const AiAssistant = () => {
   const [, setNoticesList] = useModuleState('admin-notices-list', []);
 
   const scrollRef = useRef(null);
+  const identityTurnRef = useRef(false);
+  const identitySuppressionTimerRef = useRef(null);
 
   // Defined before the effects/handlers that use it (avoids a minified TDZ crash).
   const appendModelMessage = (content) =>
@@ -83,8 +77,42 @@ const AiAssistant = () => {
   useEffect(() => {
     irisVoice.onOpen = () => { setIsSystemActive(true); setIsMicMuted(false); };
     irisVoice.onClose = () => { setIsSystemActive(false); setIsMicMuted(true); };
-    irisVoice.onUserText = (t) => setMessages((prev) => [...prev, { role: 'user', content: t }]);
-    irisVoice.onAiText = (t) => setMessages((prev) => [...prev, { role: 'model', content: t }]);
+    irisVoice.onUserText = (text) => {
+      setMessages((prev) => [...prev, { role: 'user', content: text }]);
+      if (!isSchoolIdentityQuestion(text)) return;
+
+      identityTurnRef.current = true;
+      irisVoice.stopAllAudio();
+      clearTimeout(identitySuppressionTimerRef.current);
+      identitySuppressionTimerRef.current = setTimeout(() => {
+        identityTurnRef.current = false;
+      }, 3000);
+
+      apiFetch('/ai/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: text }] }),
+      })
+        .then((payload) => {
+          if (!payload?.reply) throw new Error('The school identity was not returned.');
+          setMessages((prev) => [...prev, { role: 'model', content: payload.reply }]);
+          if (typeof window !== 'undefined' && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(payload.reply));
+          }
+        })
+        .catch((error) => {
+          appendModelMessage(`I could not verify the registered school identity: ${error.message}`);
+        });
+    };
+    irisVoice.onAiText = (text) => {
+      if (identityTurnRef.current) {
+        identityTurnRef.current = false;
+        clearTimeout(identitySuppressionTimerRef.current);
+        return;
+      }
+      setMessages((prev) => [...prev, { role: 'model', content: text }]);
+    };
     irisVoice.onError = (m) => appendModelMessage(`⚠ ${m}`);
     // A voice fee/notice request surfaces the same on-screen confirm card.
     irisVoice.onPendingAction = (pa) => setPendingAction(pa);
@@ -93,29 +121,17 @@ const AiAssistant = () => {
       irisVoice.onOpen = irisVoice.onClose = null;
       irisVoice.onUserText = irisVoice.onAiText = irisVoice.onError = null;
       irisVoice.onPendingAction = null;
+      clearTimeout(identitySuppressionTimerRef.current);
     };
   }, []);
 
   // Engage / disengage the live voice session (the round phone button).
   const handleToggleVoice = async () => {
     if (isSystemActive) { irisVoice.disconnect(); return; }
-    const who = readAuthUser();
     try {
-      await irisVoice.connect(who);
+      await irisVoice.connect();
     } catch (err) {
-      if (String(err?.message) === 'NO_API_KEY') {
-        const entered = window.prompt('Enter your Gemini API key to enable IRIS voice:');
-        if (entered && entered.trim()) {
-          localStorage.setItem('iris_gemini_key', entered.trim());
-          try {
-            await irisVoice.connect(who);
-          } catch (err2) {
-            appendModelMessage(`Voice connection failed: ${err2?.message || 'unknown error'}.`);
-          }
-        }
-      } else {
-        appendModelMessage(`Voice connection failed: ${err?.message || 'unknown error'}.`);
-      }
+      appendModelMessage(`Voice connection failed: ${err?.message || 'unknown error'}.`);
     }
   };
 
@@ -158,6 +174,31 @@ const AiAssistant = () => {
 
     setPendingAction(null);
 
+    if (isSchoolIdentityQuestion(trimmed)) {
+      const nextMessages = [...messages, { role: 'user', content: trimmed }];
+      setMessages(nextMessages);
+      setInput('');
+      setIsSending(true);
+      try {
+        const payload = await apiFetch('/ai/assistant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: [{ role: 'user', content: trimmed }] }),
+        });
+        if (!payload?.reply) throw new Error('The school identity was not returned.');
+        appendModelMessage(payload.reply);
+        if (isSystemActive && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(payload.reply));
+        }
+      } catch (error) {
+        appendModelMessage(`I could not verify the registered school identity: ${error.message}`);
+      } finally {
+        setIsSending(false);
+      }
+      return;
+    }
+
     // If a live voice session is active, route typed text into it so IRIS
     // replies out loud instead of hitting the text endpoint.
     if (isSystemActive && irisVoice.isConnected) {
@@ -186,7 +227,7 @@ const AiAssistant = () => {
       const message = String(error?.message || '');
       if (message.includes('503') || /not configured|GEMINI/i.test(message)) {
         appendModelMessage(
-          'The AI assistant is not configured yet. Please ask your administrator to set the GEMINI_API_KEY environment variable on the server, then try again.'
+          'The AI assistant is not configured for this school yet. Ask your school administrator to add the provider API key in AI Management, then try again.'
         );
       } else {
         appendModelMessage(`Sorry, something went wrong: ${message || 'the request failed.'} Please try again.`);

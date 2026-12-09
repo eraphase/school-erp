@@ -332,11 +332,20 @@ export const connectPostgres = async (
       CREATE INDEX IF NOT EXISTS user_sessions_expire_idx
       ON public.user_sessions (expire);
 
-      CREATE TABLE IF NOT EXISTS public.brevo_email_outbox (
+      DO $$
+      BEGIN
+        IF to_regclass('public.email_outbox') IS NULL
+          AND to_regclass('public.brevo_email_outbox') IS NOT NULL THEN
+          ALTER TABLE public.brevo_email_outbox RENAME TO email_outbox;
+        END IF;
+      END $$;
+
+      CREATE TABLE IF NOT EXISTS public.email_outbox (
         id UUID PRIMARY KEY,
         payload_ciphertext BYTEA,
         payload_iv BYTEA,
         payload_auth_tag BYTEA,
+        payload_key_source TEXT NOT NULL DEFAULT 'current',
         status TEXT NOT NULL DEFAULT 'queued'
           CHECK (status IN ('queued', 'sending', 'sent', 'failed')),
         attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
@@ -352,8 +361,13 @@ export const connectPostgres = async (
           OR (status <> 'sent' AND payload_ciphertext IS NOT NULL AND payload_iv IS NOT NULL AND payload_auth_tag IS NOT NULL)
         )
       );
-      CREATE INDEX IF NOT EXISTS brevo_email_outbox_pending_idx
-      ON public.brevo_email_outbox (available_at, created_at)
+      ALTER TABLE public.email_outbox
+      ADD COLUMN IF NOT EXISTS payload_key_source TEXT NOT NULL DEFAULT 'legacy';
+      ALTER TABLE public.email_outbox
+      ALTER COLUMN payload_key_source SET DEFAULT 'current';
+      DROP INDEX IF EXISTS public.brevo_email_outbox_pending_idx;
+      CREATE INDEX IF NOT EXISTS email_outbox_pending_idx
+      ON public.email_outbox (available_at, created_at)
       WHERE status IN ('queued', 'sending');
 
       CREATE TABLE IF NOT EXISTS public.auth_password_reset_tokens (

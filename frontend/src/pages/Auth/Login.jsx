@@ -19,6 +19,10 @@ const Login = ({ onLoginSuccess }) => {
   );
   const [activationPassword, setActivationPassword] = useState('');
   const [activationConfirmation, setActivationConfirmation] = useState('');
+  const [activationOtp, setActivationOtp] = useState('');
+  const [activationOtpSent, setActivationOtpSent] = useState(false);
+  const [activationOtpVerified, setActivationOtpVerified] = useState(false);
+  const [activationNotice, setActivationNotice] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -139,6 +143,10 @@ const Login = ({ onLoginSuccess }) => {
   const handleSchoolActivation = async (event) => {
     event.preventDefault();
     setErrorMessage('');
+    if (!activationOtpVerified) {
+      setErrorMessage('Verify the school administrator email before choosing a password.');
+      return;
+    }
     if (activationPassword.length < 12) {
       setErrorMessage('Choose a password with at least 12 characters.');
       return;
@@ -160,6 +168,53 @@ const Login = ({ onLoginSuccess }) => {
         }),
       });
       onLoginSuccess?.(authSession);
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const requestSchoolActivationOtp = async () => {
+    setErrorMessage('');
+    setActivationNotice('');
+    setIsSubmitting(true);
+    try {
+      const result = await apiFetch('/auth/request-school-activation-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode: schoolCode.trim().toUpperCase(),
+          activationToken,
+        }),
+      });
+      setActivationOtpSent(true);
+      setActivationOtpVerified(false);
+      setActivationOtp('');
+      setActivationNotice(result.message || 'Check the school administrator email for a verification code.');
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const verifySchoolActivationOtp = async () => {
+    setErrorMessage('');
+    setActivationNotice('');
+    setIsSubmitting(true);
+    try {
+      const result = await apiFetch('/auth/verify-school-activation-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolCode: schoolCode.trim().toUpperCase(),
+          activationToken,
+          otp: activationOtp.trim(),
+        }),
+      });
+      setActivationOtpVerified(true);
+      setActivationNotice(result.message || 'Email verified. You can now set your password.');
     } catch (error) {
       setErrorMessage(error.message);
     } finally {
@@ -386,7 +441,7 @@ const Login = ({ onLoginSuccess }) => {
             <form onSubmit={handleSchoolActivation} className="space-y-5">
               <div className="space-y-1">
                 <h2 className="text-xl font-black text-slate-900">Activate your school admin account</h2>
-                <p className="text-sm text-slate-500">Choose a private password to finish setting up this school portal.</p>
+                <p className="text-sm text-slate-500">Verify the administrator email, then choose a password for this school portal.</p>
               </div>
               {errorMessage && (
                 <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold px-4 py-3 rounded-xl">
@@ -398,47 +453,99 @@ const Login = ({ onLoginSuccess }) => {
                 <input
                   type="text"
                   value={schoolCode}
-                  onChange={(event) => setSchoolCode(event.target.value)}
+                  onChange={(event) => {
+                    setSchoolCode(event.target.value);
+                    setActivationOtpSent(false);
+                    setActivationOtpVerified(false);
+                    setActivationOtp('');
+                    setActivationNotice('');
+                  }}
                   required
                   maxLength={40}
                   autoComplete="organization"
                   className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm font-bold uppercase outline-none focus:ring-4 focus:ring-indigo-100"
                 />
               </label>
-              <label className="space-y-1.5 block">
-                <span className="text-xs font-bold text-slate-700">New password</span>
-                <input
-                  type="password"
-                  value={activationPassword}
-                  onChange={(event) => setActivationPassword(event.target.value)}
-                  required
-                  minLength={12}
-                  maxLength={200}
-                  autoComplete="new-password"
-                  className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
-                />
-              </label>
-              <label className="space-y-1.5 block">
-                <span className="text-xs font-bold text-slate-700">Confirm password</span>
-                <input
-                  type="password"
-                  value={activationConfirmation}
-                  onChange={(event) => setActivationConfirmation(event.target.value)}
-                  required
-                  minLength={12}
-                  maxLength={200}
-                  autoComplete="new-password"
-                  className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full btn-primary text-sm font-bold uppercase tracking-wider py-4 px-4 rounded-xl flex items-center justify-center gap-2"
-              >
-                {isSubmitting ? 'Activating account…' : 'Set password and continue'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {!activationOtpVerified ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={requestSchoolActivationOtp}
+                    className="w-full btn-primary text-sm font-bold py-3 px-4 rounded-xl"
+                  >
+                    {isSubmitting ? 'Sending code…' : activationOtpSent ? 'Resend verification code' : 'Send email verification code'}
+                  </button>
+                  {activationOtpSent && (
+                    <>
+                      <label className="space-y-1.5 block">
+                        <span className="text-xs font-bold text-slate-700">Six-digit email code</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          value={activationOtp}
+                          onChange={(event) => setActivationOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                          maxLength={6}
+                          required
+                          className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm tracking-[0.3em] outline-none focus:ring-4 focus:ring-indigo-100"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isSubmitting || activationOtp.length !== 6}
+                        onClick={verifySchoolActivationOtp}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 disabled:opacity-50"
+                      >
+                        {isSubmitting ? 'Verifying code…' : 'Verify email code'}
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800" role="status">
+                    Email verified. Choose a password to finish activation.
+                  </p>
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-bold text-slate-700">New password</span>
+                    <input
+                      type="password"
+                      value={activationPassword}
+                      onChange={(event) => setActivationPassword(event.target.value)}
+                      required
+                      minLength={12}
+                      maxLength={200}
+                      autoComplete="new-password"
+                      className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                    />
+                  </label>
+                  <label className="space-y-1.5 block">
+                    <span className="text-xs font-bold text-slate-700">Confirm password</span>
+                    <input
+                      type="password"
+                      value={activationConfirmation}
+                      onChange={(event) => setActivationConfirmation(event.target.value)}
+                      required
+                      minLength={12}
+                      maxLength={200}
+                      autoComplete="new-password"
+                      className="w-full bg-white/70 border border-white/80 rounded-xl px-4 py-3 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full btn-primary text-sm font-bold uppercase tracking-wider py-4 px-4 rounded-xl flex items-center justify-center gap-2"
+                  >
+                    {isSubmitting ? 'Activating account…' : 'Set password and continue'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+              {activationNotice && (
+                <p className="text-xs font-semibold text-indigo-700" role="status">{activationNotice}</p>
+              )}
             </form>
           ) : isDesktopBuild && registrationStatus === 'checking' ? (
             <div className="rounded-2xl bg-white/70 px-5 py-8 text-center text-sm font-semibold text-slate-600">

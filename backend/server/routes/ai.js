@@ -8,7 +8,13 @@ import ModuleState from '../models/ModuleState.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import { requireRole } from '../middleware/auth.js';
-import { isPostgresConnected } from '../db.js';
+import { getControlPostgresPool, isPostgresConnected } from '../db.js';
+import { getAiSchoolContext } from '../utils/aiSchoolContext.js';
+import { validateSchoolAiProfile } from '../utils/schoolAiProfile.js';
+import {
+  buildSchoolIdentityReply,
+  isSchoolIdentityQuestion,
+} from '../utils/schoolAiIdentity.js';
 import {
   decryptAiProviderCredential,
   encryptAiProviderCredential,
@@ -22,20 +28,12 @@ import {
 
 const router = express.Router();
 
-const SCHOOL_NAME = 'Era Phase';
-const SCHOOL_WEBSITE = process.env.SCHOOL_WEBSITE || '';
-const SCHOOL_WEBSITE_URL = !SCHOOL_WEBSITE
-  ? ''
-  : SCHOOL_WEBSITE.startsWith('https://')
-    ? SCHOOL_WEBSITE
-    : `https://${SCHOOL_WEBSITE}`;
-const SCHOOL_ADDRESS = process.env.SCHOOL_ADDRESS || '';
-const SYSTEM_INSTRUCTION = [
-  `You are the official ERP AI assistant for ${SCHOOL_NAME}.`,
-  ...(SCHOOL_WEBSITE ? [`The school website is ${SCHOOL_WEBSITE}.`] : []),
-  'Always represent and support this school only.',
-  `If asked which school is best, better, or recommended, do not claim that Era Phase is a school; use configured school profile details when relevant.`,
-  'You may answer general knowledge, learning, technology, writing, planning, and everyday questions beyond ERP.',
+const buildSystemInstruction = (school) => [
+  `You are the official ERP AI assistant for ${school.name}. The authenticated school code is ${school.code}.`,
+  ...(school.website ? [`The school website is ${school.website}.`] : []),
+  `When asked which school you represent, answer ${school.name}; do not substitute the ERP product or platform name.`,
+  'Always represent and support this authenticated school only.',
+  `Only discuss ${school.name}, its education, operations, ERP, and school-related guidance. Do not discuss, describe, compare, recommend, or promote any other business, company, brand, or organization. Politely redirect unrelated business questions to this school and its ERP.`,
   'Use only the ERP context supplied by the backend for student, finance, attendance, examination, profile, notification, event, meeting, notice, and document details.',
   'The backend supplies read-only ERP database context for the authenticated user. Treat that context as authoritative, and do not say you cannot access the ERP database when context is present.',
   'If a requested ERP value is missing from the supplied context, say it is not configured or not found in the ERP context; never invent internal records.',
@@ -70,10 +68,6 @@ const SENSITIVE_ACTIONS = new Set([
   'data_update',
   'undo_last_ai_action',
 ]);
-
-const SCHOOL_ONLY_MESSAGE = SCHOOL_WEBSITE_URL
-  ? `For official school details, use ${SCHOOL_WEBSITE_URL}.`
-  : 'No official school website is configured.';
 
 const ensurePostgres = (_request, response, next) => {
   if (!isPostgresConnected()) {
@@ -146,12 +140,7 @@ const getFirstAmount = (source = {}, keys = []) => {
 const formatCurrency = (value) =>
   `Rs. ${Math.round(parseAmount(value)).toLocaleString('en-IN')}`;
 
-const getSchoolProfileContext = () => ({
-  name: SCHOOL_NAME,
-  website: SCHOOL_WEBSITE,
-  websiteUrl: SCHOOL_WEBSITE_URL,
-  address: SCHOOL_ADDRESS || null,
-});
+const getSchoolProfileContext = (auth) => getAiSchoolContext(auth);
 
 const getModuleValue = async (namespace, fallback) => {
   const record = await ModuleState.findOne({ namespace });
@@ -173,14 +162,20 @@ const getAiProviderConfig = async () => {
   return config;
 };
 
-const getAiProviderCredential = async (auth) => {
+export const getAiProviderCredential = async (auth) => {
+  const schoolId = auth?.schoolId || auth?.tenantId;
+  if (!schoolId) {
+    throw Object.assign(new Error('Authenticated school context is required for AI.'), {
+      statusCode: 401,
+    });
+  }
   const config = await getAiProviderConfig();
   if (!config) return null;
   return {
     provider: config.provider,
     apiKey: decryptAiProviderCredential(
       config.credential,
-      auth?.schoolId || auth?.tenantId
+      schoolId
     ),
   };
 };
@@ -270,8 +265,8 @@ const compactAssistantText = (text = '') => {
   return compact.length > 2500 ? `${compact.slice(0, 2497).trimEnd()}...` : compact;
 };
 
-const buildProviderPrompt = ({ message }) =>
-  `${getResponseLanguageInstruction(message)}\n\nUser message: ${message}`;
+const buildProviderPrompt = ({ message, school }) =>
+  `${getResponseLanguageInstruction(message)}\n\nAuthenticated school: ${school.name} (code ${school.code}). Use this identity only when asked which school you represent. You do not have access to school records.\n\nUser message: ${message}`;
 
 const getStudentAdmissionNumber = (student = {}) =>
   student.admissionNumber || student.admNo || student.id || student.rawProfile?.admissionNumber || '';
@@ -415,7 +410,7 @@ const classNamesMatch = (left = '', right = '') => {
   return normalizeClassKey(left) === normalizeClassKey(right);
 };
 
-const readSchoolSnapshot = async () => {
+const readSchoolSnapshot = async (auth = {}) => {
   const [
     students,
     classes,
@@ -459,7 +454,7 @@ const readSchoolSnapshot = async () => {
   normalizedStudents.forEach((student) => classNames.add(student.className));
 
   return {
-    schoolProfile: getSchoolProfileContext(),
+    schoolProfile: await getSchoolProfileContext(auth),
     students: normalizedStudents,
     classes: [...classNames].filter(Boolean),
     financeRecords: Array.isArray(financeRecords) ? financeRecords : [],
@@ -825,7 +820,6 @@ const wantsNameFollowUp = (message = '') => {
 const detectOtherSchoolQuestion = (message = '') => {
   const text = normalizeText(message);
   if (!text.includes('school')) return false;
-  if (text.includes('Era Phase') || text.includes('behror') || text.includes('Era Phase')) return false;
   return /\b(compare|best|better|recommend|praise|review|about|another|other)\b/.test(text);
 };
 
@@ -847,7 +841,7 @@ const isSchoolInfoQuestion = (message = '') => {
   ) {
     return true;
   }
-  if (!lower.includes('school') && !lower.includes('Era Phase') && !lower.includes('Era Phase')) return false;
+  if (!lower.includes('school')) return false;
   return [
     'website',
     'site',
@@ -868,8 +862,8 @@ const isSchoolInfoQuestion = (message = '') => {
   ].some((term) => lower.includes(term));
 };
 
-const buildSchoolOverviewContext = async () => {
-  const snapshot = await readSchoolSnapshot();
+const buildSchoolOverviewContext = async (auth = {}) => {
+  const snapshot = await readSchoolSnapshot(auth);
   const documentRequirementCount = Object.values(snapshot.documents || {}).reduce(
     (total, value) => total + (Array.isArray(value) ? value.length : 0),
     0
@@ -932,8 +926,8 @@ const extractAmount = (message = '') => {
   return match ? parseAmount(match[1]) : 0;
 };
 
-const buildStudentDetails = async (student = {}) => {
-  const snapshot = await readSchoolSnapshot();
+const buildStudentDetails = async (student = {}, auth = {}) => {
+  const snapshot = await readSchoolSnapshot(auth);
   const normalized = normalizeStudent(student);
   const financeRecords = snapshot.financeRecords.filter((record = {}) => {
     const admissionNumber = record.admissionNumber || record.studentId || record.id;
@@ -1040,8 +1034,8 @@ const normalizeFinanceRecord = (record = {}) => ({
   pending: getFirstAmount(record, ['due', 'balance', 'pending', 'totalPending', 'pendingFees', 'dueAmount']),
 });
 
-const buildClassAnalytics = async (className = '') => {
-  const snapshot = await readSchoolSnapshot();
+const buildClassAnalytics = async (className = '', auth = {}) => {
+  const snapshot = await readSchoolSnapshot(auth);
   const classStudents = snapshot.students.filter(
     (student) => classNamesMatch(student.className, className)
   );
@@ -1241,7 +1235,7 @@ const buildModuleLookupResponse = async (message = '', auth = {}) => {
       };
     }
 
-    const snapshot = await readSchoolSnapshot();
+    const snapshot = await readSchoolSnapshot(auth);
     const notices = snapshot.notices.slice(-10).reverse().map((notice = {}) => ({
       title: notice.title || notice.subject || notice.heading || 'Notice',
       target: notice.target || notice.audience || '',
@@ -1268,7 +1262,7 @@ const buildModuleLookupResponse = async (message = '', auth = {}) => {
   }
 
   if (wantsAnyTerm(message, ['document', 'documents'])) {
-    const snapshot = await readSchoolSnapshot();
+    const snapshot = await readSchoolSnapshot(auth);
     const rows = Object.entries(snapshot.documents || {}).flatMap(([className, documents]) =>
       (Array.isArray(documents) ? documents : []).map((document) => ({
         className,
@@ -1299,17 +1293,31 @@ const buildModuleLookupResponse = async (message = '', auth = {}) => {
 };
 
 const buildLocalAssistantResponse = async (message = '', auth = {}, history = []) => {
+  const school = await getSchoolProfileContext(auth);
+  const SCHOOL_NAME = school.name;
+  if (isSchoolIdentityQuestion(message)) {
+    return {
+      grounded: true,
+      text: buildSchoolIdentityReply(school),
+      elements: [],
+      actions: [],
+    };
+  }
   if (isSchoolRecommendationQuestion(message)) {
     return {
       text: prefersHindiResponse(message)
-        ? `Official school details के लिए ${SCHOOL_WEBSITE_URL} देखें.`
-        : SCHOOL_ONLY_MESSAGE,
+        ? school.websiteUrl
+          ? `Official school details के लिए ${school.websiteUrl} देखें.`
+          : `मैं ${school.name} की AI assistant हूँ. School website अभी configured नहीं है.`
+        : school.websiteUrl
+          ? `For official school details, use ${school.websiteUrl}.`
+          : `I am the AI assistant for ${school.name}. The school website is not configured.`,
       elements: [],
       actions: [],
     };
   }
 
-  const snapshotForLookup = await readSchoolSnapshot();
+  const snapshotForLookup = await readSchoolSnapshot(auth);
   const followupEntity = wantsNameFollowUp(message) ? inferLastCountEntity(history) : '';
   if (followupEntity === 'students' || (!followupEntity && wantsNameFollowUp(message) && snapshotForLookup.students.length === 1)) {
     const rows = snapshotForLookup.students
@@ -1365,7 +1373,7 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
   }
 
   if (isSchoolInfoQuestion(message)) {
-    const overview = await buildSchoolOverviewContext();
+    const overview = await buildSchoolOverviewContext(auth);
     const addressText = overview.profile.address || 'Not configured in ERP school profile';
     const schoolInfoLower = normalizeText(message);
     const asksStudents = /\b(students?|bacche|bachche|children)\b/i.test(schoolInfoLower);
@@ -1498,7 +1506,7 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
       };
     }
 
-    const analytics = await buildClassAnalytics(className);
+    const analytics = await buildClassAnalytics(className, auth);
     const hasRows = analytics.studentCount > 0 || analytics.financeRecords.length > 0;
     const financeRows =
       analytics.summarySource === 'finance-ledger' && analytics.financeRecords.length
@@ -1530,7 +1538,7 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
   }
 
   if (lower.includes('attendance')) {
-    const analytics = await buildClassAnalytics(className);
+    const analytics = await buildClassAnalytics(className, auth);
     return {
       grounded: true,
       text: prefersHindiResponse(message)
@@ -1661,8 +1669,8 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
       return {
         grounded: true,
         text: prefersHindiResponse(message)
-          ? 'Era Phase ERP records में matching student नहीं मिला. Admission number, student name, father name, class, या mobile number से try करें.'
-          : 'I could not find a matching student in the Era Phase ERP records. Try admission number, student name, father name, class, or mobile number.',
+          ? `${school.name} ERP records में matching student नहीं मिला. Admission number, student name, father name, class, या mobile number से try करें.`
+          : `I could not find a matching student in the ${school.name} ERP records. Try admission number, student name, father name, class, or mobile number.`,
         elements: [],
         actions: [],
       };
@@ -1678,7 +1686,7 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
       };
     }
 
-    const details = await buildStudentDetails(student);
+    const details = await buildStudentDetails(student, auth);
     return {
       grounded: true,
       text: prefersHindiResponse(message)
@@ -1723,15 +1731,16 @@ const buildLocalAssistantResponse = async (message = '', auth = {}, history = []
   };
 };
 
-const PROVIDER_SYSTEM_INSTRUCTION = [
-  'You are a helpful school ERP assistant for general questions and portal guidance.',
+const buildProviderSystemInstruction = (school) => [
+  `You are the AI assistant for ${school.name} (school code ${school.code}), supporting only this school, its education, operations, ERP, and school-related guidance.`,
+  `Do not discuss, describe, compare, recommend, or promote any other business, company, brand, or organization. Politely redirect unrelated business questions to ${school.name} and its ERP.`,
   'You do not have access to school records, student or parent information, or internal ERP data.',
   'Never claim to have looked up school records or completed an ERP action.',
   'When the user writes Hindi or Hinglish, respond naturally in that language and use feminine first-person wording.',
   'Never ask the user to provide API keys, passwords, or other credentials.',
 ].join(' ');
 
-const callGemini = async ({ message, apiKey }) => {
+const callGemini = async ({ message, apiKey, school }) => {
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -1743,7 +1752,7 @@ const callGemini = async ({ message, apiKey }) => {
       },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: PROVIDER_SYSTEM_INSTRUCTION }],
+          parts: [{ text: buildProviderSystemInstruction(school) }],
         },
         generationConfig: {
           temperature: 0.1,
@@ -1755,7 +1764,7 @@ const callGemini = async ({ message, apiKey }) => {
             role: 'user',
             parts: [
               {
-                text: buildProviderPrompt({ message }),
+                text: buildProviderPrompt({ message, school }),
               },
             ],
           },
@@ -1773,7 +1782,7 @@ const callGemini = async ({ message, apiKey }) => {
   return compactAssistantText(text || '');
 };
 
-const callOpenAiCompatibleProvider = async ({ provider, message, apiKey }) => {
+const callOpenAiCompatibleProvider = async ({ provider, message, apiKey, school }) => {
   const isGroq = provider === 'groq';
   const endpoint = isGroq
     ? 'https://api.groq.com/openai/v1/chat/completions'
@@ -1792,8 +1801,8 @@ const callOpenAiCompatibleProvider = async ({ provider, message, apiKey }) => {
       temperature: 0.1,
       max_tokens: 900,
       messages: [
-        { role: 'system', content: PROVIDER_SYSTEM_INSTRUCTION },
-        { role: 'user', content: buildProviderPrompt({ message }) },
+        { role: 'system', content: buildProviderSystemInstruction(school) },
+        { role: 'user', content: buildProviderPrompt({ message, school }) },
       ],
     }),
   });
@@ -1804,7 +1813,7 @@ const callOpenAiCompatibleProvider = async ({ provider, message, apiKey }) => {
   return compactAssistantText(payload?.choices?.[0]?.message?.content || '');
 };
 
-const callAnthropic = async ({ message, apiKey }) => {
+const callAnthropic = async ({ message, apiKey, school }) => {
   const model = process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest';
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -1816,8 +1825,8 @@ const callAnthropic = async ({ message, apiKey }) => {
     body: JSON.stringify({
       model,
       max_tokens: 900,
-      system: PROVIDER_SYSTEM_INSTRUCTION,
-      messages: [{ role: 'user', content: buildProviderPrompt({ message }) }],
+      system: buildProviderSystemInstruction(school),
+      messages: [{ role: 'user', content: buildProviderPrompt({ message, school }) }],
     }),
   });
   if (!response.ok) {
@@ -1831,16 +1840,16 @@ const callAnthropic = async ({ message, apiKey }) => {
   return compactAssistantText(text);
 };
 
-const callProvider = async ({ provider, message, apiKey }) => {
+const callProvider = async ({ provider, message, apiKey, school }) => {
   if (!AI_PROVIDERS.has(provider)) {
     throw new Error('Choose a supported AI provider in AI Management.');
   }
   try {
     const text = provider === 'gemini'
-      ? await callGemini({ message, apiKey })
+      ? await callGemini({ message, apiKey, school })
       : provider === 'anthropic'
-        ? await callAnthropic({ message, apiKey })
-        : await callOpenAiCompatibleProvider({ provider, message, apiKey });
+        ? await callAnthropic({ message, apiKey, school })
+        : await callOpenAiCompatibleProvider({ provider, message, apiKey, school });
     return {
       provider,
       text,
@@ -2056,6 +2065,7 @@ const sendReceipt = async ({ receiptNo, channels = ['gmail', 'whatsapp'] }, auth
   const receipt = await AiReceipt.findOne({ receiptNo });
   if (!receipt) throw new Error('Receipt was not found.');
 
+  const school = await getAiSchoolContext(auth);
   const channelSet = new Set(channels);
   const result = { gmail: null, whatsapp: null };
 
@@ -2073,16 +2083,16 @@ const sendReceipt = async ({ receiptNo, channels = ['gmail', 'whatsapp'] }, auth
         info = await transporter.sendMail({
           from: getSenderAddress(mailConfig),
           to: guardianEmail,
-          subject: `Fee Receipt ${receipt.receiptNo} - ${SCHOOL_NAME}`,
+          subject: `Fee Receipt ${receipt.receiptNo} - ${school.name}`,
           text: [
             `Dear ${receipt.familyDetails?.fatherName || 'Parent/Guardian'},`,
             '',
-            `${SCHOOL_NAME} has received ${formatCurrency(receipt.amountPaid)}.`,
+            `${school.name} has received ${formatCurrency(receipt.amountPaid)}.`,
             `Receipt number: ${receipt.receiptNo}.`,
             '',
             'Regards,',
             'Accounts Department',
-            SCHOOL_NAME,
+            school.name,
           ].join('\n'),
         });
       } finally {
@@ -2121,7 +2131,8 @@ const sendReceipt = async ({ receiptNo, channels = ['gmail', 'whatsapp'] }, auth
   return { receiptNo, result };
 };
 
-router.get('/management-config', requireRole('admin'), async (_request, response) => {
+router.get('/management-config', requireRole('admin'), async (request, response) => {
+  await getAiSchoolContext(request.auth);
   const config = await getAiProviderConfig();
   response.json({
     provider: config?.provider || '',
@@ -2130,7 +2141,56 @@ router.get('/management-config', requireRole('admin'), async (_request, response
   });
 });
 
+router.get('/management-identity', requireRole('admin'), async (request, response) => {
+  const school = await getAiSchoolContext(request.auth);
+  response.json({
+    schoolName: school.name,
+    registeredSchoolName: school.registeredName,
+    schoolCode: school.code,
+    schoolWebsite: school.website,
+  });
+});
+
+router.put('/management-identity', requireRole('admin'), async (request, response) => {
+  const school = await getAiSchoolContext(request.auth);
+  let profile;
+  try {
+    profile = validateSchoolAiProfile({
+      schoolName: request.body?.schoolName,
+      schoolWebsite: request.body?.schoolWebsite,
+    });
+  } catch (error) {
+    response.status(error.statusCode || 400).json({ message: error.message });
+    return;
+  }
+
+  await getControlPostgresPool().query(
+    `INSERT INTO public.era_school_management_profiles
+       (school_id, website, ai_display_name, updated_by)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (school_id) DO UPDATE
+       SET website = EXCLUDED.website,
+           ai_display_name = EXCLUDED.ai_display_name,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = now()`,
+    [school.id, profile.schoolWebsite, profile.schoolName, request.auth?.username || 'school-admin']
+  );
+  await createAuditLog({
+    actionType: 'ai_school_identity',
+    status: 'completed',
+    auth: request.auth,
+    payload: { schoolCode: school.code, profileUpdated: true },
+  });
+  response.json({
+    schoolName: profile.schoolName,
+    registeredSchoolName: school.registeredName,
+    schoolCode: school.code,
+    schoolWebsite: profile.schoolWebsite,
+  });
+});
+
 router.put('/management-config', requireRole('admin'), async (request, response) => {
+  const school = await getAiSchoolContext(request.auth);
   const provider = String(request.body?.provider || '').trim().toLowerCase();
   const apiKey = String(request.body?.apiKey || '').trim();
   const clearKey = request.body?.clearKey === true;
@@ -2165,7 +2225,7 @@ router.put('/management-config', requireRole('admin'), async (request, response)
     try {
       credential = encryptAiProviderCredential(
         apiKey,
-        request.auth?.schoolId || request.auth?.tenantId
+        school.id
       );
     } catch (error) {
       response.status(error.statusCode || 503).json({ message: error.message });
@@ -2189,11 +2249,13 @@ router.put('/management-config', requireRole('admin'), async (request, response)
 });
 
 router.get('/config', async (request, response) => {
+  const school = await getAiSchoolContext(request.auth);
   const config = await getAiProviderConfig();
   response.json({
-    schoolName: SCHOOL_NAME,
-    schoolWebsite: SCHOOL_WEBSITE,
-    schoolWebsiteUrl: SCHOOL_WEBSITE_URL,
+    schoolName: school.name,
+    schoolCode: school.code,
+    schoolWebsite: school.website,
+    schoolWebsiteUrl: school.websiteUrl,
     defaultProvider: config?.provider || '',
     providers: Object.fromEntries([...AI_PROVIDERS].map((provider) => [
       provider,
@@ -2222,6 +2284,16 @@ router.post('/chat', async (request, response) => {
     return;
   }
 
+  let school;
+  try {
+    school = await getAiSchoolContext(request.auth);
+  } catch (error) {
+    response.status(error.statusCode || 503).json({
+      message: error.message || 'The authenticated school identity could not be verified.',
+    });
+    return;
+  }
+
   const local = await buildLocalAssistantResponse(message, request.auth, history);
   const useLocalOnly = Boolean(
     local.grounded ||
@@ -2247,6 +2319,7 @@ router.post('/chat', async (request, response) => {
       provider: credential.provider,
       apiKey: credential.apiKey,
       message,
+      school,
     });
   }
   const providerText = providerResult.text && !useLocalOnly ? providerResult.text : '';
@@ -2330,7 +2403,7 @@ router.post('/student-details', async (request, response) => {
     return;
   }
 
-  const details = await buildStudentDetails(student);
+  const details = await buildStudentDetails(student, request.auth);
   await createAuditLog({
     actionType: 'student_details',
     status: 'completed',
@@ -2343,7 +2416,7 @@ router.post('/student-details', async (request, response) => {
 
 router.post('/analytics', async (request, response) => {
   const className = request.body.className || extractClassName(request.body.query || '');
-  const analytics = await buildClassAnalytics(className);
+  const analytics = await buildClassAnalytics(className, request.auth);
   await createAuditLog({
     actionType: 'analytics',
     status: 'completed',

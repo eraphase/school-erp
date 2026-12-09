@@ -215,27 +215,18 @@ const formatBoardResultDate = (value) => {
 const SECTION_BY_PAGE = {
   Examinations: '',
   'Exam Creation': 'exam-creation',
-  'Paper Creation': 'paper-creation',
-  'Paper Analysis': 'paper-analysis',
-  'Paper Selected': 'paper-selected',
   'Report Card Management': 'report-card-management',
   'Marks Management': 'marks-management',
 };
 
 const PAGE_BY_SECTION = {
   'exam-creation': 'Exam Creation',
-  'paper-creation': 'Paper Creation',
-  'paper-analysis': 'Paper Analysis',
-  'paper-selected': 'Paper Selected',
   'report-card-management': 'Report Card Management',
   'marks-management': 'Marks Management',
 };
 
 const TAB_CONFIG = {
   'exam-creation': { label: 'Exam Creation', icon: Plus },
-  'paper-creation': { label: 'Paper Creation', icon: PenTool },
-  'paper-analysis': { label: 'Paper Analysis', icon: Search },
-  'paper-selected': { label: 'Paper Selected', icon: ClipboardCheck },
   'report-card-management': { label: 'Report Card Management', icon: FileText },
   'marks-management': { label: 'Marks Management', icon: BarChart3 },
 };
@@ -243,21 +234,15 @@ const TAB_CONFIG = {
 const ROLE_SECTIONS = {
   admin: [
     'exam-creation',
-    'paper-creation',
-    'paper-analysis',
-    'paper-selected',
     'report-card-management',
     'marks-management',
   ],
   clerk: [
     'exam-creation',
-    'paper-creation',
-    'paper-analysis',
-    'paper-selected',
     'report-card-management',
     'marks-management',
   ],
-  teacher: ['paper-analysis', 'marks-management'],
+  teacher: ['marks-management'],
   student: ['student-report'],
 };
 

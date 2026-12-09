@@ -4,7 +4,7 @@ import { getPostgresPool } from '../db.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const getEraCredentials = () => {
+export const getEraCredentials = () => {
   const keyId = String(process.env.ERA_ADMIN_RAZORPAY_KEY_ID || '').trim();
   const keySecret = String(process.env.ERA_ADMIN_RAZORPAY_KEY_SECRET || '').trim();
   if (!/^rzp_(test|live)_[A-Za-z0-9]+$/.test(keyId) || !keySecret) {
@@ -16,7 +16,18 @@ const getEraCredentials = () => {
   return { keyId, keySecret };
 };
 
-const razorpayRequest = async (path, method, data, credentials) => {
+export const getEraWebhookSecret = () => {
+  const webhookSecret = String(process.env.ERA_ADMIN_RAZORPAY_WEBHOOK_SECRET || '').trim();
+  if (!webhookSecret) {
+    throw Object.assign(
+      new Error('Razorpay billing webhooks are not configured.'),
+      { status: 503, code: 'ERA_ADMIN_RAZORPAY_WEBHOOK_NOT_CONFIGURED' },
+    );
+  }
+  return webhookSecret;
+};
+
+export const razorpayRequest = async (path, method, data, credentials) => {
   let response;
   try {
     response = await fetch(`https://api.razorpay.com/v1${path}`, {
@@ -64,6 +75,9 @@ const serializePayment = (row) => ({
   currency: row.currency,
   status: row.status,
   signatureVerified: row.signature_verified,
+  paymentMethod: row.payment_method || 'razorpay',
+  transactionReference: row.transaction_reference || row.razorpay_payment_id || '',
+  verificationStatus: row.verification_status || (row.signature_verified ? 'verified' : 'pending'),
   createdAt: row.created_at,
   paidAt: row.paid_at,
 });
@@ -187,9 +201,9 @@ router.post('/invoices/:id/orders', async (request, response, next) => {
     }, credentials);
     await client.query(`
       INSERT INTO public.era_billing_payments
-        (id, invoice_id, razorpay_order_id, amount_paise)
-      VALUES ($1, $2, $3, $4)
-    `, [randomUUID(), invoice.id, order.id, outstandingPaise]);
+        (id, invoice_id, subscription_id, razorpay_order_id, amount_paise)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [randomUUID(), invoice.id, invoice.subscription_id, order.id, outstandingPaise]);
     await client.query('COMMIT');
     response.status(201).json({
       order: { id: order.id, amount: order.amount, currency: order.currency, status: order.status },
@@ -252,7 +266,7 @@ router.post('/verify', async (request, response, next) => {
     await client.query('BEGIN');
     const result = await client.query(`
       SELECT p.*, i.amount_paise AS invoice_amount_paise, i.amount_paid_paise,
-             i.status AS invoice_status
+             i.status AS invoice_status, i.subscription_id
       FROM public.era_billing_payments p
       JOIN public.era_billing_invoices i ON i.id = p.invoice_id
       WHERE p.razorpay_order_id = $1
@@ -283,17 +297,60 @@ router.post('/verify', async (request, response, next) => {
     }
     const saved = await client.query(`
       UPDATE public.era_billing_payments
-      SET razorpay_payment_id = $2, status = 'paid', signature_verified = TRUE, paid_at = now()
+      SET razorpay_payment_id = $2, transaction_reference = $2,
+          status = 'paid', signature_verified = TRUE,
+          verification_status = 'verified', verified_by = 'razorpay',
+          paid_at = now(), updated_at = now()
       WHERE id = $1
       RETURNING *
     `, [payment.id, paymentId]);
-    await client.query(`
+    const updatedInvoice = await client.query(`
       UPDATE public.era_billing_invoices
       SET amount_paid_paise = amount_paid_paise + $2,
           status = CASE WHEN amount_paid_paise + $2 = amount_paise THEN 'paid' ELSE 'open' END,
+          invoice_state = CASE WHEN amount_paid_paise + $2 = amount_paise THEN 'paid' ELSE invoice_state END,
           updated_at = now()
       WHERE id = $1
+      RETURNING id, subscription_id, school_id, period_start, period_end, status
     `, [payment.invoice_id, amountPaise]);
+    const invoice = updatedInvoice.rows[0];
+    if (invoice?.subscription_id && invoice.status === 'paid') {
+      const subscription = await client.query(`
+        UPDATE public.era_school_subscriptions
+        SET subscription_status = 'active',
+            service_status = COALESCE(manual_service_status, 'active'),
+            billing_status = 'paid',
+            current_period_start = COALESCE($2, current_period_start),
+            current_period_end = COALESCE($3, current_period_end),
+            next_billing_date = COALESCE($3 + 1, next_billing_date),
+            effective_service_expiry = COALESCE($3, effective_service_expiry),
+            updated_by = 'razorpay',
+            updated_at = now()
+        WHERE id = $1 AND subscription_status NOT IN ('cancelled', 'archived')
+        RETURNING id, school_id, plan_version_id
+      `, [invoice.subscription_id, invoice.period_start, invoice.period_end]);
+      if (subscription.rowCount) {
+        await client.query(`
+          UPDATE public.era_schools school
+          SET subscription_status = 'active',
+              module_ids = version.module_ids,
+              assigned_module_ids = version.module_ids,
+              updated_at = now()
+          FROM public.era_billing_plan_versions version
+          WHERE school.id = $1 AND version.id = $2
+        `, [subscription.rows[0].school_id, subscription.rows[0].plan_version_id]);
+        await client.query(`
+          INSERT INTO public.era_subscription_events (
+            id, subscription_id, school_id, actor, event_type, reason, details
+          ) VALUES ($1,$2,$3,'razorpay','invoice.paid','Verified captured Razorpay payment',$4::jsonb)
+        `, [
+          randomUUID(),
+          subscription.rows[0].id,
+          subscription.rows[0].school_id,
+          JSON.stringify({ invoiceId: invoice.id, paymentId }),
+        ]);
+      }
+    }
     await client.query('COMMIT');
     response.json({ verified: true, payment: serializePayment(saved.rows[0]) });
   } catch (error) {

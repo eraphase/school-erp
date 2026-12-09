@@ -49,6 +49,21 @@ export async function sendEmployeeInvitation({ email, employeeName, inviterName,
   });
 }
 
+export async function sendSchoolActivationLink({ email, schoolName, adminName, activationUrl }) {
+  await sendEmail({
+    to: email,
+    subject: `Set up the ${schoolName} school ERP administrator account`,
+    text: [
+      `Hello ${adminName},`,
+      '',
+      `Your school administrator account for ${schoolName} is ready to set up.`,
+      `Open this one-time link within 24 hours: ${activationUrl}`,
+      'You will verify the school administrator email with an OTP before choosing a password.',
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#0f172a"><h2>School ERP administrator setup</h2><p>Hello ${escapeHtml(adminName)},</p><p>Your school administrator account for ${escapeHtml(schoolName)} is ready to set up.</p><p><a href="${escapeHtml(activationUrl)}">Set up your school administrator account</a></p><p>This one-time link expires in 24 hours. You will verify this email with an OTP before choosing a password.</p></div>`,
+  });
+}
+
 async function sendEmail({ to, subject, text, html }) {
   if (config.emailProvider === 'smtp') {
     await transporter.sendMail({

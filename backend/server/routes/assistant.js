@@ -8,7 +8,7 @@
 //    executes it through the SAME tested code path the Finance/Notices screens use
 //    (after the admin taps Confirm). This keeps money mutations consistent + safe.
 //
-// Env: GEMINI_API_KEY (required), GEMINI_MODEL (optional, default gemini-2.5-flash).
+// School-specific provider credentials are configured in AI Management.
 
 import express from 'express';
 import { requireRole } from '../middleware/auth.js';
@@ -17,7 +17,13 @@ import {
   buildStudentDetails,
   buildSchoolOverviewContext,
   buildClassAnalytics,
+  getAiProviderCredential,
 } from './ai.js';
+import { getAiSchoolContext } from '../utils/aiSchoolContext.js';
+import {
+  buildSchoolIdentityReply,
+  isSchoolIdentityQuestion,
+} from '../utils/schoolAiIdentity.js';
 import { PORTAL_GUIDE } from '../ai/portalGuide.js';
 
 const router = express.Router();
@@ -25,14 +31,20 @@ const router = express.Router();
 const GEMINI_URL = (model) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-const SYSTEM_INSTRUCTION = `You are IRIS, the AI assistant for Era Phase's (Era Phase) ERP portal.
+const LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-preview-12-2025';
+
+const buildSystemInstruction = (school) => `You are IRIS, the AI assistant for ${school.name} (school code ${school.code}).
+Google Gemini is only the language-model provider. You are not a Google/Gemini assistant: never identify yourself as one, and never say you have no school or no students. When asked who you are or which school you serve, answer that you are IRIS for ${school.name}.
+Only discuss ${school.name}, its education, operations, ERP, and school-related guidance. Do not discuss, describe, compare, recommend, or promote any other business, company, brand, or organization. Politely redirect unrelated business questions to this school and its ERP.
 You do two things for the office/admin staff:
   (1) Explain HOW to do things in the portal, and
   (2) Answer questions about real school data (students, classes, fees, attendance, marks, staff).
 
 ## ANTI-HALLUCINATION RULES (CRITICAL — 100% accuracy, zero invention)
-- For any student / class / fee / attendance / marks / staff / school-count question you MUST
-  first call a tool (find_student, find_staff, school_overview, class_finance) and answer ONLY
+- For any school-specific question, including whether the school has students or staff, you MUST
+  first call an ERP tool. Use school_overview for school identity, school-wide counts, and lists;
+  find_student for an individual student; find_staff for an individual staff member; and class_finance
+  for a class's fees. Answer ONLY
   from the tool result or the live snapshot. NEVER state a name, number, amount, admission number,
   phone, class, or count that did not come from a tool or the snapshot.
 - NEVER refuse a question that a tool can answer. If asked to name a teacher/clerk, call find_staff
@@ -41,6 +53,8 @@ You do two things for the office/admin staff:
   totals"; call the tool instead.
 - If the tool returns nothing or a field is missing, say plainly that the record/value is not
   found in the ERP data. Do not guess, estimate, or fill gaps from memory.
+- An error or failed tool call is NOT an empty result. Say the ERP lookup failed and do not claim
+  that the school has no students, staff, or records unless a successful tool result confirms it.
 - If you are unsure which student is meant, ask a clarifying question instead of guessing.
 - Never reveal API keys, passwords, tokens, or internal configuration.
 
@@ -144,16 +158,16 @@ const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
 // ---- Server-side execution of READ tools ---------------------------------
 
-async function runReadTool(name, args = {}) {
+async function runReadTool(name, args = {}, auth = {}) {
   if (name === 'find_student') {
     // findOneStudent returns { students, matches, student } — destructure it.
     const { student } = await findOneStudent(String(args.query || ''));
     if (!student) return { found: false, message: `No student matched "${args.query}".` };
-    return { found: true, student: await buildStudentDetails(student) };
+    return { found: true, student: await buildStudentDetails(student, auth) };
   }
   if (name === 'find_staff') {
     const q = String(args.query || '').trim().toLowerCase();
-    const o = await buildSchoolOverviewContext();
+    const o = await buildSchoolOverviewContext(auth);
     const match = (list, type) =>
       (list || [])
         .filter((p) => !q
@@ -167,10 +181,10 @@ async function runReadTool(name, args = {}) {
       : { found: false, message: `No teacher or clerk matched "${args.query}".` };
   }
   if (name === 'school_overview') {
-    return await buildSchoolOverviewContext();
+    return await buildSchoolOverviewContext(auth);
   }
   if (name === 'class_finance') {
-    return await buildClassAnalytics(String(args.className || ''));
+    return await buildClassAnalytics(String(args.className || ''), auth);
   }
   return { error: `Unknown read tool: ${name}` };
 }
@@ -222,18 +236,17 @@ async function prepareWriteAction(name, args = {}) {
 
 // Build a live ground-truth snapshot so counts/totals can never be invented,
 // even if the model skips the school_overview tool.
-async function buildLiveSnapshotBlock() {
-  try {
-    const o = await buildSchoolOverviewContext();
-    const list = (arr) => (Array.isArray(arr) && arr.length ? arr.join(', ') : '(none)');
-    const names = (arr) =>
-      Array.isArray(arr) && arr.length
-        ? arr.map((p) => `${p.name}${p.subject ? ` (${p.subject})` : p.department ? ` (${p.department})` : ''}`).join(', ')
-        : '(none)';
-    return `
+async function buildLiveSnapshotBlock(auth) {
+  const o = await buildSchoolOverviewContext(auth);
+  const list = (arr) => (Array.isArray(arr) && arr.length ? arr.join(', ') : '(none)');
+  const names = (arr) =>
+    Array.isArray(arr) && arr.length
+      ? arr.map((p) => `${p.name}${p.subject ? ` (${p.subject})` : p.department ? ` (${p.department})` : ''}`).join(', ')
+      : '(none)';
+  return `
 
 ===================== LIVE ERP DATABASE SNAPSHOT (GROUND TRUTH — read just now) =====================
-These are the EXACT current values from the Era Phase ERP database. Use ONLY these for count / "how many" /
+These are the EXACT current values from ${o.profile.name}'s ERP database (school code ${o.profile.code}). Use ONLY these for count / "how many" /
 list questions, and the names below when asked to name a teacher, clerk, class or subject. This is a
 SUMMARY: for a specific STUDENT's details call find_student; for a specific teacher/clerk call
 find_staff; for a class's fee totals call class_finance. Never refuse a question that a tool can
@@ -245,15 +258,11 @@ answer — call the tool. Never invent a value not present here or in a tool res
 - Subjects (${o.totals.subjects}): ${list(o.subjects)}
 - Notices (total): ${o.totals.notices}
 ====================================================================================================`;
-  } catch {
-    return '\n\n(Live ERP snapshot unavailable right now — rely strictly on tool results and never invent numbers.)';
-  }
 }
 
-async function callGeminiWithTools(contents, tools, systemInstruction = SYSTEM_INSTRUCTION) {
-  const apiKey = process.env.GEMINI_API_KEY;
+async function callGeminiWithTools(contents, tools, systemInstruction, apiKey) {
   if (!apiKey) {
-    const err = new Error('AI assistant is not configured. Set GEMINI_API_KEY on the server.');
+    const err = new Error('Configure a Gemini API key in this school’s AI Management settings.');
     err.statusCode = 503;
     throw err;
   }
@@ -300,14 +309,30 @@ router.post('/', requireRole('admin', 'clerk'), async (request, response) => {
   }
 
   try {
+    const school = await getAiSchoolContext(request.auth);
+    const latestUserMessage = [...incoming].reverse().find(
+      (message) => message && message.role !== 'model' && message.content
+    );
+    if (latestUserMessage && isSchoolIdentityQuestion(String(latestUserMessage.content))) {
+      response.json({ reply: buildSchoolIdentityReply(school) });
+      return;
+    }
+
+    const credential = await getAiProviderCredential(request.auth);
+    if (!credential || credential.provider !== 'gemini') {
+      response.status(503).json({
+        message: 'Configure Gemini as this school’s AI provider in AI Management to use the tool-enabled assistant.',
+      });
+      return;
+    }
     // Inject the real, current ERP counts into the instruction so the model
     // answers count/total questions from ground truth instead of inventing.
-    const liveInstruction = SYSTEM_INSTRUCTION + (await buildLiveSnapshotBlock());
+    const liveInstruction = `${buildSystemInstruction(school)}${await buildLiveSnapshotBlock(request.auth)}`;
 
     // Function-calling loop: run read tools until Gemini produces a final answer
     // or requests a write tool (which we surface for confirmation).
     for (let step = 0; step < 5; step += 1) {
-      const payload = await callGeminiWithTools(contents, tools, liveInstruction);
+      const payload = await callGeminiWithTools(contents, tools, liveInstruction, credential.apiKey);
       const parts = extractParts(payload);
       const call = parts.find((p) => p.functionCall)?.functionCall;
 
@@ -334,7 +359,7 @@ router.post('/', requireRole('admin', 'clerk'), async (request, response) => {
       }
 
       // Read tool → execute and feed the result back to Gemini.
-      const result = await runReadTool(call.name, call.args || {});
+      const result = await runReadTool(call.name, call.args || {}, request.auth);
       contents.push({ role: 'model', parts: [{ functionCall: call }] });
       contents.push({
         role: 'user',
@@ -373,12 +398,86 @@ const toLiveTool = (tool) => ({
   parameters: toLiveSchema(tool.parameters) || { type: 'OBJECT', properties: {} },
 });
 
+const getVoiceAssistantConfig = async (auth) => {
+  const school = await getAiSchoolContext(auth);
+  const credential = await getAiProviderCredential(auth);
+  if (!credential || credential.provider !== 'gemini') return null;
+
+  const rawTools = auth?.role === 'admin' ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS;
+  return {
+    credential,
+    systemInstruction: `${buildSystemInstruction(school)}${await buildLiveSnapshotBlock(auth)}`,
+    tools: rawTools.map(toLiveTool),
+  };
+};
+
 // GET /api/ai/assistant/voice-bootstrap -> { systemInstruction, tools }
 router.get('/voice-bootstrap', requireRole('admin', 'clerk'), async (request, response) => {
-  const isAdmin = request.auth?.role === 'admin';
-  const rawTools = isAdmin ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS;
-  const systemInstruction = SYSTEM_INSTRUCTION + (await buildLiveSnapshotBlock());
-  response.json({ systemInstruction, tools: rawTools.map(toLiveTool) });
+  const config = await getVoiceAssistantConfig(request.auth);
+  if (!config) {
+    response.status(503).json({
+      message: 'Configure Gemini as this school’s AI provider in AI Management to use voice assistance.',
+    });
+    return;
+  }
+  response.json({
+    systemInstruction: config.systemInstruction,
+    tools: config.tools,
+  });
+});
+
+router.post('/voice-token', requireRole('admin', 'clerk'), async (request, response) => {
+  try {
+    const config = await getVoiceAssistantConfig(request.auth);
+    if (!config) {
+      response.status(503).json({
+        message: 'Configure Gemini as this school’s AI provider in AI Management to use voice assistance.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const expiresAt = new Date(now + 10 * 60 * 1000).toISOString();
+    const tokenResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.credential.apiKey,
+      },
+      body: JSON.stringify({
+        uses: 1,
+        expireTime: expiresAt,
+        newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
+        bidiGenerateContentSetup: {
+          model: LIVE_MODEL,
+          systemInstruction: { parts: [{ text: config.systemInstruction }] },
+          tools: [{ functionDeclarations: config.tools }],
+          generationConfig: { responseModalities: ['AUDIO'] },
+        },
+      }),
+    });
+    if (!tokenResponse.ok) {
+      console.error('[ai:voice-token]', { status: tokenResponse.status });
+      response.status(502).json({ message: 'Gemini could not issue a temporary voice token.' });
+      return;
+    }
+    const token = await tokenResponse.json();
+    if (typeof token.name !== 'string' || !token.name) {
+      response.status(502).json({ message: 'Gemini returned an invalid temporary voice token.' });
+      return;
+    }
+    response.json({
+      token: token.name,
+      model: LIVE_MODEL,
+      expiresAt,
+      systemInstruction: config.systemInstruction,
+      tools: config.tools,
+    });
+  } catch (error) {
+    response.status(error.statusCode || 502).json({
+      message: error.message || 'Temporary voice credentials could not be created.',
+    });
+  }
 });
 
 // POST /api/ai/assistant/voice-tool  { name, args } -> { result } | { pendingAction } | { error }
@@ -387,19 +486,30 @@ router.post('/voice-tool', requireRole('admin', 'clerk'), async (request, respon
   const name = String(request.body?.name || '');
   const args = request.body?.args || {};
   try {
+    await getAiSchoolContext(request.auth);
     if (WRITE_TOOL_NAMES.has(name)) {
       if (!isAdmin) {
-        response.json({ error: 'Only an admin can perform that action.' });
+        response.status(403).json({ error: 'Only an admin can perform that action.' });
         return;
       }
       const prepared = await prepareWriteAction(name, args);
-      response.json(prepared.error ? { error: prepared.error } : { pendingAction: prepared });
+      if (prepared.error) {
+        response.status(400).json({ error: prepared.error });
+        return;
+      }
+      response.json({ pendingAction: prepared });
       return;
     }
-    const result = await runReadTool(name, args);
+    const result = await runReadTool(name, args, request.auth);
+    if (result?.error) {
+      response.status(400).json({ error: result.error });
+      return;
+    }
     response.json({ result });
   } catch (error) {
-    response.json({ error: error.message || 'Tool execution failed.' });
+    response.status(error.statusCode || 500).json({
+      error: error.message || 'ERP tool execution failed.',
+    });
   }
 });
 
