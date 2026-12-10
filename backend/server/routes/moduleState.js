@@ -40,6 +40,7 @@ const SERVER_ONLY_NAMESPACES = new Set([
   'admin-ai-calling-config',
   'admin-ai-calling-campaigns',
   'admin-communication-integrations',
+  'admin-academic-calendar',
 ]);
 const SENSITIVE_REALTIME_NAMESPACES = new Set([
   ...STUDENT_BLOCKED_NAMESPACES,

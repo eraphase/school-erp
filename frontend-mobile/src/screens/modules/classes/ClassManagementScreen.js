@@ -12,11 +12,10 @@
 //   admin-teacher-management-list    -> teacher records (read + class-teacher picker)
 //   admin-subjects-global            -> [{ name }] (read + subject picker)
 //
-// Finance/promotion helpers (ensureFeeLedger, getClassOrder, isLastClass, nextClassName,
-// studentHasPending, ensureClassRow, etc.) are re-implemented INLINE from
+// Finance helpers (ensureFeeLedger, studentHasPending, etc.) are re-implemented INLINE from
 // frontend/src/components/common/financeData.js since mobile cannot import from frontend/src.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Alert, Modal, Text, TextInput, TouchableOpacity, View } from "react-native";
 
 import { apiRequest } from "../../../api/apiClient";
 import { useTheme } from "../../../theme/ThemeContext";
@@ -148,56 +147,6 @@ const studentFeeTotals = (student = {}) => ledgerTotals(ensureFeeLedger(student)
 
 const studentHasPending = (student = {}) => studentFeeTotals(student).pending > 0;
 
-// Write a ledger back onto a student and refresh the legacy aggregate mirrors.
-const applyLedgerToStudent = (student = {}, feeLedger = []) => {
-  const totals = ledgerTotals(feeLedger);
-  return {
-    ...student,
-    feeLedger,
-    paidFees: totals.paid,
-    pendingFees: totals.pending,
-    yearlyFee: totals.assigned,
-    annualFee: totals.assigned,
-    assignedFees: totals.assigned,
-  };
-};
-
-// Ensure a (possibly empty) ledger row exists for a class — used on promotion so
-// the new class shows up ready for the admin to set its fee.
-const ensureClassRow = (student = {}, className) => {
-  const target = normalizeClassName(className);
-  if (!target) return student;
-  const ledger = ensureFeeLedger(student);
-  if (ledger.some((entry) => entry.className.toLowerCase() === target.toLowerCase())) {
-    return applyLedgerToStudent(student, ledger);
-  }
-  return applyLedgerToStudent(student, [...ledger, normalizeLedgerEntry({ className: target, assigned: 0, paid: 0 })]);
-};
-
-// Ordered class names from the `admin-class-preferences` namespace value.
-const getClassOrder = (classPreferences = []) => {
-  const list = Array.isArray(classPreferences) ? classPreferences : [];
-  return list
-    .map((entry) => (typeof entry === "string" ? entry : entry?.name || entry?.className || entry?.class || ""))
-    .map(normalizeClassName)
-    .filter(Boolean);
-};
-
-const classRankIn = (className, classOrder = []) => {
-  const target = normalizeClassName(className).toLowerCase();
-  const idx = classOrder.findIndex((c) => normalizeClassName(c).toLowerCase() === target);
-  return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
-};
-
-const isLastClass = (className, classOrder = []) =>
-  classOrder.length > 0 && classRankIn(className, classOrder) === classOrder.length - 1;
-
-const nextClassName = (className, classOrder = []) => {
-  const idx = classRankIn(className, classOrder);
-  if (idx === Number.MAX_SAFE_INTEGER || idx >= classOrder.length - 1) return "";
-  return classOrder[idx + 1];
-};
-
 // ---- masterData.js helpers -------------------------------------------------
 const getClassName = (classRecord = {}) =>
   classRecord.name || classRecord.className || classRecord.class || "";
@@ -242,39 +191,6 @@ const sortClassNames = (classNames = [], preferredClassNames = []) => {
 const getTeacherId = (teacher = {}) =>
   teacher.id || teacher.teacherId || teacher.empId || teacher.employeeId || "";
 const getTeacherName = (teacher = {}) => teacher.name || teacher.displayName || "";
-
-const normalizeClassKey = (className = "") => String(className).trim().toLowerCase();
-
-// Promote a student into the next class, keeping the ledger intact and
-// pre-creating an empty fee row for the new class.
-const promoteStudentToClass = (student, nextClass, currentClassName) => {
-  const withNewRow = ensureClassRow(student, nextClass);
-  return {
-    ...withNewRow,
-    previousClass: currentClassName,
-    class: nextClass,
-    className: nextClass,
-    targetClass: nextClass,
-    promotedOut: false,
-    status: withNewRow.status || "Active",
-    rawProfile: {
-      ...(withNewRow.rawProfile || {}),
-      targetClass: nextClass,
-    },
-  };
-};
-
-// Mark a student as graduated/passed-out, moving them out of the active roster.
-const markStudentPassedOut = (student, currentClassName) => ({
-  ...student,
-  previousClass: currentClassName,
-  promotedOut: true,
-  status: "Passed Out",
-  rawProfile: {
-    ...(student.rawProfile || {}),
-    targetClass: "",
-  },
-});
 
 const resolveClassTeacher = (classRecord = {}, teachers = []) => {
   const storedTeacherId = classRecord.classTeacherId || classRecord.teacherId || "";
@@ -328,6 +244,9 @@ export default function ClassManagementScreen({ user }) {
 
   const [view, setView] = useState("workspace"); // "workspace" | "detail" | "preferences"
   const [selectedClassContext, setSelectedClassContext] = useState(null);
+  const [nextSessionName, setNextSessionName] = useState("");
+  const [moveSessionOpen, setMoveSessionOpen] = useState(false);
+  const [movingSession, setMovingSession] = useState(false);
 
   const onRefresh = useCallback(() => {
     classesNs.reload();
@@ -366,117 +285,30 @@ export default function ClassManagementScreen({ user }) {
     });
   }, [classes, orderedClasses, allStudents, classSubjectMappings, allTeachers]);
 
-  // ---- SESSION PROMOTION (mirrors handleNextJourneyPromotion) --------------
   const runPromotion = useCallback(async () => {
-    const classOrder = getClassOrder(orderedClasses);
-    if (classOrder.length === 0) {
-      banner.showError("Please configure class hierarchy in Class Preferences before promotion.");
-      return;
-    }
-
-    let promotedCount = 0;
-    let retainedCount = 0;
-    let graduatedCount = 0;
-    let movedToPendingCount = 0;
-    const newAlumni = [];
-    const remainingStudents = [];
-
-    allStudents.forEach((student) => {
-      const currentClassName = getStudentClassName(student);
-
-      // Retained: repeating students stay exactly as-is.
-      if (student.isRepeating) {
-        retainedCount += 1;
-        remainingStudents.push(student);
-        return;
-      }
-
-      // Unknown/unranked class: leave untouched.
-      if (
-        !currentClassName ||
-        classOrder.every((name) => normalizeClassKey(name) !== normalizeClassKey(currentClassName))
-      ) {
-        remainingStudents.push(student);
-        return;
-      }
-
-      if (isLastClass(currentClassName, classOrder)) {
-        if (studentHasPending(student)) {
-          movedToPendingCount += 1;
-          newAlumni.push(markStudentPassedOut(student, currentClassName));
-        } else {
-          graduatedCount += 1;
-        }
-        return;
-      }
-
-      const nextClass = nextClassName(currentClassName, classOrder);
-      promotedCount += 1;
-      remainingStudents.push(promoteStudentToClass(student, nextClass, currentClassName));
-    });
-
-    if (promotedCount === 0 && graduatedCount === 0 && movedToPendingCount === 0) {
-      banner.showError("No eligible students found for promotion. Please check class hierarchy and roster allocation.");
-      return;
-    }
-
-    const studentCountByClass = remainingStudents.reduce((acc, student) => {
-      const className = getStudentClassName(student);
-      if (className) acc[className] = (acc[className] || 0) + 1;
-      return acc;
-    }, {});
-
-    // Persist students, alumni bucket, and refreshed class counts.
-    const classMap = new Map(classes.map((classRecord) => [getClassName(classRecord), classRecord]));
-    classOrder.forEach((className) => {
-      if (!classMap.has(className)) classMap.set(className, { id: className, name: className });
-    });
-    const nextClasses = [...classMap.values()].map((classRecord) => ({
-      ...classRecord,
-      studentCount: studentCountByClass[getClassName(classRecord)] || 0,
-    }));
-
+    const name = nextSessionName.trim();
+    if (!name || movingSession) return;
+    setMovingSession(true);
+    banner.clear();
     try {
-      await studentsNs.persist(remainingStudents);
-      if (newAlumni.length) {
-        await alumniNs.persist([...(alumniNs.items || []), ...newAlumni]);
-      }
-      await classesNs.persist(nextClasses);
-    } catch (err) {
-      banner.showError(err);
-      return;
+      const result = await apiRequest("/academic-sessions/next", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      setMoveSessionOpen(false);
+      setNextSessionName("");
+      banner.showSuccess(result.message || `Academic session ${name} is now active.`);
+      onRefresh();
+    } catch (error) {
+      banner.showError(error.message || "Could not move to the next academic session.");
+    } finally {
+      setMovingSession(false);
     }
-
-    // A new session starts with a clean assignment board and notice board.
-    // (Events are not cleared here — they expire five days after the event.)
-    let resetNote = "";
-    try {
-      await apiRequest("/assignments/reset", { method: "POST" });
-    } catch (resetError) {
-      resetNote = ` Note: assignment reset failed (${resetError.message}). Retry from Assignments.`;
-    }
-    try {
-      await apiRequest("/notices/reset", { method: "POST" });
-    } catch (resetError) {
-      resetNote += ` Note: notice reset failed (${resetError.message}). Retry from Notices.`;
-    }
-
-    banner.showSuccess(
-      `Academic journey shifted. Promoted: ${promotedCount}, Retained: ${retainedCount}, ` +
-        `Graduated: ${graduatedCount}, Moved to pending: ${movedToPendingCount}.${resetNote}`
-    );
-  }, [orderedClasses, allStudents, classes, studentsNs, alumniNs, classesNs, banner]);
+  }, [banner, movingSession, nextSessionName, onRefresh]);
 
   const handleNextJourneyPromotion = () => {
     banner.clear();
-    Alert.alert(
-      "Move to Next Journey",
-      "CRITICAL ACTION: Trigger the 'Next Journey' promotion? All students will be shifted to their immediate next hierarchical class level.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Promote All", style: "destructive", onPress: runPromotion },
-      ]
-    );
+    setMoveSessionOpen(true);
   };
 
   // ---------------------------------------------------------------------------
@@ -536,7 +368,7 @@ export default function ClassManagementScreen({ user }) {
           Session Control
         </SectionTitle>
         <Text style={[styles.sub, { color: palette.inkSoft }]}>
-          Move every student to the next hierarchical class level for a new academic session.
+          Promote students and make the named next academic session active.
         </Text>
         <PrimaryButton
           icon="swap-horizontal-outline"
@@ -587,6 +419,38 @@ export default function ClassManagementScreen({ user }) {
           </Card>
         ))
       )}
+
+      <Modal visible={moveSessionOpen} transparent animationType="fade" onRequestClose={() => setMoveSessionOpen(false)}>
+        <View style={{ flex: 1, justifyContent: "center", padding: 22, backgroundColor: "rgba(15,23,42,0.6)" }}>
+          <View style={{ padding: 18, borderRadius: 20, backgroundColor: "#FFFFFF" }}>
+            <Text style={{ color: palette.ink, fontSize: 17, fontWeight: "900" }}>Move to Next Journey</Text>
+            <Text style={{ marginTop: 6, color: palette.inkSoft, fontSize: 12, lineHeight: 18 }}>
+              This promotes students and activates the new session. Weekly offs carry forward, session dates reset, and only calendar events marked Default remain.
+            </Text>
+            <TextInput
+              value={nextSessionName}
+              onChangeText={setNextSessionName}
+              maxLength={60}
+              autoCapitalize="none"
+              placeholder="New academic session (e.g. 2027-28)"
+              placeholderTextColor="#94A3B8"
+              style={{ minHeight: 46, marginTop: 15, paddingHorizontal: 12, borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 12, color: "#0F172A", fontSize: 13 }}
+            />
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <TouchableOpacity onPress={() => setMoveSessionOpen(false)} disabled={movingSession} style={{ paddingHorizontal: 14, paddingVertical: 11 }}>
+                <Text style={{ color: palette.inkSoft, fontSize: 12, fontWeight: "800" }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={runPromotion}
+                disabled={movingSession || !nextSessionName.trim()}
+                style={{ paddingHorizontal: 16, paddingVertical: 11, borderRadius: 11, backgroundColor: movingSession || !nextSessionName.trim() ? "#94A3B8" : "#2563EB" }}
+              >
+                <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>{movingSession ? "Moving..." : "Create and move"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenShell>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { fetchAttendanceLogs } from '../../components/common/attendanceStore';
+import { fetchAcademicCalendar } from '../../components/common/academicCalendarStore';
 import { getClassLabel, getPortalStudent } from './studentPortalData';
 import { ListLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
@@ -16,6 +17,7 @@ const statusForLog = (log) => {
 const Attendance = ({ session }) => {
   const student = getPortalStudent(session);
   const [liveLogs, setLiveLogs] = useState([]);
+  const [attendanceSettings, setAttendanceSettings] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [range, setRange] = useState({
@@ -27,9 +29,27 @@ const Attendance = ({ session }) => {
     let active = true;
     setIsLoading(true);
     setError('');
-    fetchAttendanceLogs({ entityType: 'student', entityId: student.admissionNumber || student.id, period: 'yearly' })
-      .then((payload) => {
+    Promise.all([
+      fetchAttendanceLogs({ entityType: 'student', entityId: student.admissionNumber || student.id, period: 'yearly' }),
+      fetchAcademicCalendar(),
+    ])
+      .then(([payload, calendar]) => {
         if (active) setLiveLogs(Array.isArray(payload.logs) ? payload.logs : []);
+        if (active) {
+          const policy = calendar.attendanceSettings?.students || {};
+          setAttendanceSettings({
+            studentSessionStart: policy.sessionStart || '',
+            studentSessionEnd: policy.sessionEnd || '',
+            studentWeeklyOffDays: policy.weeklyOffDays || [],
+            offDays: (calendar.events || [])
+              .filter((event) => event.attendanceBlocked)
+              .map((event) => ({
+                date: event.startDate,
+                endDate: event.endDate || event.startDate,
+                scope: event.attendanceScope || 'both',
+              })),
+          });
+        }
       })
       .catch((caught) => {
         if (!active) return;
@@ -56,7 +76,18 @@ const Attendance = ({ session }) => {
     const days = Array.from({ length: last.getDate() }, (_, index) => {
       const date = new Date(today.getFullYear(), today.getMonth(), index + 1);
       const key = keyFromDate(date);
-      const weekend = date.getDay() === 0 || date.getDay() === 6;
+      const weeklyOff = Array.isArray(attendanceSettings.studentWeeklyOffDays)
+        ? attendanceSettings.studentWeeklyOffDays.map(Number)
+        : [];
+      const sessionOff =
+        (attendanceSettings.studentSessionStart && key < attendanceSettings.studentSessionStart) ||
+        (attendanceSettings.studentSessionEnd && key > attendanceSettings.studentSessionEnd);
+      const declaredOff = (attendanceSettings.offDays || []).some((offDay) =>
+        offDay.date <= key &&
+        (offDay.endDate || offDay.date) >= key &&
+        (offDay.scope === 'both' || offDay.scope === 'student')
+      );
+      const weekend = weeklyOff.includes(date.getDay()) || sessionOff || declaredOff;
       return {
         id: key,
         day: index + 1,
@@ -66,7 +97,7 @@ const Attendance = ({ session }) => {
       };
     });
     return [...blanks, ...days];
-  }, [logsByDate]);
+  }, [attendanceSettings, logsByDate]);
 
   const currentMonthLogs = liveLogs.filter((log) => log.attendanceDate >= range.from && log.attendanceDate <= range.to);
   const metrics = {

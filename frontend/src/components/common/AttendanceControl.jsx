@@ -27,17 +27,6 @@ import {
   useAttendanceOverview,
 } from './attendanceStore';
 
-// Weekly-off toggles map day labels to JS getDay() weekday numbers (0 = Sunday).
-const WEEKDAYS = [
-  { n: 0, label: 'Sun' },
-  { n: 1, label: 'Mon' },
-  { n: 2, label: 'Tue' },
-  { n: 3, label: 'Wed' },
-  { n: 4, label: 'Thu' },
-  { n: 5, label: 'Fri' },
-  { n: 6, label: 'Sat' },
-];
-
 // Role-based sub-menu tabs for the Attendance Desk. Admin gets the full split;
 // clerk/teacher get self + class register; student sees no tabs (own view).
 const TAB_DEFS = {
@@ -112,13 +101,6 @@ const AttendanceControl = ({ role = 'admin' }) => {
     geofenceRadiusMeters: 100,
     authorizedWifiBssid: '',
     enforceReceptionQr: false,
-    studentSessionStart: '',
-    studentSessionEnd: '',
-    teacherSessionStart: '',
-    teacherSessionEnd: '',
-    studentWeeklyOffDays: [],
-    teacherWeeklyOffDays: [],
-    offDays: [],
   });
 
   const { overview, isLoading, error, reload } = useAttendanceOverview({
@@ -149,17 +131,6 @@ const AttendanceControl = ({ role = 'admin' }) => {
       geofenceRadiusMeters: overview.settings.geofenceRadiusMeters || 100,
       authorizedWifiBssid: overview.settings.authorizedWifiBssid || '',
       enforceReceptionQr: overview.settings.enforceReceptionQr === true,
-      studentSessionStart: overview.settings.studentSessionStart || '',
-      studentSessionEnd: overview.settings.studentSessionEnd || '',
-      teacherSessionStart: overview.settings.teacherSessionStart || '',
-      teacherSessionEnd: overview.settings.teacherSessionEnd || '',
-      studentWeeklyOffDays: Array.isArray(overview.settings.studentWeeklyOffDays)
-        ? overview.settings.studentWeeklyOffDays
-        : [],
-      teacherWeeklyOffDays: Array.isArray(overview.settings.teacherWeeklyOffDays)
-        ? overview.settings.teacherWeeklyOffDays
-        : [],
-      offDays: Array.isArray(overview.settings.offDays) ? overview.settings.offDays : [],
     }));
   }, [overview?.settings]);
 
@@ -194,36 +165,6 @@ const AttendanceControl = ({ role = 'admin' }) => {
       ),
     [draftStatus, roster]
   );
-
-  // Session-start locks come from the SAVED settings (not the editable draft): once
-  // a start date is today-or-past the session has begun and the field is frozen.
-  const savedStudentStart = overview?.settings?.studentSessionStart || '';
-  const savedTeacherStart = overview?.settings?.teacherSessionStart || '';
-  const studentStartLocked = Boolean(savedStudentStart) && savedStudentStart <= todayKey();
-  const teacherStartLocked = Boolean(savedTeacherStart) && savedTeacherStart <= todayKey();
-
-  const toggleWeeklyOff = (field, weekday) => {
-    setSettingsDraft((draft) => {
-      const current = Array.isArray(draft[field]) ? draft[field] : [];
-      const exists = current.includes(weekday);
-      return { ...draft, [field]: exists ? current.filter((n) => n !== weekday) : [...current, weekday] };
-    });
-  };
-
-  const addOffDay = (date, scope, reason) => {
-    if (!date) return;
-    setSettingsDraft((draft) => ({
-      ...draft,
-      offDays: [...(Array.isArray(draft.offDays) ? draft.offDays : []), { date, scope, reason: reason || '' }],
-    }));
-  };
-
-  const removeOffDay = (index) => {
-    setSettingsDraft((draft) => ({
-      ...draft,
-      offDays: (Array.isArray(draft.offDays) ? draft.offDays : []).filter((_, i) => i !== index),
-    }));
-  };
 
   const mapSrc =
     settingsDraft.geofenceLatitude && settingsDraft.geofenceLongitude
@@ -262,7 +203,19 @@ const AttendanceControl = ({ role = 'admin' }) => {
 
   const saveSettings = async () => {
     try {
-      await saveAttendanceSettings(settingsDraft);
+      await saveAttendanceSettings({
+        presentUntil: settingsDraft.presentUntil,
+        halfDayUntil: settingsDraft.halfDayUntil,
+        closeAfter: settingsDraft.closeAfter,
+        timezone: settingsDraft.timezone,
+        allowTeacherQrScan: settingsDraft.allowTeacherQrScan,
+        schoolAddress: settingsDraft.schoolAddress,
+        geofenceLatitude: settingsDraft.geofenceLatitude,
+        geofenceLongitude: settingsDraft.geofenceLongitude,
+        geofenceRadiusMeters: settingsDraft.geofenceRadiusMeters,
+        authorizedWifiBssid: settingsDraft.authorizedWifiBssid,
+        enforceReceptionQr: settingsDraft.enforceReceptionQr,
+      });
       setMessage('Attendance configuration saved.');
       reload();
     } catch (saveError) {
@@ -519,60 +472,6 @@ const AttendanceControl = ({ role = 'admin' }) => {
         </div>
       </section>
 
-      {/* Session & Holidays — academic session window, weekly offs and declared
-          holidays, configured independently for students and staff. Full-closure
-          days (scope 'both') block everyone. Persisted via saveAttendanceSettings;
-          a locked-start 400 from the backend surfaces in the message banner. */}
-      <section className="glass-card rounded-3xl p-5 space-y-4">
-        <div className="border-b border-slate-100/80 pb-4">
-          <h3 className="text-sm font-black flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-emerald-700" /> Session & Holidays
-          </h3>
-          <p className="text-[10px] font-bold text-slate-500 mt-1">
-            Academic session window, weekly offs and declared holidays. A start date that has already begun is locked.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <SessionHolidayPanel
-            title="Students"
-            scope="student"
-            start={settingsDraft.studentSessionStart}
-            end={settingsDraft.studentSessionEnd}
-            startLocked={studentStartLocked}
-            weeklyOff={settingsDraft.studentWeeklyOffDays}
-            offDays={settingsDraft.offDays}
-            onStartChange={(value) => setSettingsDraft((draft) => ({ ...draft, studentSessionStart: value }))}
-            onEndChange={(value) => setSettingsDraft((draft) => ({ ...draft, studentSessionEnd: value }))}
-            onToggleWeekly={(weekday) => toggleWeeklyOff('studentWeeklyOffDays', weekday)}
-            onAddOffDay={(date, reason) => addOffDay(date, 'student', reason)}
-            onRemoveOffDay={removeOffDay}
-          />
-          <SessionHolidayPanel
-            title="Teachers (Staff)"
-            scope="teacher"
-            start={settingsDraft.teacherSessionStart}
-            end={settingsDraft.teacherSessionEnd}
-            startLocked={teacherStartLocked}
-            weeklyOff={settingsDraft.teacherWeeklyOffDays}
-            offDays={settingsDraft.offDays}
-            onStartChange={(value) => setSettingsDraft((draft) => ({ ...draft, teacherSessionStart: value }))}
-            onEndChange={(value) => setSettingsDraft((draft) => ({ ...draft, teacherSessionEnd: value }))}
-            onToggleWeekly={(weekday) => toggleWeeklyOff('teacherWeeklyOffDays', weekday)}
-            onAddOffDay={(date, reason) => addOffDay(date, 'teacher', reason)}
-            onRemoveOffDay={removeOffDay}
-          />
-        </div>
-
-        <div className="rounded-2xl bg-rose-50/60 border border-rose-100 p-4 space-y-2">
-          <p className="text-[10px] font-black uppercase tracking-widest text-rose-600">Full Closure — nobody can mark</p>
-          <OffDayAdder onAdd={(date, reason) => addOffDay(date, 'both', reason)} addLabel="Add closure" />
-        </div>
-
-        <button type="button" onClick={saveSettings} className="h-11 px-5 rounded-2xl btn-primary text-xs font-black inline-flex items-center gap-2">
-          <Save className="w-4 h-4" /> Save Session & Holidays
-        </button>
-      </section>
     </div>
   );
 
@@ -886,151 +785,6 @@ const MyAttendancePanel = () => {
         </div>
       )}
     </section>
-  );
-};
-
-// A single add-row for declared holidays / closures: a date, a reason, and an Add
-// button. Manages its own draft inputs and clears them after a successful add.
-const OffDayAdder = ({ onAdd, addLabel = 'Add' }) => {
-  const [date, setDate] = useState('');
-  const [reason, setReason] = useState('');
-
-  const submit = () => {
-    if (!date) return;
-    onAdd(date, reason.trim());
-    setDate('');
-    setReason('');
-  };
-
-  return (
-    <div className="flex flex-wrap items-end gap-2">
-      <input
-        type="date"
-        value={date}
-        onChange={(event) => setDate(event.target.value)}
-        className="h-9 rounded-xl bg-white/60 border border-white/80 px-2 text-xs font-bold outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 transition-all"
-      />
-      <input
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
-        placeholder="Reason"
-        className="h-9 flex-1 min-w-32 rounded-xl bg-white/60 border border-white/80 px-2 text-xs font-bold outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 transition-all"
-      />
-      <button
-        type="button"
-        onClick={submit}
-        disabled={!date}
-        className="h-9 px-3 rounded-xl btn-primary text-[11px] font-black disabled:opacity-40"
-      >
-        {addLabel}
-      </button>
-    </div>
-  );
-};
-
-// One panel (Students or Teachers) of the Session & Holidays configurator: session
-// start (lockable) + end, weekly-off toggles, and this scope's declared holidays.
-// offDays is the SHARED array; rows are filtered to this scope plus 'both' closures.
-const SessionHolidayPanel = ({
-  title,
-  scope,
-  start,
-  end,
-  startLocked,
-  weeklyOff = [],
-  offDays = [],
-  onStartChange,
-  onEndChange,
-  onToggleWeekly,
-  onAddOffDay,
-  onRemoveOffDay,
-}) => {
-  const rows = (Array.isArray(offDays) ? offDays : [])
-    .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => entry.scope === scope || entry.scope === 'both');
-
-  return (
-    <div className="glass-soft rounded-2xl p-4 space-y-4">
-      <p className="text-[11px] font-black uppercase tracking-widest text-slate-500">{title}</p>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label className="text-[10px] font-black uppercase text-slate-500">
-          Session Start
-          <input
-            type="date"
-            value={start || ''}
-            disabled={startLocked}
-            onChange={(event) => onStartChange(event.target.value)}
-            className="mt-1 h-10 w-full rounded-2xl bg-white/60 border border-white/80 px-3 text-xs font-bold outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-          />
-          {startLocked && (
-            <span className="mt-1 block text-[9px] font-bold normal-case text-amber-600">
-              Locked — session already started
-            </span>
-          )}
-        </label>
-        <label className="text-[10px] font-black uppercase text-slate-500">
-          Session End
-          <input
-            type="date"
-            value={end || ''}
-            onChange={(event) => onEndChange(event.target.value)}
-            className="mt-1 h-10 w-full rounded-2xl bg-white/60 border border-white/80 px-3 text-xs font-bold outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 transition-all"
-          />
-        </label>
-      </div>
-
-      <div>
-        <p className="text-[10px] font-black uppercase text-slate-500 mb-2">Weekly Off Days</p>
-        <div className="flex flex-wrap gap-1">
-          {WEEKDAYS.map((day) => {
-            const active = weeklyOff.includes(day.n);
-            return (
-              <button
-                key={day.n}
-                type="button"
-                onClick={() => onToggleWeekly(day.n)}
-                className={`h-8 w-11 rounded-xl border text-[11px] font-black transition-colors ${
-                  active ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white/60 text-slate-500 border-white/80'
-                }`}
-              >
-                {day.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <p className="text-[10px] font-black uppercase text-slate-500 mb-2">Declared Off / Holiday Days</p>
-        <OffDayAdder onAdd={(date, reason) => onAddOffDay(date, reason)} />
-        <div className="mt-3 flex flex-wrap gap-2">
-          {rows.map(({ entry, index }) => (
-            <span
-              key={`${entry.date}-${entry.scope}-${index}`}
-              className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-black border ${
-                entry.scope === 'both'
-                  ? 'bg-rose-50 border-rose-200 text-rose-700'
-                  : 'bg-white/70 border-white/80 text-slate-600'
-              }`}
-            >
-              <span className="font-mono">{entry.date}</span>
-              {entry.reason && <span className="font-bold normal-case text-slate-500">· {entry.reason}</span>}
-              {entry.scope === 'both' && <span className="text-[9px] uppercase tracking-widest text-rose-500">Closure</span>}
-              <button
-                type="button"
-                onClick={() => onRemoveOffDay(index)}
-                className="text-slate-400 hover:text-rose-600"
-                title="Remove"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          ))}
-          {!rows.length && <span className="text-[10px] font-bold text-slate-400">No declared holidays.</span>}
-        </div>
-      </div>
-    </div>
   );
 };
 

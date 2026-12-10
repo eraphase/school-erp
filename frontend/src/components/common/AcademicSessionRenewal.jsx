@@ -39,7 +39,7 @@ const AcademicSessionRenewal = () => {
       return;
     }
     if (!window.confirm(
-      `Move to ${name}? Students will advance one class with their sections. Students marked Repeat Class will stay in their current class, and that checkbox will be cleared. Students in the highest class will remain saved in the previous session and will not be copied to the new roster.`
+      `Move to ${name} and make it the active academic session? Students will advance one class with their sections; Repeat Class students stay in their class, and students in the highest class remain in the previous session. Only calendar events marked Default carry forward; weekly offs carry forward and attendance session dates reset.`
     )) return;
 
     setSaving(true);
@@ -66,7 +66,7 @@ const AcademicSessionRenewal = () => {
         <h3 className="text-sm font-black text-slate-900">Move to next session</h3>
       </div>
       <p className="text-[10px] leading-relaxed text-slate-500">
-        Students advance one class while keeping their section. Students marked Repeat Class stay in the same class, and the flag is cleared. Students in the highest class remain saved in the previous session and are not carried into the new roster.
+        This activates the new session and promotes students while keeping sections. Only calendar events marked Default carry forward; weekly offs stay configured, and student/teacher session dates reset for the new session.
       </p>
       {IS_SUBSCRIPTION_DESKTOP_BUILD && (
         <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[10px] font-semibold leading-relaxed text-indigo-900">

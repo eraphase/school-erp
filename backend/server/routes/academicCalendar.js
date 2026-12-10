@@ -1,32 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import express from 'express';
-import multer from 'multer';
-import AcademicCalendar from '../models/AcademicCalendar.js';
 import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { requireRole } from '../middleware/auth.js';
 import { createNotification } from '../utils/notify.js';
 import {
-  isFileStorageConfigured,
-  isFileStoredExternally,
-  uploadBuffer,
-  deleteAsset,
-} from '../utils/cloudinary.js';
-import { mediaUrlFor } from '../utils/mediaToken.js';
+  getAcademicCalendarState,
+  saveAcademicCalendarState,
+} from '../utils/academicCalendarState.js';
 
 const router = express.Router();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 10 * 1024 * 1024,
-  },
-});
-
-// Stable Cloudinary public_id derived from the calendar's file name so a
-// re-upload of the same file overwrites the previous asset instead of orphaning
-// it. Only one calendar is ever stored (POST deleteMany + create).
-const CALENDAR_FOLDER = 'Era Phase/academic-calendar';
-const cloudPublicId = (name) =>
-  `academic-calendar__${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;
+const CALENDAR_UPDATED_EVENT = 'era-phase-academic-calendar-updated';
+const EVENT_TYPES = new Set(['Holiday', 'Event', 'Special Day']);
+const ATTENDANCE_SCOPES = new Set(['student', 'teacher', 'both']);
+const WEEKDAYS = new Set([0, 1, 2, 3, 4, 5, 6]);
+const ATTENDANCE_TIMEZONE = 'Asia/Kolkata';
 
 const ensurePostgres = (_request, response, next) => {
   if (!isPostgresConnected()) {
@@ -39,132 +27,256 @@ const ensurePostgres = (_request, response, next) => {
   next();
 };
 
-// The calendar PDF is served lazily from /api/media/calendar/:id rather than
-// inlined as base64 on every fetch of the calendar metadata.
-const toCalendarPayload = (calendar) => ({
-  id: calendar._id.toString(),
-  name: calendar.name,
-  size: calendar.size,
-  type: calendar.type,
-  uploadedBy: calendar.uploadedBy,
-  uploadedAt: calendar.updatedAt?.toISOString() || calendar.createdAt?.toISOString(),
-  fileUrl: mediaUrlFor('calendar', calendar._id),
-});
+const isValidDate = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 
-router.get('/latest', ensurePostgres, async (_request, response) => {
-  const calendar = await AcademicCalendar.findOne().sort({ updatedAt: -1 });
+const todayInAttendanceTimezone = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ATTENDANCE_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const getPart = (type) => parts.find((part) => part.type === type)?.value || '';
+  return `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+};
 
-  if (!calendar) {
-    response.status(404).json({ message: 'No academic calendar PDF has been published.' });
-    return;
+const normalizeWeekdays = (value) =>
+  Array.isArray(value)
+    ? [...new Set(value.map(Number).filter((day) => WEEKDAYS.has(day)))].sort((a, b) => a - b)
+    : [];
+
+const appendAuditRecord = (auditLog, request, action, target = {}) => [
+  {
+    id: randomUUID(),
+    action,
+    actorRole: request.auth.role,
+    actorUsername: request.auth.username,
+    actorName: request.auth.displayName || request.auth.username,
+    target,
+    createdAt: new Date().toISOString(),
+  },
+  ...auditLog,
+].slice(0, 500);
+
+const getEventInput = (body = {}) => {
+  const title = String(body.title || '').trim().replace(/\s+/g, ' ');
+  const type = String(body.type || 'Holiday').trim();
+  const startDate = String(body.startDate || '').trim();
+  const endDate = String(body.endDate || startDate).trim();
+  const description = String(body.description || '').trim();
+  const attendanceScope = String(body.attendanceScope || 'both');
+
+  if (title.length < 2 || title.length > 120) {
+    return { error: 'Title must be between 2 and 120 characters.' };
+  }
+  if (!EVENT_TYPES.has(type)) {
+    return { error: 'Choose Holiday, Event, or Special Day.' };
+  }
+  if (!isValidDate(startDate) || !isValidDate(endDate)) {
+    return { error: 'Enter valid start and end dates in YYYY-MM-DD format.' };
+  }
+  if (endDate < startDate) {
+    return { error: 'End date cannot be earlier than the start date.' };
+  }
+  if (description.length > 500) {
+    return { error: 'Description must be 500 characters or fewer.' };
+  }
+  if (typeof body.attendanceBlocked !== 'boolean') {
+    return { error: 'Attendance blocked must be true or false.' };
+  }
+  if (!ATTENDANCE_SCOPES.has(attendanceScope)) {
+    return { error: 'Choose Students, Teachers, or Both for the attendance scope.' };
+  }
+  if (body.isDefault !== undefined && typeof body.isDefault !== 'boolean') {
+    return { error: 'Default must be true or false.' };
   }
 
-  response.json(toCalendarPayload(calendar));
-});
+  return {
+    value: {
+      title,
+      type,
+      startDate,
+      endDate,
+      description,
+      attendanceBlocked: body.attendanceBlocked,
+      attendanceScope,
+      isDefault: body.isDefault === true,
+    },
+  };
+};
 
-router.post('/', ensurePostgres, requireRole('admin', 'clerk'), upload.single('calendarPdf'), async (request, response) => {
-  const file = request.file;
+const broadcastCalendarUpdate = () => {
+  emitRealtimeEvent(CALENDAR_UPDATED_EVENT);
+  emitRealtimeEvent('era-phase-erp-attendance:updated');
+};
 
-  if (!file) {
-    response.status(400).json({ message: 'PDF file is required.' });
-    return;
-  }
-
-  const isPdf = file.mimetype === 'application/pdf' || file.originalname.toLowerCase().endsWith('.pdf');
-  if (!isPdf) {
-    response.status(400).json({ message: 'Only PDF files are allowed.' });
-    return;
-  }
-
-  // Store the bytes in PostgreSQL; keep the legacy inline field for old records.
-  const mimeType = file.mimetype || 'application/pdf';
-  let storageFields;
-  if (isFileStorageConfigured()) {
-    try {
-      const uploaded = await uploadBuffer(file.buffer, {
-        folder: CALENDAR_FOLDER,
-        publicId: cloudPublicId(file.originalname),
-        mimeType,
+const notifyCalendarCreated = (entry) => {
+  ['student', 'teacher', 'clerk', 'employee'].forEach((recipientRole) => {
+    createNotification({
+      title: 'Academic Calendar Updated',
+      description: `${entry.title} has been added to the academic calendar.`,
+      type: 'calendar',
+      linkPage: 'Academic Calendar',
+      recipientRole,
+    }).catch((error) => {
+      console.error('[academic-calendar:notification]', {
+        role: recipientRole,
+        name: error?.name,
+        code: error?.code,
       });
-      storageFields = {
-        storage: 'postgres',
-        publicId: uploaded.publicId,
-        resourceType: uploaded.resourceType,
-        fileData: undefined,
-      };
-    } catch (error) {
-      response.status(502).json({ message: 'File storage upload failed. Please try again.' });
-      return;
+    });
+  });
+};
+
+router.get('/', ensurePostgres, async (_request, response) => {
+  const { events, attendanceSettings } = await getAcademicCalendarState();
+  response.json({ events, attendanceSettings });
+});
+
+router.post('/events', ensurePostgres, requireRole('admin'), async (request, response) => {
+  const input = getEventInput(request.body);
+  if (input.error) {
+    response.status(400).json({ message: input.error });
+    return;
+  }
+
+  const state = await getAcademicCalendarState();
+  const entry = {
+    id: randomUUID(),
+    ...input.value,
+    createdAt: new Date().toISOString(),
+    createdBy: request.auth.displayName || request.auth.username,
+  };
+  const auditLog = appendAuditRecord(state.auditLog, request, 'holiday_created', {
+    entryId: entry.id,
+    title: entry.title,
+  });
+  await saveAcademicCalendarState({ ...state, events: [...state.events, entry], auditLog });
+  broadcastCalendarUpdate();
+  notifyCalendarCreated(entry);
+  response.status(201).json(entry);
+});
+
+router.put('/events/:id', ensurePostgres, requireRole('admin'), async (request, response) => {
+  const input = getEventInput(request.body);
+  if (input.error) {
+    response.status(400).json({ message: input.error });
+    return;
+  }
+
+  const state = await getAcademicCalendarState();
+  const index = state.events.findIndex((entry) => entry.id === request.params.id);
+  if (index < 0) {
+    response.status(404).json({ message: 'Calendar entry not found.' });
+    return;
+  }
+
+  const updatedEntry = {
+    ...state.events[index],
+    ...input.value,
+    updatedAt: new Date().toISOString(),
+    updatedBy: request.auth.displayName || request.auth.username,
+  };
+  const events = [...state.events];
+  events[index] = updatedEntry;
+  const auditLog = appendAuditRecord(state.auditLog, request, 'holiday_updated', {
+    entryId: updatedEntry.id,
+    title: updatedEntry.title,
+  });
+  await saveAcademicCalendarState({ ...state, events, auditLog });
+  broadcastCalendarUpdate();
+  response.json(updatedEntry);
+});
+
+router.delete('/events/:id', ensurePostgres, requireRole('admin'), async (request, response) => {
+  const state = await getAcademicCalendarState();
+  const events = state.events.filter((entry) => entry.id !== request.params.id);
+  if (events.length === state.events.length) {
+    response.status(404).json({ message: 'Calendar entry not found.' });
+    return;
+  }
+
+  const removedEntry = state.events.find((entry) => entry.id === request.params.id);
+  const auditLog = appendAuditRecord(state.auditLog, request, 'holiday_deleted', {
+    entryId: removedEntry.id,
+    title: removedEntry.title,
+  });
+  await saveAcademicCalendarState({ ...state, events, auditLog });
+  broadcastCalendarUpdate();
+  response.status(204).end();
+});
+
+router.put('/attendance-settings', ensurePostgres, requireRole('admin'), async (request, response) => {
+  const state = await getAcademicCalendarState();
+  const today = todayInAttendanceTimezone();
+  const nextSettings = {};
+  const errors = [];
+
+  for (const [key, label] of [['students', 'Student'], ['teachers', 'Teacher']]) {
+    const incoming = request.body?.[key] || {};
+    const current = state.attendanceSettings[key];
+    if (typeof incoming !== 'object' || Array.isArray(incoming)) {
+      errors.push(`${label} attendance settings must be an object.`);
+      continue;
     }
-  } else {
-    storageFields = {
-      storage: 'postgres',
-      publicId: '',
-      resourceType: '',
-      fileData: file.buffer,
+    const sessionStart = incoming.sessionStart !== undefined
+      ? String(incoming.sessionStart || '').trim()
+      : current.sessionStart;
+    const sessionEnd = incoming.sessionEnd !== undefined
+      ? String(incoming.sessionEnd || '').trim()
+      : current.sessionEnd;
+
+    if ((sessionStart && !isValidDate(sessionStart)) || (sessionEnd && !isValidDate(sessionEnd))) {
+      errors.push(`${label} session dates must use YYYY-MM-DD format.`);
+      continue;
+    }
+    if (
+      current.sessionStart &&
+      current.sessionStart <= today &&
+      sessionStart !== current.sessionStart
+    ) {
+      errors.push(`${label} session start can no longer be changed because it has already begun.`);
+    }
+    if (sessionStart && sessionEnd && sessionEnd < sessionStart) {
+      errors.push(`${label} session end must be on or after its start date.`);
+    }
+    if (
+      incoming.weeklyOffDays !== undefined &&
+      (!Array.isArray(incoming.weeklyOffDays) ||
+        incoming.weeklyOffDays.some((day) => !Number.isInteger(day) || !WEEKDAYS.has(day)))
+    ) {
+      errors.push(`${label} weekly-off days must be weekdays from Sunday (0) to Saturday (6).`);
+    }
+
+    nextSettings[key] = {
+      sessionStart,
+      sessionEnd,
+      weeklyOffDays: incoming.weeklyOffDays !== undefined
+        ? normalizeWeekdays(incoming.weeklyOffDays)
+        : current.weeklyOffDays,
     };
   }
 
-  // Best-effort cleanup of any previously stored calendar asset before we
-  // drop the old records (only one calendar is ever kept).
-  const previous = await AcademicCalendar.find({
-    storage: { $in: ['cloudinary', 'postgres'] },
-    publicId: { $ne: '' },
-  })
-    .select('publicId resourceType');
-  await AcademicCalendar.deleteMany({});
-  for (const old of previous) {
-    if (old.publicId) {
-      await deleteAsset(old.publicId, old.resourceType || 'raw');
-    }
+  if (errors.length) {
+    response.status(400).json({ message: errors.join(' ') });
+    return;
   }
 
-  const calendar = await AcademicCalendar.create({
-    name: file.originalname,
-    size: file.size,
-    type: mimeType,
-    ...storageFields,
-    uploadedBy: request.body.uploadedBy || 'Admin',
+  const auditLog = appendAuditRecord(state.auditLog, request, 'attendance_settings_updated', {
+    attendanceSettings: nextSettings,
   });
-
-  emitRealtimeEvent('era-phase-academic-calendar-updated');
-
-  // Notify all students and all teachers that a new calendar is published. Non-blocking.
-  createNotification({
-    title: 'Academic Calendar Updated',
-    description: 'A new academic calendar has been published.',
-    type: 'calendar',
-    linkPage: 'Academic Calendar',
-    recipientRole: 'student',
-    recipientClassName: '',
-  }).catch(() => {});
-  createNotification({
-    title: 'Academic Calendar Updated',
-    description: 'A new academic calendar has been published.',
-    type: 'calendar',
-    linkPage: 'Academic Calendar',
-    recipientRole: 'teacher',
-    recipientClassName: '',
-  }).catch(() => {});
-
-  response.status(201).json(toCalendarPayload(calendar));
+  await saveAcademicCalendarState({ ...state, attendanceSettings: nextSettings, auditLog });
+  broadcastCalendarUpdate();
+  response.json({ attendanceSettings: nextSettings });
 });
 
-router.delete('/', ensurePostgres, requireRole('admin', 'clerk'), async (_request, response) => {
-  // Remove any external-file assets alongside the PostgreSQL records.
-  const previous = await AcademicCalendar.find({
-    storage: { $in: ['cloudinary', 'postgres'] },
-    publicId: { $ne: '' },
-  })
-    .select('publicId resourceType');
-  await AcademicCalendar.deleteMany({});
-  for (const old of previous) {
-    if (old.publicId) {
-      await deleteAsset(old.publicId, old.resourceType || 'raw');
-    }
-  }
-  emitRealtimeEvent('era-phase-academic-calendar-updated');
-  response.json({ message: 'Academic calendar PDF removed.' });
+router.get('/audit', ensurePostgres, requireRole('admin'), async (_request, response) => {
+  const { auditLog } = await getAcademicCalendarState();
+  response.json({ auditLog });
 });
 
 export default router;

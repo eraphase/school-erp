@@ -8,6 +8,11 @@ import { syncIdentityUsersFromState } from '../utils/identity.js';
 import { promoteStudentRoster } from '../utils/academicSessionPromotion.js';
 import { requireOnlineDesktopLicense } from '../utils/desktopLicense.js';
 import { getSubscriptionAccess } from '../utils/subscriptionAccessRules.js';
+import {
+  ACADEMIC_CALENDAR_NAMESPACE,
+  createNextAcademicCalendarState,
+  getAcademicCalendarState,
+} from '../utils/academicCalendarState.js';
 
 const router = express.Router();
 const sessionNameLimit = 60;
@@ -252,6 +257,7 @@ router.post('/next', requireSessionManager, async (request, response, next) => {
       error.statusCode = 409;
       throw error;
     }
+    const nextCalendarState = createNextAcademicCalendarState(await getAcademicCalendarState());
 
     const targetPool = getScopedPostgresPool(schoolId, newSessionId);
 
@@ -273,6 +279,10 @@ router.post('/next', requireSessionManager, async (request, response, next) => {
               : record.value,
           });
         }
+        await ModuleState.create({
+          namespace: ACADEMIC_CALENDAR_NAMESPACE,
+          value: nextCalendarState,
+        });
       },
       schoolId
     );
@@ -320,18 +330,21 @@ router.post('/next', requireSessionManager, async (request, response, next) => {
         createdAt: new Date().toISOString(),
       },
       carriedForward: carriedState.length,
+      carriedDefaultCalendarEvents: nextCalendarState.events.length,
       promotedStudents: promotion.promotedCount,
       repeatedStudents: promotion.repeatedCount,
       graduatedStudents: promotion.graduatedCount,
       warning: identitySyncWarning,
-      message: 'Next session created. Student classes were advanced automatically; Repeat Class flags were cleared.',
+      message: 'Next session is active. Student classes were advanced, weekly offs were carried forward, session dates were reset, and only default calendar events were retained.',
     });
   } catch (error) {
     if (createdSession) {
       try {
         await runWithPostgresPool(
           getScopedPostgresPool(schoolId, newSessionId),
-          () => ModuleState.deleteMany({ namespace: { $in: carryForwardNamespaces } }),
+          () => ModuleState.deleteMany({
+            namespace: { $in: [...carryForwardNamespaces, ACADEMIC_CALENDAR_NAMESPACE] },
+          }),
           schoolId
         );
         await getControlPostgresPool().query(

@@ -9,6 +9,11 @@ import { isPostgresConnected } from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { createNotification } from '../utils/notify.js';
+import {
+  getAcademicCalendarState,
+  getAttendanceCalendarSettings,
+  isCalendarAttendanceOffDay,
+} from '../utils/academicCalendarState.js';
 
 const router = express.Router();
 const STUDENTS_NAMESPACE = 'admin-student-management-students';
@@ -106,48 +111,16 @@ const resolveStatus = (setting = {}, scannedAt = new Date()) => {
   return 'closed';
 };
 
-const getSettings = () =>
-  AttendanceSetting.findOneAndUpdate(
+const getSettings = async () => {
+  const [setting, calendarState] = await Promise.all([
+    AttendanceSetting.findOneAndUpdate(
     { key: 'default' },
     { $setOnInsert: { key: 'default' } },
     { new: true, upsert: true, setDefaultsOnInsert: true }
-  ).lean();
-
-// Returns true when `dateKey` (YYYY-MM-DD) is a holiday / off day for the given
-// group ('student' | 'teacher'), because it is outside the group's session
-// range, falls on a recurring weekly-off weekday, or matches a declared off day
-// whose scope covers the group. Weekday is computed in local time.
-const isOffDay = (dateKey, group, setting = {}) => {
-  const key = clean(dateKey);
-  if (!key) return false;
-
-  const sessionStart = clean(
-    group === 'teacher' ? setting.teacherSessionStart : setting.studentSessionStart
-  );
-  const sessionEnd = clean(
-    group === 'teacher' ? setting.teacherSessionEnd : setting.studentSessionEnd
-  );
-  if (sessionStart && key < sessionStart) return true;
-  // Older settings may contain an end date before the start date. Ignore that
-  // invalid end boundary so it cannot incorrectly close the active session.
-  if (sessionEnd && (!sessionStart || sessionEnd >= sessionStart) && key > sessionEnd) return true;
-
-  const weeklyOffDays = Array.isArray(
-    group === 'teacher' ? setting.teacherWeeklyOffDays : setting.studentWeeklyOffDays
-  )
-    ? group === 'teacher'
-      ? setting.teacherWeeklyOffDays
-      : setting.studentWeeklyOffDays
-    : [];
-  const weekday = new Date(`${key}T00:00:00.000Z`).getUTCDay();
-  if (weeklyOffDays.map(Number).includes(weekday)) return true;
-
-  const offDays = Array.isArray(setting.offDays) ? setting.offDays : [];
-  return offDays.some(
-    (entry) =>
-      clean(entry?.date) === key &&
-      (entry?.scope === 'both' || entry?.scope === group)
-  );
+    ).lean(),
+    getAcademicCalendarState(),
+  ]);
+  return { ...setting, ...getAttendanceCalendarSettings(calendarState) };
 };
 
 const validateAttendanceExecution = async (request, response, next) => {
@@ -401,95 +374,7 @@ router.get('/settings', requireRole('admin', 'clerk', 'teacher', 'employee'), as
   response.json(await getSettings());
 });
 
-// Normalizes an incoming set of weekday numbers (0=Sun..6=Sat), dropping
-// anything out of range or non-numeric and de-duplicating.
-const normalizeWeeklyOffDays = (value) => {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set();
-  for (const item of value) {
-    const day = Number(item);
-    if (Number.isInteger(day) && day >= 0 && day <= 6) seen.add(day);
-  }
-  return Array.from(seen).sort((a, b) => a - b);
-};
-
-// Normalizes declared off/holiday days to the stored shape.
-const normalizeOffDays = (value) => {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => {
-      const date = normalizeDateKey(entry?.date);
-      const scope = ['student', 'teacher', 'both'].includes(entry?.scope)
-        ? entry.scope
-        : 'both';
-      return { date, scope, reason: clean(entry?.reason) };
-    })
-    .filter((entry) => entry.date);
-};
-
-// A session START date may only be changed while the currently-saved value is
-// empty OR still in the future. Once it is today or past, it is locked.
-// Returns the value to persist, or a { locked } marker on an illegal change.
-const resolveSessionStart = (savedValue, incomingValue, today) => {
-  const saved = clean(savedValue);
-  const provided = incomingValue !== undefined && incomingValue !== null;
-  const incoming = normalizeDateKey(incomingValue);
-  const changed = provided && incoming !== saved;
-  const isLocked = Boolean(saved) && saved <= today;
-  if (changed && isLocked) return { locked: true, value: saved };
-  if (!provided) return { locked: false, value: saved };
-  return { locked: false, value: incoming };
-};
-
 router.put('/settings', requireRole('admin'), async (request, response) => {
-  const current = await getSettings();
-  const today = todayKey(current.timezone);
-
-  const studentStart = resolveSessionStart(
-    current.studentSessionStart,
-    request.body.studentSessionStart,
-    today
-  );
-  if (studentStart.locked) {
-    response.status(400).json({
-      message: 'The student session start date can no longer be changed because it has already begun.',
-    });
-    return;
-  }
-  const teacherStart = resolveSessionStart(
-    current.teacherSessionStart,
-    request.body.teacherSessionStart,
-    today
-  );
-  if (teacherStart.locked) {
-    response.status(400).json({
-      message: 'The teacher session start date can no longer be changed because it has already begun.',
-    });
-    return;
-  }
-
-  const studentEnd =
-    request.body.studentSessionEnd !== undefined
-      ? normalizeDateKey(request.body.studentSessionEnd)
-      : clean(current.studentSessionEnd);
-  if (studentStart.value && studentEnd && studentEnd < studentStart.value) {
-    response.status(400).json({
-      message: 'Student session end date must be on or after its start date.',
-    });
-    return;
-  }
-
-  const teacherEnd =
-    request.body.teacherSessionEnd !== undefined
-      ? normalizeDateKey(request.body.teacherSessionEnd)
-      : clean(current.teacherSessionEnd);
-  if (teacherStart.value && teacherEnd && teacherEnd < teacherStart.value) {
-    response.status(400).json({
-      message: 'Teacher session end date must be on or after its start date.',
-    });
-    return;
-  }
-
   const setting = await AttendanceSetting.findOneAndUpdate(
     { key: 'default' },
     {
@@ -504,29 +389,14 @@ router.put('/settings', requireRole('admin'), async (request, response) => {
       geofenceRadiusMeters: Math.max(25, Number(request.body.geofenceRadiusMeters) || 100),
       authorizedWifiBssid: normalizeBssid(request.body.authorizedWifiBssid),
       enforceReceptionQr: request.body.enforceReceptionQr === true,
-      studentSessionStart: studentStart.value,
-      studentSessionEnd: studentEnd,
-      teacherSessionStart: teacherStart.value,
-      teacherSessionEnd: teacherEnd,
-      studentWeeklyOffDays:
-        request.body.studentWeeklyOffDays !== undefined
-          ? normalizeWeeklyOffDays(request.body.studentWeeklyOffDays)
-          : normalizeWeeklyOffDays(current.studentWeeklyOffDays),
-      teacherWeeklyOffDays:
-        request.body.teacherWeeklyOffDays !== undefined
-          ? normalizeWeeklyOffDays(request.body.teacherWeeklyOffDays)
-          : normalizeWeeklyOffDays(current.teacherWeeklyOffDays),
-      offDays:
-        request.body.offDays !== undefined
-          ? normalizeOffDays(request.body.offDays)
-          : normalizeOffDays(current.offDays),
       updatedBy: request.auth.username,
     },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
 
   emitRealtimeEvent(eventName);
-  response.json(setting);
+  const calendarSettings = getAttendanceCalendarSettings(await getAcademicCalendarState());
+  response.json({ ...setting.toObject(), ...calendarSettings });
 });
 
 router.get('/directory', requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
@@ -610,6 +480,15 @@ router.post('/scan', requireRole('admin', 'clerk', 'teacher'), validateAttendanc
     return;
   }
 
+  const attendanceDate = clean(request.body.attendanceDate) || todayKey(setting.timezone);
+  const group = person.entityType === 'student' ? 'student' : 'teacher';
+  if (isCalendarAttendanceOffDay(attendanceDate, group, setting)) {
+    response.status(409).json({
+      message: `Attendance is closed for this ${group} group on ${attendanceDate}.`,
+    });
+    return;
+  }
+
   const scannedAt = request.serverTimestamp || new Date();
   const requestedStatus = clean(request.body.status).toLowerCase();
   const resolvedStatus = ['manual', 'absent', 'present', 'half-day'].includes(requestedStatus)
@@ -628,6 +507,7 @@ router.post('/scan', requireRole('admin', 'clerk', 'teacher'), validateAttendanc
     person,
     {
       ...request.body,
+      attendanceDate,
       source,
       recordedBy: request.auth.username,
       geofenceDistanceMeters: request.geofenceDistanceMeters,
@@ -657,7 +537,7 @@ router.post('/clock', requireRole('admin', 'clerk', 'teacher', 'employee'), vali
   const action = clean(request.body.action || 'clock-in').toLowerCase();
   const setting = request.attendanceSetting || (await getSettings());
 
-  if (isOffDay(todayKey(setting.timezone), 'teacher', setting)) {
+  if (isCalendarAttendanceOffDay(todayKey(setting.timezone), 'teacher', setting)) {
     response.status(409).json({ message: 'Today is a holiday. Attendance is closed.' });
     return;
   }
@@ -758,7 +638,7 @@ router.get('/my-clock-status', requireRole('admin', 'clerk', 'teacher', 'employe
 
   // A holiday / off day means there is nothing to clock — surface it so the
   // client can hide the clock-in action and skip counting the day.
-  if (isOffDay(attendanceDate, 'teacher', setting)) {
+  if (isCalendarAttendanceOffDay(attendanceDate, 'teacher', setting)) {
     response.json({
       clockedIn: false,
       clockedOut: false,
@@ -818,7 +698,7 @@ router.post('/students/batch', requireRole('admin', 'clerk', 'teacher'), async (
     }
   }
 
-  if (isOffDay(attendanceDate, 'student', setting)) {
+  if (isCalendarAttendanceOffDay(attendanceDate, 'student', setting)) {
     response.status(409).json({
       message: 'This day is a declared holiday / off day. Student attendance is closed for this date.',
     });
@@ -1112,7 +992,7 @@ router.get('/staff-report', requireRole('admin', 'clerk'), async (request, respo
       });
 
       let status;
-      if (isOffDay(dateKey, 'teacher', setting)) {
+      if (isCalendarAttendanceOffDay(dateKey, 'teacher', setting)) {
         // Declared / recurring holiday or outside the session — neither present
         // nor absent; excluded from every count below.
         status = 'off';
@@ -1210,7 +1090,7 @@ router.get('/overview', requireRole('admin', 'clerk', 'teacher'), async (request
     const group = entityType === 'student' ? 'student' : 'teacher';
     const people = directory.filter((item) => item.entityType === entityType);
     // Whole group is off on this date — count nobody present or absent.
-    if (isOffDay(date, group, settings)) {
+    if (isCalendarAttendanceOffDay(date, group, settings)) {
       return { total: 0, present: 0, absent: 0, late: 0, pending: 0, off: true };
     }
     const isStaff = group === 'teacher';
@@ -1245,8 +1125,8 @@ router.get('/overview', requireRole('admin', 'clerk', 'teacher'), async (request
   response.json({
     date,
     settings,
-    isStudentOffDay: isOffDay(date, 'student', settings),
-    isTeacherOffDay: isOffDay(date, 'teacher', settings),
+    isStudentOffDay: isCalendarAttendanceOffDay(date, 'student', settings),
+    isTeacherOffDay: isCalendarAttendanceOffDay(date, 'teacher', settings),
     counts,
     roleSummary: {
       clerk: buildCountsForType('clerk'),

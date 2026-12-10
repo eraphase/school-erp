@@ -127,7 +127,7 @@ export async function fetchModuleData(moduleName, user) {
   let config = getModuleConfig(moduleName);
   const scoped = scopedParams(user);
   if (user?.role === "employee" && config.title === "Academic Calendar") {
-    config = { ...config, endpoint: "/academic-calendar/latest", extractor: (payload) => payload ? [payload] : [] };
+    config = { ...config, endpoint: "/academic-calendar", extractor: (payload) => payload?.events || [] };
   }
   if (user?.role === "employee" && config.title === "Payroll") {
     config = { ...config, endpoint: "/payroll/me", extractor: (payload) => payload?.staff ? [payload.staff] : [] };
