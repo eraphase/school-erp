@@ -48,10 +48,8 @@ export const clerkModules = [
     color: "#3B82F6",
     subItems: [
       { title: "Exam Creation", icon: "create-outline" },
-      { title: "Paper Creation", icon: "document-outline" },
-      { title: "Paper Analysis", icon: "analytics-outline" },
-      { title: "Paper Selected", icon: "checkmark-circle-outline" },
-      { title: "Marks Management", icon: "bar-chart-outline" }
+      { title: "Marks Management", icon: "bar-chart-outline" },
+      { title: "Green Sheet", icon: "clipboard-outline" }
     ]
   },
   { title: "Id Card", icon: "card-outline", color: "#06B6D4" },
@@ -59,7 +57,7 @@ export const clerkModules = [
   { title: "Meetings", icon: "videocam-outline", color: "#3B82F6" },
   { title: "Timetable", icon: "calendar-clear-outline", color: "#0F766E" },
   { title: "Notices", icon: "notifications-outline", color: "#F59E0B" },
-  { title: "Profile", icon: "person-circle-outline", color: "#7C3AED" },
+  { title: "Profile", icon: "person-circle-outline", color: "#2563EB" },
   { title: "My Salary", icon: "cash-outline", color: "#059669" },
   { title: "Vault", icon: "lock-closed-outline", color: "#10B981" },
   { title: "Subject Management", icon: "book-outline", color: "#4F46E5" },

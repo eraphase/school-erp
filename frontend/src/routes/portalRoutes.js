@@ -24,6 +24,7 @@ const FinancePayrollWorkspace = lazyPage('../pages/Admin/FinancePayrollWorkspace
 const FinancePayrollPage = (view) => () => createElement(FinancePayrollWorkspace, { view });
 const PayrollManagement = lazyPage('../pages/Admin/PayrollManagement');
 const StudentCertificatePage = lazyPage('../pages/common/StudentCertificate');
+const GreenSheetPage = lazyPage('../pages/common/GreenSheet');
 const TransferCertificatePage = () =>
   createElement(StudentCertificatePage, { type: 'transfer' });
 const StudyCertificatePage = () =>
@@ -80,6 +81,7 @@ export const portalRoutes = {
       'Exam Creation': lazyPage('../pages/Admin/Examinations'),
       'Report Card Management': lazyPage('../pages/Admin/Examinations'),
       'Marks Management': lazyPage('../pages/Admin/Examinations'),
+      'Green Sheet': GreenSheetPage,
       'Finance Dashboard': FinancePayrollPage('dashboard'),
       'Manual Finance': lazyPage('../pages/Admin/Finance'),
       'Manual Payroll': lazyPage('../pages/Admin/Payroll'),
@@ -139,6 +141,7 @@ export const portalRoutes = {
       Examinations: lazyPage('../pages/Clerk/Examinations'),
       'Exam Creation': lazyPage('../pages/Clerk/Examinations'),
       'Marks Management': lazyPage('../pages/Clerk/Examinations'),
+      'Green Sheet': GreenSheetPage,
       'Id Card': lazyPage('../pages/Clerk/IdCard'),
       'Transfer Certificate': TransferCertificatePage,
       'Study Certificate': StudyCertificatePage,
@@ -201,6 +204,7 @@ export const portalRoutes = {
       Events: lazyPage('../pages/Teacher/Events'),
       Examinations: lazyPage('../pages/Teacher/Examinations'),
       'Marks Management': lazyPage('../pages/Teacher/Examinations'),
+      'Green Sheet': GreenSheetPage,
       'Id Card': lazyPage('../pages/Teacher/IdCard'),
       'Leave Requests': lazyPage('../pages/Teacher/LeaveRequests'),
       Meetings: lazyPage('../pages/Teacher/Meetings'),

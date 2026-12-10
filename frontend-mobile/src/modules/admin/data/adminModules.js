@@ -25,7 +25,7 @@ export const adminModules = [
   {
     title: "Clerk Desk",
     icon: "id-card-outline",
-    color: "#8B5CF6",
+    color: "#2563EB",
     subItems: [
       { title: "Clerk Management", icon: "people-outline" }
     ]
@@ -38,11 +38,9 @@ export const adminModules = [
     color: "#3B82F6",
     subItems: [
       { title: "Exam Creation", icon: "create-outline" },
-      { title: "Paper Creation", icon: "document-outline" },
-      { title: "Paper Analysis", icon: "analytics-outline" },
-      { title: "Paper Selected", icon: "checkmark-circle-outline" },
       { title: "Report Card Management...", icon: "ribbon-outline" },
-      { title: "Marks Management", icon: "bar-chart-outline" }
+      { title: "Marks Management", icon: "bar-chart-outline" },
+      { title: "Green Sheet", icon: "clipboard-outline" }
     ]
   },
   { title: "AI Assistant", icon: "sparkles-outline", color: "#2563EB" },
@@ -62,7 +60,7 @@ export const adminModules = [
   { title: "Leave Requests", icon: "airplane-outline", color: "#F97316" },
   { title: "Meetings", icon: "videocam-outline", color: "#3B82F6" },
   { title: "Notices", icon: "notifications-outline", color: "#F59E0B" },
-  { title: "Profile", icon: "person-circle-outline", color: "#7C3AED" },
+  { title: "Profile", icon: "person-circle-outline", color: "#2563EB" },
   {
     title: "Student Desk",
     icon: "school-outline",
@@ -73,7 +71,7 @@ export const adminModules = [
       { title: "Sibling Assigning", icon: "people-circle-outline" }
     ]
   },
-  { title: "Users Management", icon: "people-circle-outline", color: "#8B5CF6" },
+  { title: "Users Management", icon: "people-circle-outline", color: "#2563EB" },
   { title: "Vault", icon: "lock-closed-outline", color: "#10B981" },
   { title: "Subject Management", icon: "book-outline", color: "#4F46E5" },
   { title: "Certification", icon: "ribbon-outline", color: "#EAB308" },

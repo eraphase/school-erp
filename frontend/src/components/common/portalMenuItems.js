@@ -97,6 +97,7 @@ export const clerkMenuItems = [
     subItems: [
       { name: 'Exam Creation', icon: Plus },
       { name: 'Marks Management', icon: BarChart3 },
+      { name: 'Green Sheet', icon: ClipboardCheck },
     ],
   },
   { name: 'Id Card', icon: IdCard },
@@ -152,6 +153,7 @@ export const teacherMenuItems = [
     hasSub: true,
     subItems: [
       { name: 'Marks Management', icon: BarChart3 },
+      { name: 'Green Sheet', icon: ClipboardCheck },
     ],
   },
   { name: 'Id Card', icon: IdCard },

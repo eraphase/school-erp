@@ -1,6 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import ExaminationState from '../models/ExaminationState.js';
+import ModuleState from '../models/ModuleState.js';
 import BoardResultFile from '../models/BoardResultFile.js';
 import BoardExamAccess from '../models/BoardExamAccess.js';
 import BoardTimetableFile from '../models/BoardTimetableFile.js';
@@ -77,6 +78,7 @@ const EMPTY_EXAMINATION_STATE = {
   papers: [],
   schedules: [],
   marks: [],
+  greenSheets: [],
   deliveries: [],
   boardClasses: [],
   boardResults: [],
@@ -106,6 +108,7 @@ const normalizeState = (state = {}) => ({
   papers: Array.isArray(state.papers) ? state.papers : [],
   schedules: Array.isArray(state.schedules) ? state.schedules : [],
   marks: Array.isArray(state.marks) ? state.marks : [],
+  greenSheets: Array.isArray(state.greenSheets) ? state.greenSheets : [],
   deliveries: Array.isArray(state.deliveries) ? state.deliveries : [],
   boardClasses: Array.isArray(state.boardClasses) ? state.boardClasses : [],
   boardResults: Array.isArray(state.boardResults) ? state.boardResults : [],
@@ -286,17 +289,26 @@ const notifyExamStateChanges = async (prevState, nextState) => {
 
 router.put('/state', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
   const submittedState = normalizeState(request.body.state);
+  if (!Array.isArray(request.body.state?.greenSheets)) {
+    submittedState.greenSheets = [];
+  }
 
   // Snapshot the previous state so we can detect newly-entered marks / schedules.
   const existing = await ExaminationState.findOne().sort({ updatedAt: -1 });
   const prevState = existing ? normalizeState(existing.state) : { ...EMPTY_EXAMINATION_STATE };
   const allowedFields = employeeExamFields[request.designationPermissionPage];
-  const nextState = request.auth?.role === 'employee' && allowedFields
+  let nextState = request.auth?.role === 'employee' && allowedFields
     ? {
         ...prevState,
         ...Object.fromEntries(allowedFields.map((field) => [field, submittedState[field]])),
       }
     : submittedState;
+  nextState = {
+    ...nextState,
+    greenSheets: Array.isArray(request.body.state?.greenSheets)
+      ? submittedState.greenSheets
+      : prevState.greenSheets,
+  };
 
   const record = await ExaminationState.findOneAndUpdate(
     {},
@@ -322,6 +334,233 @@ router.put('/state', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), a
 
   emitRealtimeEvent('era-phase-erp-examination-updated');
   response.json(normalizeState(record.state));
+});
+
+// ---------------------------------------------------------------------------
+// Green Sheet workflow
+// released -> draft/returned -> submitted -> approved -> synced
+// ---------------------------------------------------------------------------
+
+const cleanText = (value = '') => String(value || '').trim();
+
+const loadExaminationState = async () => {
+  const record = await ExaminationState.findOne().sort({ updatedAt: -1 });
+  return {
+    record,
+    state: record ? normalizeState(record.state) : { ...EMPTY_EXAMINATION_STATE },
+  };
+};
+
+const saveExaminationState = async (record, state, updatedBy = '') => {
+  if (record) {
+    record.state = state;
+    record.updatedBy = updatedBy;
+    await record.save();
+    return record;
+  }
+  return ExaminationState.create({ state, updatedBy });
+};
+
+router.get('/green-sheets', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+  const { state } = await loadExaminationState();
+  const sheets = state.greenSheets || [];
+  const visible = request.auth.role === 'teacher'
+    ? sheets.filter((sheet) => sheet.teacherUsername === request.auth.username)
+    : sheets;
+  response.json({ greenSheets: visible });
+});
+
+router.post('/green-sheets/release', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
+  const examId = cleanText(request.body.examId);
+  const className = cleanText(request.body.className);
+  const section = cleanText(request.body.section);
+  const subject = cleanText(request.body.subject);
+  const teacherUsername = cleanText(request.body.teacherUsername).toUpperCase();
+  const teacherName = cleanText(request.body.teacherName);
+  const maxMarks = Number(request.body.maxMarks);
+
+  if (!examId || !className || !subject || !teacherUsername || !Number.isFinite(maxMarks) || maxMarks <= 0) {
+    response.status(400).json({
+      message: 'Exam, class, subject, teacher, and a valid maximum marks value are required.',
+    });
+    return;
+  }
+
+  const { record, state } = await loadExaminationState();
+  if (!state.exams.some((exam) => exam.id === examId)) {
+    response.status(404).json({ message: 'Examination not found.' });
+    return;
+  }
+
+  const existing = state.greenSheets.find((sheet) =>
+    sheet.examId === examId &&
+    sheet.className === className &&
+    sheet.section === section &&
+    sheet.subject === subject
+  );
+  if (existing) {
+    response.status(409).json({ message: 'A Green Sheet is already released for this exam/class/section/subject.', greenSheet: existing });
+    return;
+  }
+
+  const studentRecord = await ModuleState.findOne({ namespace: 'admin-student-management-students' }).lean();
+  const students = Array.isArray(studentRecord?.value) ? studentRecord.value : [];
+  const rows = students
+    .filter((student) => (student.className || student.class || '') === className)
+    .filter((student) => !section || (student.section || 'A') === section)
+    .map((student, index) => ({
+      studentId: student.id || student.admissionNumber || `student-${index + 1}`,
+      admissionNumber: student.admissionNumber || student.id || '',
+      studentName: student.displayName || student.name || `Student ${index + 1}`,
+      section: student.section || section || 'A',
+      rollNo: student.rollNo || index + 1,
+      marks: '',
+      remark: '',
+    }));
+
+  const now = nowIso();
+  const sheet = {
+    id: `GS-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
+    examId,
+    className,
+    section: section || 'All',
+    subject,
+    teacherUsername,
+    teacherName,
+    maxMarks,
+    status: 'released',
+    rows,
+    createdBy: request.auth.username,
+    updatedBy: request.auth.username,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const nextState = { ...state, greenSheets: [...state.greenSheets, sheet] };
+  await saveExaminationState(record, nextState, request.auth.username);
+  broadcastExaminationsUpdated();
+  response.status(201).json({ greenSheet: sheet });
+});
+
+router.patch('/green-sheets/:id', ensurePostgres, requireRole('admin', 'clerk', 'teacher'), async (request, response) => {
+  const action = cleanText(request.body.action).toLowerCase();
+  const { record, state } = await loadExaminationState();
+  const index = state.greenSheets.findIndex((sheet) => sheet.id === request.params.id);
+  if (index === -1) {
+    response.status(404).json({ message: 'Green Sheet not found.' });
+    return;
+  }
+
+  const sheet = state.greenSheets[index];
+  const isReviewer = ['admin', 'clerk'].includes(request.auth.role);
+  const isAssignedTeacher = request.auth.role === 'teacher' && sheet.teacherUsername === request.auth.username;
+
+  if (!isReviewer && !isAssignedTeacher) {
+    response.status(403).json({ message: 'You are not assigned to this Green Sheet.' });
+    return;
+  }
+
+  if (['save-draft', 'submit'].includes(action)) {
+    if (!isAssignedTeacher) {
+      response.status(403).json({ message: 'Only the assigned teacher can edit this Green Sheet.' });
+      return;
+    }
+    if (!['released', 'returned', 'draft'].includes(sheet.status) && action === 'save-draft') {
+      response.status(409).json({ message: 'This Green Sheet can no longer be edited.' });
+      return;
+    }
+    if (!['released', 'returned', 'draft'].includes(sheet.status) && action === 'submit') {
+      response.status(409).json({ message: 'This Green Sheet is not editable.' });
+      return;
+    }
+    const submittedRows = Array.isArray(request.body.rows) ? request.body.rows : sheet.rows;
+    const normalizedRows = submittedRows.map((row) => {
+      const rawMarks = row.marks === '' || row.marks === null || row.marks === undefined ? '' : Number(row.marks);
+      if (rawMarks !== '' && (!Number.isFinite(rawMarks) || rawMarks < 0 || rawMarks > Number(sheet.maxMarks))) {
+        response.status(400).json({ message: `Marks must be between 0 and ${sheet.maxMarks}.` });
+        return null;
+      }
+      return { ...row, marks: rawMarks };
+    });
+    if (normalizedRows.includes(null)) return;
+    sheet.rows = normalizedRows;
+    sheet.status = action === 'submit' ? 'submitted' : 'draft';
+    sheet.submittedAt = action === 'submit' ? nowIso() : sheet.submittedAt || '';
+  } else if (action === 'approve') {
+    if (!isReviewer) {
+      response.status(403).json({ message: 'Only admin or clerk can approve Green Sheets.' });
+      return;
+    }
+    if (sheet.status !== 'submitted') {
+      response.status(409).json({ message: 'Only submitted Green Sheets can be approved.' });
+      return;
+    }
+    sheet.status = 'approved';
+    sheet.reviewedBy = request.auth.username;
+    sheet.approvedAt = nowIso();
+  } else if (action === 'return') {
+    if (!isReviewer) {
+      response.status(403).json({ message: 'Only admin or clerk can return Green Sheets.' });
+      return;
+    }
+    const reason = cleanText(request.body.reason);
+    if (!reason) {
+      response.status(400).json({ message: 'A correction reason is required.' });
+      return;
+    }
+    sheet.status = 'returned';
+    sheet.returnReason = reason;
+    sheet.reviewedBy = request.auth.username;
+    sheet.returnedAt = nowIso();
+  } else if (action === 'sync') {
+    if (!isReviewer) {
+      response.status(403).json({ message: 'Only admin or clerk can sync approved marks.' });
+      return;
+    }
+    if (sheet.status !== 'approved') {
+      response.status(409).json({ message: 'Only approved Green Sheets can be synced.' });
+      return;
+    }
+    const exam = state.exams.find((item) => item.id === sheet.examId);
+    const markRecord = {
+      id: `marks-${sheet.id}`,
+      examId: sheet.examId,
+      examName: exam?.name || '',
+      className: sheet.className,
+      section: sheet.section,
+      subject: sheet.subject,
+      maxMarks: sheet.maxMarks,
+      teacherName: sheet.teacherName,
+      teacherUsername: sheet.teacherUsername,
+      greenSheetId: sheet.id,
+      status: 'approved',
+      submittedAt: sheet.submittedAt || '',
+      approvedAt: sheet.approvedAt || '',
+      updatedAt: nowIso(),
+      rows: sheet.rows.map((row) => ({
+        ...row,
+        marks: row.marks === '' ? null : Number(row.marks),
+      })),
+    };
+    const markIndex = state.marks.findIndex((record) =>
+      record.greenSheetId === sheet.id ||
+      (record.examId === sheet.examId && record.className === sheet.className && record.subject === sheet.subject)
+    );
+    if (markIndex >= 0) state.marks[markIndex] = markRecord;
+    else state.marks.push(markRecord);
+    sheet.status = 'synced';
+    sheet.syncedAt = nowIso();
+    sheet.syncedBy = request.auth.username;
+  } else {
+    response.status(400).json({ message: 'Unsupported Green Sheet action.' });
+    return;
+  }
+
+  sheet.updatedAt = nowIso();
+  sheet.updatedBy = request.auth.username;
+  state.greenSheets[index] = sheet;
+  await saveExaminationState(record, state, request.auth.username);
+  broadcastExaminationsUpdated();
+  response.json({ greenSheet: sheet });
 });
 
 // -----------------------------------------------------------------------------

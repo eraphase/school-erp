@@ -10,15 +10,15 @@ export const teacherModules = [
     icon: "reader-outline",
     color: "#3B82F6",
     subItems: [
-      { title: "Paper Analysis", icon: "analytics-outline" },
-      { title: "Marks Management", icon: "bar-chart-outline" }
+      { title: "Marks Management", icon: "bar-chart-outline" },
+      { title: "Green Sheet", icon: "clipboard-outline" }
     ]
   },
   { title: "Id Card", icon: "card-outline", color: "#06B6D4" },
   { title: "Leave Requests", icon: "airplane-outline", color: "#F97316" },
   { title: "Meetings", icon: "videocam-outline", color: "#3B82F6" },
   { title: "Notices", icon: "notifications-outline", color: "#F59E0B" },
-  { title: "Profile", icon: "person-circle-outline", color: "#7C3AED" },
+  { title: "Profile", icon: "person-circle-outline", color: "#2563EB" },
   { title: "My Salary", icon: "cash-outline", color: "#059669" },
   { title: "Vault", icon: "lock-closed-outline", color: "#10B981" },
   { title: "Certification", icon: "ribbon-outline", color: "#EAB308" },
