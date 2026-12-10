@@ -45,7 +45,7 @@ export const adminModules = [
       { title: "Marks Management", icon: "bar-chart-outline" }
     ]
   },
-  { title: "Feature Page", icon: "star-outline", color: "#EC4899" },
+  { title: "AI Assistant", icon: "sparkles-outline", color: "#2563EB" },
   { title: "Finance", icon: "wallet-outline", color: "#F59E0B" },
   { title: "Payroll", icon: "cash-outline", color: "#059669" },
   { title: "Timetable", icon: "calendar-clear-outline", color: "#0F766E" },

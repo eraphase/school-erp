@@ -11,19 +11,16 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import { useAuth } from "../../../auth/AuthContext";
 
 const colors = {
   blue: "#3737D9",
-  blueDark: "#2525B8",
-  violet: "#7777ED",
   ink: "#24243A",
   muted: "#85859A",
   line: "#E9E9F1",
-  canvas: "#F0F1FB",
+  canvas: "#FFFFFF",
   white: "#FFFFFF",
 };
 
@@ -31,13 +28,19 @@ export default function LoginScreen() {
   const { login, loading } = useAuth();
   const { height } = useWindowDimensions();
   const [page, setPage] = useState("welcome");
+  const [schoolCode, setSchoolCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   async function handleLogin() {
+    if (!schoolCode.trim() || !username.trim() || !password) {
+      Alert.alert("Login Failed", "Enter your school code, user ID, and password.");
+      return;
+    }
+
     try {
-      await login(username.trim(), password);
+      await login(schoolCode.trim().toUpperCase(), username.trim(), password);
     } catch (error) {
       Alert.alert("Login Failed", error.message);
     }
@@ -45,9 +48,9 @@ export default function LoginScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}
       >
         <ScrollView
@@ -57,44 +60,14 @@ export default function LoginScreen() {
             paddingBottom: 22,
           }}
         >
-          <LinearGradient
-            colors={[colors.blue, colors.blueDark, colors.violet]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+          <View
             style={{
               height: Math.max(330, Math.min(height * 0.48, 410)),
               paddingTop: Platform.OS === "android" ? 48 : 64,
               paddingHorizontal: 28,
-              borderBottomLeftRadius: 38,
-              borderBottomRightRadius: 38,
-              overflow: "hidden",
+              backgroundColor: colors.canvas,
             }}
           >
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                width: 250,
-                height: 250,
-                borderRadius: 125,
-                top: -105,
-                right: -80,
-                backgroundColor: "rgba(255,255,255,0.09)",
-              }}
-            />
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                width: 190,
-                height: 190,
-                borderRadius: 95,
-                bottom: -95,
-                left: -68,
-                backgroundColor: "rgba(255,255,255,0.07)",
-              }}
-            />
-
             {page === "login" ? (
               <TouchableOpacity
                 onPress={() => setPage("welcome")}
@@ -107,12 +80,12 @@ export default function LoginScreen() {
                   borderRadius: 15,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: "rgba(255,255,255,0.15)",
+                  backgroundColor: colors.white,
                   borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.2)",
+                  borderColor: colors.line,
                 }}
               >
-                <Ionicons name="arrow-back" size={22} color={colors.white} />
+                <Ionicons name="arrow-back" size={22} color={colors.ink} />
               </TouchableOpacity>
             ) : (
               <View
@@ -121,12 +94,12 @@ export default function LoginScreen() {
                   paddingHorizontal: 13,
                   paddingVertical: 8,
                   borderRadius: 18,
-                  backgroundColor: "rgba(255,255,255,0.15)",
+                  backgroundColor: "#F8FAFC",
                   borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.18)",
+                  borderColor: colors.line,
                 }}
               >
-                <Text style={{ color: colors.white, fontSize: 10, fontWeight: "800", letterSpacing: 1.4 }}>
+                <Text style={{ color: colors.ink, fontSize: 10, fontWeight: "800", letterSpacing: 1.4 }}>
                   SCHOOL PORTAL
                 </Text>
               </View>
@@ -140,22 +113,22 @@ export default function LoginScreen() {
                   borderRadius: 32,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: "rgba(255,255,255,0.16)",
+                  backgroundColor: "#EFF6FF",
                   borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.3)",
+                  borderColor: "#DBEAFE",
                   transform: [{ rotate: "-5deg" }],
                 }}
               >
                 <Ionicons
                   name={page === "welcome" ? "school-outline" : "person-circle-outline"}
                   size={52}
-                  color={colors.white}
+                  color={colors.blue}
                 />
               </View>
               <Text
                 style={{
                   marginTop: 16,
-                  color: colors.white,
+                  color: colors.ink,
                   fontSize: 28,
                   fontWeight: "900",
                   letterSpacing: 1.2,
@@ -163,7 +136,7 @@ export default function LoginScreen() {
               >
                 ERA PHASE
               </Text>
-              <Text style={{ color: "rgba(255,255,255,0.78)", fontSize: 11, fontWeight: "700", letterSpacing: 3, marginTop: 5 }}>
+              <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "700", letterSpacing: 3, marginTop: 5 }}>
                 SCHOOL ERP
               </Text>
             </View>
@@ -173,7 +146,7 @@ export default function LoginScreen() {
                 position: "absolute",
                 bottom: 82,
                 alignSelf: "center",
-                color: "rgba(255,255,255,0.96)",
+                color: colors.muted,
                 fontSize: 17,
                 fontWeight: "800",
                 letterSpacing: 0.2,
@@ -181,7 +154,7 @@ export default function LoginScreen() {
             >
               {page === "welcome" ? "Learning starts here" : "Your school, in sync"}
             </Text>
-          </LinearGradient>
+          </View>
 
           <View
             style={{
@@ -206,6 +179,8 @@ export default function LoginScreen() {
               <WelcomePage onGetStarted={() => setPage("login")} />
             ) : (
               <LoginPage
+                schoolCode={schoolCode}
+                setSchoolCode={setSchoolCode}
                 username={username}
                 setUsername={setUsername}
                 password={password}
@@ -332,6 +307,8 @@ function WelcomePage({ onGetStarted }) {
 }
 
 function LoginPage({
+  schoolCode,
+  setSchoolCode,
   username,
   setUsername,
   password,
@@ -353,11 +330,20 @@ function LoginPage({
       </View>
 
       <InputField
-        label="Username"
+        label="School Code"
+        icon="school-outline"
+        placeholder="Enter your school code"
+        value={schoolCode}
+        onChangeText={(value) => setSchoolCode(value.toUpperCase())}
+        autoCapitalize="characters"
+        returnKeyType="next"
+      />
+      <InputField
+        label="User ID"
         icon="person-outline"
-        placeholder="Enter your username"
+        placeholder="Enter your user ID"
         value={username}
-        onChangeText={setUsername}
+        onChangeText={(value) => setUsername(value.toUpperCase())}
         autoCapitalize="characters"
         returnKeyType="next"
       />
@@ -413,7 +399,7 @@ function LoginPage({
         )}
       </TouchableOpacity>
       <Text style={{ color: colors.muted, fontSize: 11, textAlign: "center", marginTop: 17 }}>
-        Sign in with your ERA PHASE school account
+        Sign in with your school code and ERP account
       </Text>
     </View>
   );

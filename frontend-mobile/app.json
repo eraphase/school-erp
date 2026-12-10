@@ -18,6 +18,7 @@
     "android": {
       "package": "com.parvchaturvediofficial.mgpserpmobile",
       "googleServicesFile": "./google-services.json",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/logo-adaptive.png",
         "backgroundColor": "#eef2ff"
@@ -65,7 +66,14 @@
         }
       ],
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Era Phase ERP to listen to your questions.",
+          "speechRecognitionPermission": "Allow Era Phase ERP to convert your speech to text."
+        }
+      ]
     ]
   }
 }

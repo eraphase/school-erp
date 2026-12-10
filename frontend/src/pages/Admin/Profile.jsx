@@ -1,10 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, Mail, Shield, Calendar, Award, Building, Loader2, Save } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
 import ProfilePhotoUploader from '../../components/common/ProfilePhotoUploader';
 import { publishSessionUpdate } from '../../components/common/profileStore';
 
 const Profile = ({ session }) => {
+  const currentAdminName = String(session?.displayName || session?.username || '');
+  const [adminName, setAdminName] = useState(
+    () => currentAdminName
+  );
+  const [namePassword, setNamePassword] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [nameMessage, setNameMessage] = useState('');
+  const [isSavingName, setIsSavingName] = useState(false);
   const [usernameSuffix, setUsernameSuffix] = useState(
     () => String(session?.username || '').replace(/^ADM-/i, '')
   );
@@ -19,7 +27,7 @@ const Profile = ({ session }) => {
   const [isSavingSchoolCode, setIsSavingSchoolCode] = useState(false);
   const adminProfile = {
     id: session?.username || '',
-    name: session?.displayName || session?.username || '',
+    name: adminName,
     username: session?.username || '',
     email: session?.email || '',
     mobile: session?.mobile || '',
@@ -28,6 +36,31 @@ const Profile = ({ session }) => {
     department: session?.department || '',
     schoolCode: session?.schoolCode || '',
     schoolId: session?.schoolId || '',
+  };
+
+  useEffect(() => {
+    setAdminName(String(session?.displayName || session?.username || ''));
+  }, [session?.displayName, session?.username]);
+
+  const updateName = async (event) => {
+    event.preventDefault();
+    setNameError('');
+    setNameMessage('');
+    setIsSavingName(true);
+    try {
+      const updatedSession = await apiFetch('/auth/profile/name', {
+        method: 'PATCH',
+        body: JSON.stringify({ displayName: adminName.trim(), currentPassword: namePassword }),
+      });
+      const savedSession = publishSessionUpdate(updatedSession);
+      setAdminName(String(savedSession?.displayName || adminName.trim()));
+      setNamePassword('');
+      setNameMessage('Admin name updated successfully.');
+    } catch (error) {
+      setNameError(error.message || 'Admin name could not be updated.');
+    } finally {
+      setIsSavingName(false);
+    }
   };
 
   const updateUsername = async (event) => {
@@ -149,6 +182,45 @@ const Profile = ({ session }) => {
             <h5 className="text-[10px] uppercase tracking-wider text-slate-500 flex items-center gap-1.5 border-b border-slate-100/80 pb-1.5 font-black">
               <Shield className="w-3.5 h-3.5 text-indigo-500" /> System Identification
             </h5>
+            {session?.role === 'admin' && (
+              <form onSubmit={updateName} className="glass-soft grid gap-3 rounded-xl p-4">
+                <div>
+                  <label htmlFor="admin-display-name" className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                    Change admin name
+                  </label>
+                  <input
+                    id="admin-display-name"
+                    value={adminName}
+                    onChange={(event) => setAdminName(event.target.value)}
+                    autoComplete="name"
+                    maxLength={80}
+                    required
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-bold outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+                  />
+                </div>
+                <label className="grid gap-1 text-[10px] font-black uppercase tracking-wide text-slate-500">
+                  Confirm with current password
+                  <input
+                    type="password"
+                    value={namePassword}
+                    onChange={(event) => setNamePassword(event.target.value)}
+                    autoComplete="current-password"
+                    required
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-medium normal-case tracking-normal outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+                  />
+                </label>
+                {nameError && <p role="alert" className="text-xs font-semibold text-rose-700">{nameError}</p>}
+                {nameMessage && <p role="status" className="text-xs font-semibold text-emerald-700">{nameMessage}</p>}
+                <button
+                  type="submit"
+                  disabled={isSavingName || !adminName.trim() || !namePassword || adminName.trim() === currentAdminName}
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSavingName ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  {isSavingName ? 'Saving name...' : 'Save name'}
+                </button>
+              </form>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="glass-soft p-3 rounded-xl">
                 <span className="text-[10px] text-slate-500 block">School ID / Login Code</span>

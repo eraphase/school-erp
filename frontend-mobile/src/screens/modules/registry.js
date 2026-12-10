@@ -20,6 +20,7 @@ import PayrollScreen from "./payroll/PayrollScreen";
 import ExaminationManageScreen from "./examinations/ExaminationManageScreen";
 import VaultScreen from "./vault/VaultScreen";
 import AiAssistantScreen from "./assistant/AiAssistantScreen";
+import AdminProfileScreen from "./profile/AdminProfileScreen";
 import CertificationScreen from "./about/CertificationScreen";
 import ModuleComingSoonScreen from "./about/ModuleComingSoonScreen";
 import AboutScreen from "./about/AboutScreen";
@@ -55,6 +56,8 @@ export const moduleScreens = {
   "Paper Creation": ExaminationManageScreen,
   "Marks Management": ExaminationManageScreen,
   Vault: VaultScreen,
+  "Admin Profile": AdminProfileScreen,
+  "AI Assistant": AiAssistantScreen,
   "Feature Page": AiAssistantScreen,
   Application: ApplicationsComingSoonScreen,
   Applications: ApplicationsComingSoonScreen,

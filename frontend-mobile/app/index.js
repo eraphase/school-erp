@@ -17,11 +17,11 @@ import EmployeeDashboardScreen from "../src/modules/employee/screens/EmployeeDas
 
 function SplashScreen() {
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#0F172A" }}>
-      <Text style={{ fontSize: 28, fontWeight: "900", color: "#fff", marginBottom: 8 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" }}>
+      <Text style={{ fontSize: 28, fontWeight: "900", color: "#0F172A", marginBottom: 8 }}>
         ERA PHASE
       </Text>
-      <Text style={{ fontSize: 14, color: "#94A3B8", marginBottom: 24 }}>
+      <Text style={{ fontSize: 14, color: "#64748B", marginBottom: 24 }}>
         Loading your session...
       </Text>
       <ActivityIndicator size="large" color="#2563EB" />

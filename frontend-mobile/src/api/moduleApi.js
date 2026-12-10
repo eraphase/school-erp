@@ -5,7 +5,6 @@ const moduleNamespaces = {
   "Class Preferences": "admin-class-preferences",
   "Clerk Management": "admin-clerk-management-list",
   "Documents Management": "admin-document-requirements",
-  "Feature Page": "admin-feature-page",
   "Finance": "admin-finance-class-ledgers",
   "Student Management": "admin-student-management-students",
   "Student Assigning": "admin-student-management-students",
@@ -17,6 +16,9 @@ const moduleNamespaces = {
 };
 
 const endpointByModule = {
+  "Admin Profile": { endpoint: "/auth/session", extractor: (payload) => [payload || {}] },
+  "AI Assistant": { endpoint: "/ai/config", extractor: (payload) => [payload || {}] },
+  "Feature Page": { endpoint: "/ai/config", extractor: (payload) => [payload || {}] },
   "Admin Management": { endpoint: "/auth/users", extractor: (payload) => payload?.users || payload || [] },
   "Application": { endpoint: "/applications" },
   "Assignment": { endpoint: "/assignments" },

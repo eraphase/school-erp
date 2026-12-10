@@ -25,9 +25,24 @@ function isLocalApiUrl(value) {
   }
 }
 
-function getLocalApiBaseUrl() {
+function isAllowedApiUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return false;
+    return url.protocol === "https:" || (url.protocol === "http:" && isLocalApiUrl(value));
+  } catch {
+    return false;
+  }
+}
+
+function getApiBaseUrl() {
   const configuredUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
-  if (configuredUrl && isLocalApiUrl(configuredUrl)) {
+  if (configuredUrl) {
+    if (!isAllowedApiUrl(configuredUrl)) {
+      throw new Error(
+        "EXPO_PUBLIC_API_BASE_URL must use HTTPS, or HTTP for a local development server."
+      );
+    }
     return normalizeApiBaseUrl(configuredUrl);
   }
 
@@ -41,7 +56,7 @@ function getLocalApiBaseUrl() {
   return normalizeApiBaseUrl(isLocalApiUrl(expoHostUrl) ? expoHostUrl : DEFAULT_API_BASE_URL);
 }
 
-export const API_BASE_URL = getLocalApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
 
 // Origin without the trailing /api — media paths already include it.
 const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");

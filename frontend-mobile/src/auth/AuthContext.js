@@ -184,11 +184,11 @@ export function AuthProvider({ children }) {
     };
   }, [user?.token]);
 
-  async function login(username, password) {
+  async function login(schoolCode, username, password) {
     setLoading(true);
 
     try {
-      const response = await loginApi(username, password);
+      const response = await loginApi(schoolCode, username, password);
 
       const role = response.role || "student";
       const sessionData = hydrateUser({ ...response, role });
@@ -345,6 +345,22 @@ export function AuthProvider({ children }) {
     return result;
   }
 
+  async function applySessionUpdate(session) {
+    if (!session?.token || !session?.username || session.role !== userRef.current?.role) {
+      throw new Error("The updated account session is invalid. Please sign in again.");
+    }
+
+    const nextUser = hydrateUser(session);
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+    setUser(nextUser);
+    if (nextUser.mustChangePassword) {
+      disconnectRealtime();
+    } else {
+      connectRealtime(nextUser.token);
+    }
+    return nextUser;
+  }
+
   async function selectStudent(studentId) {
     if (!user || !Array.isArray(user.studentProfiles)) return;
     const selected = user.studentProfiles.find((student) => student.id === studentId || student.admissionNumber === studentId);
@@ -369,6 +385,7 @@ export function AuthProvider({ children }) {
         loading,
         login,
         logout,
+        applySessionUpdate,
         completePasswordChange,
         openStudentModule,
         openTimetable: () => {

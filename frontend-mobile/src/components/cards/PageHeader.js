@@ -36,7 +36,19 @@ export default function PageHeader({ title }) {
         <Ionicons name="arrow-back" size={22} color={colors.primary} />
       </TouchableOpacity>
 
-      <Text style={{ fontSize: 18, fontWeight: "900", color: palette.headerInk }}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.65}
+        style={{
+          flex: 1,
+          marginHorizontal: 10,
+          textAlign: "center",
+          fontSize: 18,
+          fontWeight: "900",
+          color: palette.headerInk,
+        }}
+      >
         {title}
       </Text>
 

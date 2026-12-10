@@ -46,7 +46,7 @@ export default function PasswordChangeScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, justifyContent: "center", padding: 24, backgroundColor: "#F0F1FB" }}
+      style={{ flex: 1, justifyContent: "center", padding: 24, backgroundColor: "#FFFFFF" }}
     >
       <View style={{ padding: 24, borderRadius: 24, backgroundColor: colors.white }}>
         <Text style={{ color: colors.ink, fontSize: 24, fontWeight: "900" }}>Change your password</Text>

@@ -365,6 +365,11 @@ const toSessionPayload = (user, school, superAdminImpersonation = null) => {
     schoolCode: school.school_code,
     displayName,
     accountDisplayName: profile.accountDisplayName || displayName,
+    email: profile.email || user.email || '',
+    mobile: profile.mobile || user.mobile || '',
+    joiningDate: profile.joiningDate || user.createdAt || '',
+    department: profile.department || '',
+    designation: profile.designation || '',
     authVersion: Number.isSafeInteger(profile.authVersion) && profile.authVersion >= 0
       ? profile.authVersion
       : 0,
@@ -1981,7 +1986,35 @@ router.post('/change-password', ensurePostgres, requireAuth, async (request, res
 });
 
 router.patch('/profile-photo', ensurePostgres, requireAuth, upload.single('photo'), async (request, response) => {
-  if (!request.file || !request.file.mimetype.startsWith('image/')) {
+  let photoDataUrl = '';
+  if (request.file && request.file.mimetype.startsWith('image/')) {
+    photoDataUrl = `data:${request.file.mimetype};base64,${request.file.buffer.toString('base64')}`;
+  } else if (typeof request.body?.photoDataUrl === 'string') {
+    const match = request.body.photoDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!match) {
+      response.status(400).json({ message: 'Please provide a valid JPEG, PNG, or WebP profile picture.' });
+      return;
+    }
+
+    const imageBuffer = Buffer.from(match[2], 'base64');
+    const isJpeg = match[1] === 'image/jpeg' && imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 && imageBuffer[2] === 0xff;
+    const isPng = match[1] === 'image/png' && imageBuffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const isWebp = match[1] === 'image/webp' &&
+      imageBuffer.toString('ascii', 0, 4) === 'RIFF' &&
+      imageBuffer.toString('ascii', 8, 12) === 'WEBP';
+    const canonicalBase64 = imageBuffer.toString('base64').replace(/=+$/, '');
+    if (
+      imageBuffer.length === 0 ||
+      imageBuffer.length > 2 * 1024 * 1024 ||
+      canonicalBase64 !== match[2].replace(/=+$/, '') ||
+      !(isJpeg || isPng || isWebp)
+    ) {
+      response.status(400).json({ message: 'The profile picture is invalid or exceeds the 2 MB limit.' });
+      return;
+    }
+
+    photoDataUrl = request.body.photoDataUrl;
+  } else {
     response.status(400).json({ message: 'Please upload a valid image file.' });
     return;
   }
@@ -1992,7 +2025,6 @@ router.patch('/profile-photo', ensurePostgres, requireAuth, upload.single('photo
     return;
   }
 
-  const photoDataUrl = `data:${request.file.mimetype};base64,${request.file.buffer.toString('base64')}`;
   user.profile = {
     ...(user.profile || {}),
     photoDataUrl,
@@ -2004,6 +2036,45 @@ router.patch('/profile-photo', ensurePostgres, requireAuth, upload.single('photo
     school_code: request.auth.schoolCode,
   }, request.auth.superAdminImpersonation || null);
   saveSessionAuth(request, payload, response);
+});
+
+router.patch('/profile/name', ensurePostgres, requireAuth, requireRole('admin'), async (request, response, next) => {
+  const displayName = String(request.body?.displayName || '').trim().replace(/\s+/g, ' ');
+  const currentPassword = String(request.body?.currentPassword || '');
+  if (!displayName || displayName.length > 80 || /[\u0000-\u001f\u007f]/.test(displayName) || !currentPassword) {
+    response.status(400).json({
+      message: 'Enter a name of up to 80 characters and confirm your current password.',
+    });
+    return;
+  }
+
+  try {
+    const user = await User.findOne({ username: request.auth.username, role: 'admin' });
+    if (!user) {
+      response.status(404).json({ message: 'Admin account not found.' });
+      return;
+    }
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
+      response.status(403).json({ message: 'Current password is incorrect.' });
+      return;
+    }
+
+    user.displayName = displayName;
+    user.profile = {
+      ...(user.profile || {}),
+      displayName,
+      accountDisplayName: `${displayName} (${user.username})`,
+    };
+    await user.save();
+
+    const payload = toSessionPayload(user, {
+      id: request.auth.schoolId,
+      school_code: request.auth.schoolCode,
+    }, request.auth.superAdminImpersonation || null);
+    saveSessionAuth(request, payload, response);
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.patch('/profile/username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response, next) => {

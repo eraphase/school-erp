@@ -4,7 +4,7 @@ export const colors = {
   primaryDark: "#4f46e5", // indigo-600
   indigo: "#6366f1",
   blue: "#8b5cf6", // violet-500 (used as secondary accent)
-  background: "#eef2ff",
+  background: "#ffffff",
   card: "rgba(255,255,255,0.62)",
   text: "#0f172a",
   muted: "#64748b",

@@ -1,40 +1,102 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   View,
   Text,
   ScrollView,
+  Pressable,
   TouchableOpacity,
   Image,
   Modal,
   Dimensions,
-  StyleSheet
+  StyleSheet,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { colors } from "../../../shared/theme/colors";
-import { gradients, glassColors } from "../../../shared/theme/glass";
+import { glassColors } from "../../../shared/theme/glass";
 import { useTheme } from "../../../theme/ThemeContext";
-import AuroraBackground from "../../../shared/components/AuroraBackground";
 import { useAuth } from "../../../auth/AuthContext";
 import { useDashboardSummary } from "../../../hooks/useDashboardSummary";
 import { useUnreadNotifications } from "../../../hooks/useUnreadNotifications";
 import { adminModules, adminBottomTabs } from "../data/adminModules";
-import ModuleCard from "../../../components/cards/ModuleCard";
-import OverviewCard from "../../../components/cards/OverviewCard";
+import AdminDrawerToggle from "../../../components/cards/AdminDrawerToggle";
 import AttendanceScreen from "../../../screens/AttendanceScreen";
+import { apiRequest } from "../../../api/apiClient";
+import { fetchModuleState } from "../../../api/moduleApi";
 
 const logo = require("../../../../assets/images/logo.png");
 const width = Dimensions.get("window").width;
 
 export default function AdminDashboardScreen() {
-  const { palette } = useTheme();
   const { user, logout, openConnectedModule } = useAuth();
-  const { summary, loading, error } = useDashboardSummary();
+  const { summary } = useDashboardSummary();
   const unreadCount = useUnreadNotifications();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("home");
   const [selectedParentModule, setSelectedParentModule] = useState(null);
   const [subModalOpen, setSubModalOpen] = useState(false);
+  const [schoolBranding, setSchoolBranding] = useState(null);
+  const [dashboardCounts, setDashboardCounts] = useState({});
+  const [staffAttendance, setStaffAttendance] = useState(null);
+  const [leaveRequests, setLeaveRequests] = useState(null);
+  const [dashboardErrors, setDashboardErrors] = useState([]);
+  const todayDate = getTodayDateKey();
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadDashboardData() {
+      const results = await Promise.allSettled([
+        fetchModuleState("admin-school-branding"),
+        fetchModuleState("admin-student-management-students"),
+        fetchModuleState("admin-teacher-management-list"),
+        fetchModuleState("admin-employee-management-list"),
+        fetchModuleState("admin-class-management-classes"),
+        apiRequest(`/attendance/staff-records?from=${todayDate}&to=${todayDate}`),
+        apiRequest("/leave-requests?role=admin"),
+      ]);
+
+      if (!active) return;
+
+      const errors = [];
+      const valueAt = (index, label) => {
+        const result = results[index];
+        if (result.status === "rejected") {
+          errors.push(`${label}: ${result.reason?.message || "Could not be loaded."}`);
+          return undefined;
+        }
+        return result.value;
+      };
+
+      const branding = valueAt(0, "School branding");
+      if (branding !== undefined) setSchoolBranding(branding);
+
+      const studentRecords = valueAt(1, "Students");
+      const teacherRecords = valueAt(2, "Teachers");
+      const employeeRecords = valueAt(3, "Employees");
+      const classRecords = valueAt(4, "Classes");
+      setDashboardCounts({
+        students: countRecords(studentRecords),
+        teachers: countRecords(teacherRecords),
+        employees: countRecords(employeeRecords),
+        classes: countRecords(classRecords),
+      });
+
+      const attendance = valueAt(5, "Today's staff attendance");
+      if (attendance !== undefined) setStaffAttendance(Array.isArray(attendance?.staff) ? attendance.staff : []);
+
+      const requests = valueAt(6, "Leave requests");
+      if (requests !== undefined) setLeaveRequests(Array.isArray(requests) ? requests : []);
+
+      setDashboardErrors(errors);
+    }
+
+    loadDashboardData();
+    return () => {
+      active = false;
+    };
+  }, [todayDate]);
 
   // Helper function to handle module clicks
   function handleModulePress(module) {
@@ -64,21 +126,26 @@ export default function AdminDashboardScreen() {
     return <AttendanceScreen role="admin" onBack={() => setActiveTab("home")} />;
   }
 
+  const schoolName = String(
+    schoolBranding?.schoolName || user?.schoolName || user?.school?.name || "School"
+  ).trim().split(/\s+/)[0] || "School";
+  const adminFirstName = String(
+    user?.name || user?.displayName || user?.adminProfile?.name || user?.username || "Admin"
+  ).trim().split(/\s+/)[0] || "Admin";
+  const profilePhoto = user?.photoDataUrl || user?.adminProfile?.photoDataUrl;
+
   return (
-    <View style={{ flex: 1 }}>
-      <AuroraBackground />
+    <View style={{ flex: 1, backgroundColor: "#FFFFFF" }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: 100, backgroundColor: "#FFFFFF" }}
       >
         <View
           style={{
-            paddingTop: 50,
+            paddingTop: 48,
             paddingHorizontal: 18,
-            minHeight: 180,
           }}
         >
-          {/* Header Bar */}
           <View
             style={{
               flexDirection: "row",
@@ -86,56 +153,67 @@ export default function AdminDashboardScreen() {
               justifyContent: "space-between",
             }}
           >
-            <TouchableOpacity onPress={() => setDrawerOpen(true)}>
-              <Ionicons name="menu-outline" size={35} color={palette.headerInk} />
-            </TouchableOpacity>
+            <AdminDrawerToggle
+              checked={drawerOpen}
+              onPress={() => setDrawerOpen((isOpen) => !isOpen)}
+              color="#17191B"
+            />
 
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <Image
-                source={logo}
-                resizeMode="contain"
-                style={{ width: 46, height: 46, marginRight: 8 }}
-              />
-              <Text style={{ fontSize: 18, fontWeight: "900", color: colors.primaryDark }}>
-                Era Phase ERP
+            <View style={styles.schoolBrand}>
+              <View style={styles.schoolLogoFrame}>
+                <Image
+                  source={schoolBranding?.logoDataUrl ? { uri: schoolBranding.logoDataUrl } : logo}
+                  resizeMode="contain"
+                  style={styles.schoolLogo}
+                />
+              </View>
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                numberOfLines={1}
+                style={styles.schoolName}
+              >
+                {schoolName}
               </Text>
             </View>
 
-            <TouchableOpacity onPress={() => openConnectedModule("Notifications")}>
-              <View>
-                <Ionicons name="notifications-outline" size={28} color={palette.headerInk} />
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Open notifications"
+                onPress={() => openConnectedModule("Notifications")}
+                style={styles.headerAction}
+              >
+                <Ionicons name="notifications-outline" size={23} color="#17191B" />
                 {unreadCount > 0 && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      right: -6,
-                      top: -6,
-                      minWidth: 20,
-                      height: 20,
-                      borderRadius: 10,
-                      paddingHorizontal: 5,
-                      backgroundColor: glassColors.danger,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Text style={{ color: "#fff", fontSize: 11, fontWeight: "900" }}>
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationBadgeText}>
                       {unreadCount > 99 ? "99+" : unreadCount}
                     </Text>
                   </View>
                 )}
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+            </View>
           </View>
 
-          {/* Active Tab Routing */}
           {activeTab === "home" && (
-            <HomeContent
-              user={user}
-              summary={summary}
-              loading={loading}
-              error={error}
-              onModulePress={handleModulePress}
+            <AdminHomeContent
+              adminFirstName={adminFirstName}
+              profilePhoto={profilePhoto}
+              profileInitial={String(user?.name || user?.displayName || user?.username || "A")
+                .trim()
+                .slice(0, 1)
+                .toUpperCase()}
+              dashboardCounts={dashboardCounts}
+              staffAttendance={staffAttendance}
+              leaveRequests={leaveRequests}
+              errors={dashboardErrors}
+              todayDate={todayDate}
+              onQuickLink={openConnectedModule}
+              onAttendance={() => handleModulePress({ title: "Attendance" })}
+              onAssistant={() => openConnectedModule("AI Assistant")}
+              onProfile={() => openConnectedModule("Admin Profile")}
+              onLeaveRequests={() => openConnectedModule("Leave Requests")}
             />
           )}
 
@@ -158,6 +236,8 @@ export default function AdminDashboardScreen() {
         visible={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         modules={adminModules}
+        activeTab={activeTab}
+        onDashboardPress={() => setActiveTab("home")}
         onModulePress={(module) => {
           setDrawerOpen(false);
           handleModulePress(module);
@@ -212,188 +292,312 @@ export default function AdminDashboardScreen() {
   );
 }
 
-const getGreeting = () => {
-  const hour = new Date().getHours();
-  if (hour >= 4 && hour < 12) return "Good Morning";
-  if (hour >= 12 && hour < 16) return "Good Afternoon";
-  return "Good Evening";
-};
+function getTodayDateKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
-function HomeContent({ user, summary, loading, error, onModulePress }) {
-  const { palette } = useTheme();
-  const profile = summary?.profile || {};
-  const action = summary?.action || {};
-  const stats = summary?.stats?.length
-    ? summary.stats
-    : [
-        { title: "Students", value: loading ? "..." : "0", subtitle: "Enrolled", color: "#22C55E" },
-        { title: "Teachers", value: loading ? "..." : "0", subtitle: "Active", color: "#F97316" },
-        { title: "Notices", value: loading ? "..." : "0", subtitle: "Unread", color: "#2563EB" },
-      ];
+function countRecords(value) {
+  if (value === undefined) return null;
+  if (Array.isArray(value)) return value.length;
+  return value && typeof value === "object" ? 1 : 0;
+}
+
+function getStaffStatus(person, todayDate) {
+  const today = (Array.isArray(person.days) ? person.days : []).find((day) => day.date === todayDate);
+  const status = String(today?.status || "").toLowerCase();
+  if (status === "absent") return { label: "Absent", day: today };
+  if (status === "half-day" || status === "late") return { label: "Late", day: today };
+  if (status === "present" || status === "manual" || today?.clockInAt || today?.clockOutAt) {
+    return { label: "Present", day: today };
+  }
+  return { label: "Not marked", day: today };
+}
+
+function formatAttendanceTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+function formatLeaveDate(value) {
+  if (!value) return "Date not set";
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return "Date not set";
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function AdminHomeContent({
+  adminFirstName,
+  profilePhoto,
+  profileInitial,
+  dashboardCounts,
+  staffAttendance,
+  leaveRequests,
+  errors,
+  todayDate,
+  onQuickLink,
+  onAttendance,
+  onAssistant,
+  onProfile,
+  onLeaveRequests,
+}) {
+  const attendanceError = errors.find((message) => message.startsWith("Today's staff attendance:"));
+  const leaveError = errors.find((message) => message.startsWith("Leave requests:"));
+  const staff = (Array.isArray(staffAttendance) ? staffAttendance : [])
+    .filter((person) => ["teacher", "employee"].includes(String(person.role || "").toLowerCase()))
+    .map((person) => ({ ...person, attendance: getStaffStatus(person, todayDate) }));
+  const statusCounts = staff.reduce(
+    (counts, person) => {
+      counts[person.attendance.label] += 1;
+      return counts;
+    },
+    { Present: 0, Late: 0, Absent: 0, "Not marked": 0 }
+  );
+  const pendingLeaves = (Array.isArray(leaveRequests) ? leaveRequests : []).filter(
+    (request) => ![
+      "approved_by_admin",
+      "rejected_by_admin",
+      "approved_by_teacher",
+      "rejected_by_teacher",
+    ].includes(String(request.status || "").toLowerCase())
+  );
+  const stats = [
+    { label: "Students", count: dashboardCounts.students, icon: "school-outline" },
+    { label: "Teachers", count: dashboardCounts.teachers, icon: "people-outline" },
+    { label: "Employees", count: dashboardCounts.employees, icon: "person-outline" },
+    { label: "Classes", count: dashboardCounts.classes, icon: "grid-outline" },
+  ];
+  const quickLinks = [
+    { label: "Notice", icon: "megaphone-outline", module: "Notices" },
+    { label: "Finance", icon: "wallet-outline", module: "Finance" },
+    { label: "Payroll", icon: "card-outline", module: "Payroll" },
+    { label: "User Management", icon: "people-circle-outline", module: "Users Management" },
+  ];
 
   return (
-    <View style={{ marginTop: 36 }}>
-      {/* Good Morning Greeting Card */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 22,
-        }}
-      >
-        <View>
-          <Text style={{ fontSize: 18, color: palette.ink }}>{getGreeting()}</Text>
-          <Text
-            style={{
-              fontSize: 26,
-              fontWeight: "900",
-              color: palette.ink,
-              marginTop: 8,
-            }}
-          >
-            {user?.name || "Administrator"}
+    <View style={{ paddingBottom: 20 }}>
+      <View style={styles.dashboardHero}>
+        <View style={styles.heroContent}>
+          <View style={styles.heroHeading}>
+            <View style={styles.heroLiveDot} />
+            <Text style={styles.heroEyebrow}>ADMIN OVERVIEW</Text>
+          </View>
+          <Text style={styles.heroTitle} numberOfLines={2}>
+            Hey, {adminFirstName}
           </Text>
-          <Text style={{ marginTop: 8, color: palette.inkLabel, fontSize: 16 }}>
-            {profile.designation || "Administrator"} | {profile.classLabel || "System administration"}
+          <Text style={styles.heroDate}>
+            {new Date().toLocaleDateString("en-IN", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              timeZone: "Asia/Kolkata",
+            })}
           </Text>
+          <TouchableOpacity onPress={onAssistant} style={styles.heroButton}>
+            <Ionicons name="sparkles-outline" size={16} color="#17191B" />
+            <Text style={styles.heroButtonText}>AI Assistant</Text>
+            <Ionicons name="arrow-up-outline" size={16} color="#17191B" />
+          </TouchableOpacity>
         </View>
-
-        <LinearGradient
-          colors={gradients.chip}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{
-            width: 86,
-            height: 86,
-            borderRadius: 43,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons name="shield-checkmark" size={48} color="#fff" />
-        </LinearGradient>
-      </View>
-
-      {/* Admin Action Card */}
-      <View
-        style={{
-          backgroundColor: palette.card,
-          borderWidth: 1,
-          borderColor: palette.cardBorder,
-          shadowColor: palette.shadow,
-          shadowOpacity: palette.shadowOpacity,
-          shadowRadius: 8,
-          shadowOffset: { width: 0, height: 3 },
-          elevation: 2,
-          borderRadius: 18,
-          padding: 18,
-          flexDirection: "row",
-          alignItems: "center",
-          marginBottom: 26,
-        }}
-      >
-        <LinearGradient
-          colors={gradients.chip}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{
-            width: 54,
-            height: 54,
-            borderRadius: 17,
-            alignItems: "center",
-            justifyContent: "center",
-            marginRight: 16,
-          }}
-        >
-          <Ionicons name="construct-outline" size={30} color="#fff" />
-        </LinearGradient>
-
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "800" }}>
-            {action.label || "System Directory"}
-          </Text>
-          <Text
-            style={{
-              color: palette.ink,
-              fontSize: 21,
-              fontWeight: "900",
-              marginTop: 4,
-            }}
-          >
-            {action.title || "No directory data"}
-          </Text>
-          <Text style={{ color: palette.inkSoft, marginTop: 6, fontSize: 15 }}>
-            {error || action.subtitle || "Live ERP data"}
-          </Text>
-        </View>
-
         <TouchableOpacity
-          onPress={() => onModulePress({ title: "Users Management" })}
-          style={{
-            backgroundColor: "rgba(99,102,241,0.12)",
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            borderRadius: 14,
-          }}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile"
+          onPress={onProfile}
+          style={styles.dashboardProfileButton}
         >
-          <Text style={{ color: colors.primary, fontWeight: "800" }}>
-            Manage Users
-          </Text>
+          {profilePhoto ? (
+            <Image source={{ uri: profilePhoto }} style={styles.dashboardProfileImage} />
+          ) : (
+            <Text style={styles.dashboardProfileInitial}>{profileInitial}</Text>
+          )}
         </TouchableOpacity>
       </View>
 
-      {/* Quick Access Title */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 14,
-        }}
-      >
-        <Text style={{ fontSize: 20, fontWeight: "900", color: palette.ink }}>
-          Quick Access
+      {errors.length > 0 && (
+        <View style={styles.dataError}>
+          <Ionicons name="information-circle-outline" size={18} color="#1D4ED8" />
+          <Text style={styles.dataErrorText}>{errors.join("  ")}</Text>
+        </View>
+      )}
+
+      <View style={styles.statsGrid}>
+        {stats.map((stat) => (
+          <View key={stat.label} style={styles.statCard}>
+            <View style={styles.statIcon}>
+              <Ionicons name={stat.icon} size={16} color="#1D4ED8" />
+            </View>
+            <Text style={styles.statValue}>
+              {stat.count === null || stat.count === undefined ? "—" : stat.count.toLocaleString("en-IN")}
+            </Text>
+            <Text numberOfLines={1} style={styles.statLabel}>{stat.label}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.dashboardSection}>
+        <View style={styles.sectionHeading}>
+          <View style={styles.sectionTitleWrap}>
+            <Ionicons name="checkmark-circle-outline" size={19} color="#1D4ED8" />
+            <Text style={styles.sectionTitle}>Today’s staff attendance</Text>
+          </View>
+          <TouchableOpacity onPress={onAttendance} accessibilityRole="button">
+            <Text style={styles.viewAllText}>View all</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.sectionSubtitle}>
+          Teachers and employees · {formatLeaveDate(todayDate)}
         </Text>
+
+        {staffAttendance === null && !attendanceError ? (
+          <Text style={styles.emptyState}>Loading staff attendance…</Text>
+        ) : attendanceError ? (
+          <Text style={styles.emptyState}>{attendanceError}</Text>
+        ) : staff.length === 0 ? (
+          <Text style={styles.emptyState}>No teacher or employee records are available.</Text>
+        ) : (
+          <>
+            <View style={styles.attendanceSummary}>
+              {Object.entries(statusCounts).map(([label, count]) => (
+                <View key={label} style={styles.attendanceCount}>
+                  <Text style={styles.attendanceCountValue}>{count}</Text>
+                  <Text numberOfLines={1} style={styles.attendanceCountLabel}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            {staff.slice(0, 4).map((person, index) => (
+              <View
+                key={person.entityId || person.displayName}
+                style={[
+                  styles.staffRow,
+                  index === Math.min(staff.length, 4) - 1 && styles.staffRowLast,
+                ]}
+              >
+                <View style={styles.staffAvatar}>
+                  <Text style={styles.staffAvatarText}>
+                    {String(person.displayName || "S").trim().slice(0, 1).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.staffDetails}>
+                  <Text numberOfLines={1} style={styles.staffName}>
+                    {person.displayName || "Staff member"}
+                  </Text>
+                  <Text style={styles.staffTime}>
+                    In {formatAttendanceTime(person.attendance.day?.clockInAt)}
+                    {"  ·  "}
+                    Out {formatAttendanceTime(person.attendance.day?.clockOutAt)}
+                  </Text>
+                </View>
+                <View style={[
+                  styles.statusPill,
+                  person.attendance.label === "Present" ? styles.statusPresent
+                    : person.attendance.label === "Late" ? styles.statusLate
+                      : person.attendance.label === "Absent" ? styles.statusAbsent
+                        : styles.statusUnmarked,
+                ]}>
+                  <Text style={[
+                    styles.statusText,
+                    person.attendance.label === "Present" ? styles.statusPresentText
+                      : person.attendance.label === "Late" ? styles.statusLateText
+                        : person.attendance.label === "Absent" ? styles.statusAbsentText
+                          : styles.statusUnmarkedText,
+                  ]}>
+                    {person.attendance.label}
+                  </Text>
+                </View>
+              </View>
+            ))}
+            {staff.length > 4 && (
+              <TouchableOpacity onPress={onAttendance} style={styles.moreLink}>
+                <Text style={styles.moreLinkText}>See all {staff.length} staff members</Text>
+                <Ionicons name="arrow-forward" size={15} color="#1D4ED8" />
+              </TouchableOpacity>
+            )}
+          </>
+        )}
       </View>
 
-      {/* Grid of Admin Modules */}
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-        }}
-      >
-        {adminModules.map((module) => (
-          <ModuleCard
-            key={module.title}
-            title={module.title}
-            icon={module.icon}
-            color={module.color}
-            onPress={() => onModulePress(module)}
-          />
-        ))}
+      <View style={styles.dashboardSection}>
+        <View style={styles.sectionHeading}>
+          <View style={styles.sectionTitleWrap}>
+            <Ionicons name="time-outline" size={19} color="#1D4ED8" />
+            <Text style={styles.sectionTitle}>Unapproved leave requests</Text>
+          </View>
+          <TouchableOpacity onPress={onLeaveRequests} accessibilityRole="button">
+            <Text style={styles.viewAllText}>View all</Text>
+          </TouchableOpacity>
+        </View>
+        {leaveRequests === null && !leaveError ? (
+          <Text style={styles.emptyState}>Loading leave requests…</Text>
+        ) : leaveError ? (
+          <Text style={styles.emptyState}>{leaveError}</Text>
+        ) : pendingLeaves.length === 0 ? (
+          <Text style={styles.emptyState}>No unapproved leave requests.</Text>
+        ) : (
+          pendingLeaves.slice(0, 3).map((request, index) => (
+            <TouchableOpacity
+              key={request.id}
+              onPress={onLeaveRequests}
+              style={[
+                styles.leaveRow,
+                index === Math.min(pendingLeaves.length, 3) - 1 && styles.staffRowLast,
+              ]}
+            >
+              <View style={styles.leaveIcon}>
+                <Ionicons name="calendar-outline" size={17} color="#1D4ED8" />
+              </View>
+              <View style={styles.leaveDetails}>
+                <Text numberOfLines={1} style={styles.staffName}>
+                  {request.applicantName || request.applicantUsername || "Staff member"}
+                </Text>
+                <Text numberOfLines={1} style={styles.staffTime}>
+                  {request.title || "Leave request"} · {formatLeaveDate(request.startDate)}
+                </Text>
+              </View>
+              <View style={styles.leaveStatus}>
+                <Text numberOfLines={1} style={styles.leaveStatusText}>
+                  {String(request.status || "Pending").replace(/_/g, " ")}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
       </View>
 
-      {/* Overview/Statistics Title */}
-      <Text
-        style={{
-          fontSize: 20,
-          fontWeight: "900",
-          color: palette.ink,
-          marginTop: 16,
-          marginBottom: 14,
-        }}
-      >
-        School Overview
-      </Text>
-
-      {/* 3 Columns matching original Student layout */}
-      <View style={{ flexDirection: "row", marginHorizontal: -5 }}>
-        {stats.map((item) => (
-          <OverviewCard key={item.title} title={item.title} value={item.value} subtitle={item.subtitle} color={item.color} loading={loading} />
-        ))}
+      <View style={styles.dashboardSection}>
+        <View style={styles.sectionHeading}>
+          <View style={styles.sectionTitleWrap}>
+            <Ionicons name="flash-outline" size={19} color="#1D4ED8" />
+            <Text style={styles.sectionTitle}>Quick links</Text>
+          </View>
+        </View>
+        <View style={styles.quickLinksGrid}>
+          {quickLinks.map((link) => (
+            <TouchableOpacity
+              key={link.module}
+              onPress={() => onQuickLink(link.module)}
+              style={styles.quickLink}
+            >
+              <View style={styles.quickLinkIcon}>
+                <Ionicons name={link.icon} size={19} color="#1D4ED8" />
+              </View>
+              <Text numberOfLines={1} style={styles.quickLinkText}>{link.label}</Text>
+              <Ionicons name="arrow-forward" size={14} color="#64748B" />
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -520,8 +724,109 @@ function BottomTabs({ activeTab, setActiveTab, openConnectedModule }) {
   );
 }
 
-function Drawer({ visible, onClose, modules, onModulePress, logout }) {
+function Drawer({
+  visible,
+  onClose,
+  modules,
+  activeTab,
+  onDashboardPress,
+  onModulePress,
+  logout,
+}) {
   const [expandedModule, setExpandedModule] = useState(null);
+  const [modalMounted, setModalMounted] = useState(false);
+  const modalMountedRef = useRef(false);
+  const drawerWidth = width * 0.82;
+  const [panelTranslateX] = useState(() => new Animated.Value(-drawerWidth));
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [entryAnimations] = useState(() =>
+    Array.from({ length: modules.length + 2 }, () => ({
+      opacity: new Animated.Value(0),
+      translateY: new Animated.Value(16),
+    }))
+  );
+  const transitionRef = useRef(null);
+
+  useEffect(() => {
+    transitionRef.current?.stop();
+
+    if (visible) {
+      panelTranslateX.setValue(-drawerWidth);
+      backdropOpacity.setValue(0);
+      entryAnimations.forEach(({ opacity, translateY }) => {
+        opacity.setValue(0);
+        translateY.setValue(16);
+      });
+
+      const frame = requestAnimationFrame(() => {
+        modalMountedRef.current = true;
+        setModalMounted(true);
+        const opening = Animated.parallel([
+          Animated.timing(panelTranslateX, {
+            toValue: 0,
+            duration: 280,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(backdropOpacity, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+        ]);
+        transitionRef.current = opening;
+        opening.start(({ finished }) => {
+          if (!finished) return;
+          const trail = Animated.stagger(
+            32,
+            entryAnimations.map(({ opacity, translateY }) =>
+              Animated.parallel([
+                Animated.timing(opacity, {
+                  toValue: 1,
+                  duration: 110,
+                  easing: Easing.out(Easing.cubic),
+                  useNativeDriver: true,
+                }),
+                Animated.timing(translateY, {
+                  toValue: 0,
+                  duration: 130,
+                  easing: Easing.out(Easing.cubic),
+                  useNativeDriver: true,
+                }),
+              ])
+            )
+          );
+          transitionRef.current = trail;
+          trail.start();
+        });
+      });
+
+      return () => cancelAnimationFrame(frame);
+    }
+
+    if (!modalMountedRef.current) return undefined;
+    const closing = Animated.parallel([
+      Animated.timing(panelTranslateX, {
+        toValue: -drawerWidth,
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]);
+    transitionRef.current = closing;
+    closing.start(({ finished }) => {
+      if (finished) {
+        modalMountedRef.current = false;
+        setModalMounted(false);
+      }
+    });
+    return undefined;
+  }, [visible, drawerWidth, panelTranslateX, backdropOpacity, entryAnimations]);
 
   function toggleExpand(title) {
     if (expandedModule === title) {
@@ -531,26 +836,58 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
     }
   }
 
+  if (!visible && !modalMounted) return null;
+
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal
+      visible={visible || modalMounted}
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+    >
       <View style={{ flex: 1, flexDirection: "row" }}>
-        <View
+        <Animated.View
           style={{
-            width: width * 0.82,
+            width: drawerWidth,
             backgroundColor: "#fff",
             paddingTop: 52,
-            paddingHorizontal: 16,
+            paddingHorizontal: 20,
+            borderRightWidth: 1,
+            borderRightColor: "#E2E8F0",
             elevation: 20,
+            transform: [{ translateX: panelTranslateX }],
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 26, paddingHorizontal: 4 }}>
-            <Image source={logo} resizeMode="contain" style={{ width: 52, height: 52 }} />
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              marginBottom: 12,
+              paddingHorizontal: 4,
+              paddingBottom: 16,
+              borderBottomWidth: 1,
+              borderBottomColor: "#E2E8F0",
+            }}
+          >
+            <View
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                backgroundColor: "#EFF6FF",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Image source={logo} resizeMode="contain" style={{ width: 32, height: 32 }} />
+            </View>
             <Text
               style={{
                 marginLeft: 10,
-                fontSize: 17,
-                fontWeight: "900",
-                color: "#102A83",
+                fontSize: 19,
+                fontWeight: "700",
+                letterSpacing: -0.3,
+                color: "#0F172A",
               }}
             >
               Era Phase Admin ERP
@@ -558,16 +895,20 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Direct Home Module */}
+            {/* Return to the dashboard that opens after login */}
             <DrawerItem
-              title="Dashboard (Home)"
+              title="Dashboard"
               icon="home"
-              color="#4F46E5"
-              onPress={() => onModulePress({ title: "Home" })}
+              active={activeTab === "home"}
+              animation={entryAnimations[0]}
+              onPress={() => {
+                onClose();
+                onDashboardPress();
+              }}
             />
 
             {/* List all items */}
-            {modules.map((module) => {
+            {modules.map((module, moduleIndex) => {
               const hasSub = module.subItems && module.subItems.length > 0;
               const isExpanded = expandedModule === module.title;
 
@@ -576,7 +917,7 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
                   <DrawerItem
                     title={module.title}
                     icon={module.icon}
-                    color={module.color}
+                    animation={entryAnimations[moduleIndex + 1]}
                     hasSub={hasSub}
                     isExpanded={isExpanded}
                     onPress={() => {
@@ -590,19 +931,45 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
 
                   {/* Sub items indent mapping if expanded */}
                   {hasSub && isExpanded && (
-                    <View style={{ paddingLeft: 22, borderLeftWidth: 1.5, borderLeftColor: "#E2E8F0", marginLeft: 20, marginVertical: 4 }}>
+                    <View
+                      style={{
+                        paddingLeft: 12,
+                        borderLeftWidth: 1,
+                        borderLeftColor: "#E2E8F0",
+                        marginLeft: 20,
+                        marginVertical: 4,
+                      }}
+                    >
                       {module.subItems.map((subItem) => (
-                        <TouchableOpacity
+                        <Pressable
                           key={subItem.title}
                           onPress={() => {
                             onClose();
                             onModulePress({ title: `${module.title} > ${subItem.title}` });
                           }}
-                          style={styles.subDrawerItem}
+                          style={({ pressed }) => [
+                            styles.subDrawerItem,
+                            pressed && { backgroundColor: "#EFF6FF" },
+                          ]}
                         >
-                          <Ionicons name={subItem.icon} size={18} color={module.color} />
-                          <Text style={styles.subDrawerItemText}>{subItem.title}</Text>
-                        </TouchableOpacity>
+                          {({ pressed }) => (
+                            <>
+                              <Ionicons
+                                name={subItem.icon}
+                                size={18}
+                                color={pressed ? "#1D4ED8" : "#64748B"}
+                              />
+                              <Text
+                                style={[
+                                  styles.subDrawerItemText,
+                                  pressed && { color: "#1D4ED8" },
+                                ]}
+                              >
+                                {subItem.title}
+                              </Text>
+                            </>
+                          )}
+                        </Pressable>
                       ))}
                     </View>
                   )}
@@ -613,61 +980,518 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
             <DrawerItem
               title="Logout"
               icon="log-out-outline"
-              color="#DC2626"
+              animation={entryAnimations[modules.length + 1]}
               onPress={logout}
             />
           </ScrollView>
-        </View>
+        </Animated.View>
 
-        <TouchableOpacity
-          activeOpacity={1}
-          onPress={onClose}
-          style={{ flex: 1, backgroundColor: "rgba(15,23,42,0.25)" }}
-        />
+        <Animated.View style={{ flex: 1, opacity: backdropOpacity }}>
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={onClose}
+            style={{ flex: 1, backgroundColor: "rgba(15,23,42,0.25)" }}
+          />
+        </Animated.View>
       </View>
     </Modal>
   );
 }
 
-function DrawerItem({ title, icon, color, active, hasSub, isExpanded, onPress }) {
+function DrawerItem({ title, icon, active, hasSub, isExpanded, animation, onPress }) {
   return (
-    <TouchableOpacity
-      onPress={onPress}
+    <Animated.View
       style={{
-        flexDirection: "row",
-        alignItems: "center",
-        paddingVertical: 13,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        marginBottom: 4,
-        backgroundColor: active ? "#EEF2FF" : "transparent",
+        opacity: animation.opacity,
+        transform: [{ translateY: animation.translateY }],
       }}
     >
-      <Ionicons name={icon} size={22} color={color} />
-      <Text
-        style={{
-          marginLeft: 14,
-          fontSize: 15,
-          color: active ? "#3949FF" : "#475569",
-          fontWeight: active ? "900" : "700",
-          flex: 1
-        }}
-      >
-        {title}
-      </Text>
+      <Pressable onPress={onPress}>
+        {({ pressed }) => {
+          const foreground = active ? "#FFFFFF" : pressed ? "#1D4ED8" : "#334155";
 
-      {hasSub && (
-        <Ionicons
-          name={isExpanded ? "chevron-up" : "chevron-down"}
-          size={18}
-          color="#94A3B8"
-        />
-      )}
-    </TouchableOpacity>
+          return (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                paddingVertical: 12,
+                paddingHorizontal: 14,
+                borderRadius: 16,
+                marginBottom: 4,
+                backgroundColor: active ? "#17191B" : pressed ? "#EFF6FF" : "transparent",
+              }}
+            >
+              <Ionicons
+                name={icon}
+                size={20}
+                color={active ? "#FFFFFF" : pressed ? "#1D4ED8" : "#64748B"}
+              />
+              <Text
+                style={{
+                  marginLeft: 12,
+                  fontSize: 14,
+                  color: foreground,
+                  fontWeight: active ? "700" : "500",
+                  flex: 1,
+                }}
+              >
+                {title}
+              </Text>
+
+              {hasSub && (
+                <Ionicons
+                  name={isExpanded ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={active ? "#FFFFFFCC" : pressed ? "#1D4ED8" : "#94A3B8"}
+                />
+              )}
+            </View>
+          );
+        }}
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  headerAction: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  notificationBadge: {
+    position: "absolute",
+    right: -3,
+    top: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: "#2563EB",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  notificationBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  schoolBrand: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    minWidth: 0,
+    marginHorizontal: 10,
+  },
+  schoolLogoFrame: {
+    width: 38,
+    height: 38,
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+  },
+  schoolLogo: {
+    width: 32,
+    height: 32,
+  },
+  schoolName: {
+    flex: 1,
+    flexShrink: 1,
+    color: "#17191B",
+    fontSize: 17,
+    fontWeight: "800",
+    lineHeight: 20,
+  },
+  dashboardHero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 16,
+    padding: 16,
+    overflow: "hidden",
+    borderRadius: 24,
+    backgroundColor: "#17191B",
+    borderWidth: 1,
+    borderColor: "#0F172A",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 4,
+  },
+  heroContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  dashboardProfileButton: {
+    width: 96,
+    height: 96,
+    flexShrink: 0,
+    alignSelf: "center",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 48,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  dashboardProfileImage: {
+    width: "100%",
+    height: "100%",
+  },
+  dashboardProfileInitial: {
+    color: "#1D4ED8",
+    fontSize: 34,
+    fontWeight: "800",
+  },
+  heroHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  heroLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginRight: 7,
+    backgroundColor: "#60A5FA",
+  },
+  heroEyebrow: {
+    color: "#BFDBFE",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+  },
+  heroTitle: {
+    marginTop: 11,
+    color: "#FFFFFF",
+    fontSize: 22,
+    fontWeight: "800",
+    lineHeight: 28,
+    letterSpacing: -0.3,
+  },
+  heroDate: {
+    marginTop: 5,
+    color: "#CBD5E1",
+    fontSize: 12,
+  },
+  heroButton: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginTop: 16,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+  },
+  heroButtonText: {
+    color: "#17191B",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  dataError: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: "#EFF6FF",
+  },
+  dataErrorText: {
+    flex: 1,
+    marginLeft: 8,
+    color: "#1E40AF",
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  statsGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14,
+  },
+  statCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 102,
+    padding: 9,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.04,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
+  },
+  statIcon: {
+    width: 27,
+    height: 27,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: "#EFF6FF",
+  },
+  statValue: {
+    marginTop: 8,
+    color: "#0F172A",
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  statLabel: {
+    marginTop: 2,
+    color: "#64748B",
+    fontSize: 9,
+    fontWeight: "600",
+  },
+  dashboardSection: {
+    marginTop: 14,
+    padding: 15,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
+  },
+  sectionHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  sectionTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    minWidth: 0,
+  },
+  sectionTitle: {
+    flexShrink: 1,
+    marginLeft: 7,
+    color: "#0F172A",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  sectionSubtitle: {
+    marginTop: 5,
+    marginLeft: 26,
+    color: "#64748B",
+    fontSize: 11,
+  },
+  viewAllText: {
+    color: "#1D4ED8",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  emptyState: {
+    paddingVertical: 20,
+    color: "#64748B",
+    fontSize: 12,
+    textAlign: "center",
+  },
+  attendanceSummary: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 6,
+    marginTop: 14,
+    marginBottom: 5,
+    paddingVertical: 10,
+    paddingHorizontal: 7,
+    borderRadius: 14,
+    backgroundColor: "#F8FAFC",
+  },
+  attendanceCount: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+  },
+  attendanceCountValue: {
+    color: "#0F172A",
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  attendanceCountLabel: {
+    marginTop: 3,
+    color: "#64748B",
+    fontSize: 9,
+  },
+  staffRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  staffRowLast: {
+    borderBottomWidth: 0,
+  },
+  staffAvatar: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 17,
+    backgroundColor: "#EFF6FF",
+  },
+  staffAvatarText: {
+    color: "#1D4ED8",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  staffDetails: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 9,
+    marginRight: 5,
+  },
+  staffName: {
+    color: "#1E293B",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  staffTime: {
+    marginTop: 3,
+    color: "#64748B",
+    fontSize: 9,
+  },
+  statusPill: {
+    maxWidth: 76,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 9,
+  },
+  statusPresent: {
+    backgroundColor: "#EFF6FF",
+  },
+  statusLate: {
+    backgroundColor: "#FEF3C7",
+  },
+  statusAbsent: {
+    backgroundColor: "#FEE2E2",
+  },
+  statusUnmarked: {
+    backgroundColor: "#F1F5F9",
+  },
+  statusText: {
+    fontSize: 9,
+    fontWeight: "700",
+  },
+  statusPresentText: {
+    color: "#1D4ED8",
+  },
+  statusLateText: {
+    color: "#92400E",
+  },
+  statusAbsentText: {
+    color: "#B91C1C",
+  },
+  statusUnmarkedText: {
+    color: "#64748B",
+  },
+  moreLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingTop: 10,
+  },
+  moreLinkText: {
+    color: "#1D4ED8",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  leaveRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  leaveIcon: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 11,
+    backgroundColor: "#EFF6FF",
+  },
+  leaveDetails: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 9,
+  },
+  leaveStatus: {
+    maxWidth: 100,
+    marginLeft: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 9,
+    backgroundColor: "#EFF6FF",
+  },
+  leaveStatusText: {
+    color: "#1D4ED8",
+    fontSize: 9,
+    fontWeight: "700",
+    textTransform: "capitalize",
+  },
+  quickLinksGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginTop: 5,
+  },
+  quickLink: {
+    width: "48%",
+    minHeight: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+    paddingHorizontal: 9,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+  },
+  quickLinkIcon: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 7,
+    borderRadius: 10,
+    backgroundColor: "#EFF6FF",
+  },
+  quickLinkText: {
+    flex: 1,
+    minWidth: 0,
+    color: "#334155",
+    fontSize: 10,
+    fontWeight: "700",
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.4)",
@@ -747,14 +1571,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    marginBottom: 2
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    marginBottom: 2,
   },
   subDrawerItemText: {
     marginLeft: 10,
     fontSize: 14,
-    color: "#475569",
-    fontWeight: "600"
+    color: "#64748B",
+    fontWeight: "500",
   }
 });
