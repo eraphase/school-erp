@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../api/apiClient";
 import { onRealtimeEvent } from "../notifications/realtime";
+import { useAppActiveRefresh } from "./useAppActiveRefresh";
 
 export function useUnreadNotifications() {
   const [count, setCount] = useState(0);
@@ -18,8 +19,11 @@ export function useUnreadNotifications() {
   }, []);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
+
+  useAppActiveRefresh(load);
 
   useEffect(() => {
     const unsubscribe = onRealtimeEvent((payload) => {

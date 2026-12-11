@@ -124,7 +124,7 @@ const styles = {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: "rgba(99,102,241,0.14)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -169,7 +169,7 @@ const styles = {
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 10,
-    backgroundColor: "rgba(99,102,241,0.10)",
+    backgroundColor: "#EFF6FF",
   },
   timeBadgeText: {
     fontSize: 11,

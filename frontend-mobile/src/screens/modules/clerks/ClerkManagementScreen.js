@@ -102,7 +102,10 @@ export default function ClerkManagementScreen({ user }) {
   // ACTION 2: OPEN EDIT (mirror handleOpenEdit)
   function handleOpenEdit(clerk) {
     setEditingId(clerk.id);
-    setEditForm({ ...clerk, documentsAttached: [...(clerk.documentsAttached || [])] });
+    setEditForm({
+      ...clerk,
+      documentsAttached: Array.isArray(clerk.documentsAttached) ? [...clerk.documentsAttached] : [],
+    });
     setCreating(false);
     banner.clear();
   }
@@ -312,7 +315,14 @@ export default function ClerkManagementScreen({ user }) {
                     maxLength={12}
                   />
                   <SmallButton label="Attach More Documents" icon="cloud-upload-outline" onPress={attachToEdit} />
-                  <DetailRows rows={[["Documents", editForm.documentsAttached]]} />
+                  <DetailRows
+                    rows={[
+                      [
+                        "Documents",
+                        Array.isArray(editForm.documentsAttached) ? editForm.documentsAttached : [],
+                      ],
+                    ]}
+                  />
                   <ButtonRow>
                     <PrimaryButton
                       icon="save-outline"
@@ -337,7 +347,10 @@ export default function ClerkManagementScreen({ user }) {
                       ["Email", clerk.email],
                       ["Mobile", clerk.mobile],
                       ["Aadhaar", clerk.aadharNumber],
-                      ["Documents", clerk.documentsAttached],
+                      [
+                        "Documents",
+                        Array.isArray(clerk.documentsAttached) ? clerk.documentsAttached : [],
+                      ],
                     ]}
                   />
                   <ButtonRow>
@@ -362,12 +375,12 @@ const styles = {
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
-  avatarText: { color: "#4F46E5", fontWeight: "900", fontSize: 18 },
+  avatarText: { color: "#1D4ED8", fontWeight: "900", fontSize: 18 },
   idTag: { color: "#64748B", fontWeight: "900", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 },
   name: { color: "#0F172A", fontSize: 15, fontWeight: "900", marginTop: 2 },
 };

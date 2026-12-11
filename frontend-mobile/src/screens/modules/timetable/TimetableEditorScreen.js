@@ -85,17 +85,21 @@ export default function TimetableEditorScreen({ user }) {
   }, [banner]);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
 
   // Keep the active class picker pointed at a valid column.
   useEffect(() => {
-    const cols = draft.classes || [];
-    if (!cols.length) {
-      if (activeClass) setActiveClass("");
-      return;
-    }
-    if (!cols.includes(activeClass)) setActiveClass(cols[0]);
+    const timeout = setTimeout(() => {
+      const cols = draft.classes || [];
+      if (!cols.length) {
+        if (activeClass) setActiveClass("");
+        return;
+      }
+      if (!cols.includes(activeClass)) setActiveClass(cols[0]);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [draft.classes, activeClass]);
 
   const isOverride = draft.mode === "override";
@@ -474,19 +478,19 @@ const styles = {
     alignItems: "center",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#C7D2FE",
-    backgroundColor: "#EEF2FF",
+    borderColor: "#BFDBFE",
+    backgroundColor: "#EFF6FF",
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  chipActive: { backgroundColor: "#4F46E5", borderColor: "#4F46E5" },
-  chipText: { color: "#4F46E5", fontWeight: "900", fontSize: 12 },
+  chipActive: { backgroundColor: "#1D4ED8", borderColor: "#1D4ED8" },
+  chipText: { color: "#1D4ED8", fontWeight: "900", fontSize: 12 },
   chipTextActive: { color: "#fff" },
   periodBox: {
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#EEF2F7",
-    backgroundColor: "rgba(255,255,255,0.5)",
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
     padding: 12,
     marginBottom: 10,
   },
@@ -495,8 +499,8 @@ const styles = {
     width: 30,
     height: 30,
     borderRadius: 10,
-    backgroundColor: "rgba(99,102,241,0.14)",
-    color: "#4F46E5",
+    backgroundColor: "#EFF6FF",
+    color: "#1D4ED8",
     fontWeight: "900",
     textAlign: "center",
     lineHeight: 30,

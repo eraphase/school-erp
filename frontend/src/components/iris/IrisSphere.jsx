@@ -15,14 +15,24 @@ const CustomParticleSphere = ({ count = 3000, active = false, service = null }) 
   const colorTarget = useMemo(() => new THREE.Color(), []);
 
   const { positions, originalPositions, spreadFactors } = useMemo(() => {
+    const random = (() => {
+      let seed = 0x1f2e3d4c;
+      return () => {
+        seed |= 0;
+        seed = (seed + 0x6d2b79f5) | 0;
+        let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+      };
+    })();
     const pos = new Float32Array(count * 3);
     const orig = new Float32Array(count * 3);
     const spread = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
-      const x = Math.random() * 2 - 1;
-      const y = Math.random() * 2 - 1;
-      const z = Math.random() * 2 - 1;
+      const x = random() * 2 - 1;
+      const y = random() * 2 - 1;
+      const z = random() * 2 - 1;
 
       const vector = new THREE.Vector3(x, y, z);
       vector.normalize().multiplyScalar(2);
@@ -35,7 +45,7 @@ const CustomParticleSphere = ({ count = 3000, active = false, service = null }) 
       orig[i * 3 + 1] = vector.y;
       orig[i * 3 + 2] = vector.z;
 
-      spread[i] = Math.random();
+      spread[i] = random();
     }
     return { positions: pos, originalPositions: orig, spreadFactors: spread };
   }, [count]);

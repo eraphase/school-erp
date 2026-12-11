@@ -98,6 +98,31 @@ const docsApi = {
   },
 };
 
+const Header = ({ title, onBack }) => (
+  <section className="glass-card rounded-3xl p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+    <div className="flex items-center gap-3">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="p-2 hover:bg-white/70 rounded-full transition-colors border border-slate-200/70"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+      )}
+      <div>
+        <h2 className="text-xl font-black flex items-center gap-2">
+          <FolderGit className="w-5 h-5" /> {title}
+        </h2>
+        <p className="text-xs font-bold text-slate-500 mt-1 max-w-2xl">
+          Users upload documents from their own profile. As clerk you verify them (approve or reject with a
+          reason), can upload or replace a file on the user's behalf, and lock a document once it is final.
+        </p>
+      </div>
+    </div>
+  </section>
+);
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -460,31 +485,6 @@ const DocumentsManagement = () => {
       </div>
     );
   }
-
-  const Header = ({ title, onBack }) => (
-    <section className="glass-card rounded-3xl p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-      <div className="flex items-center gap-3">
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className="p-2 hover:bg-white/70 rounded-full transition-colors border border-slate-200/70"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-        )}
-        <div>
-          <h2 className="text-xl font-black flex items-center gap-2">
-            <FolderGit className="w-5 h-5" /> {title}
-          </h2>
-          <p className="text-xs font-bold text-slate-500 mt-1 max-w-2xl">
-            Users upload documents from their own profile. As clerk you verify them (approve or reject with a
-            reason), can upload or replace a file on the user's behalf, and lock a document once it is final.
-          </p>
-        </div>
-      </div>
-    </section>
-  );
 
   // ---- Home: two big cards -------------------------------------------------
   if (view === 'home') {

@@ -54,7 +54,8 @@ export default function AdminManagementScreen({ user }) {
   }, [banner]);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
 
   const admins = users.filter((u) => u.role === "admin");

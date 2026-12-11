@@ -33,8 +33,12 @@ const ROLE_FILTERS = [
 export default function UsersManagementScreen() {
   const { palette } = useTheme();
   const banner = useBanner();
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [users, setUsers] = useState(() =>
+    Array.isArray(globalThis.__eraPhaseUsersCache) ? globalThis.__eraPhaseUsersCache : []
+  );
+  const [loading, setLoading] = useState(
+    () => !Array.isArray(globalThis.__eraPhaseUsersCache) || !globalThis.__eraPhaseUsersCache.length
+  );
   const [roleFilter, setRoleFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,12 +61,8 @@ export default function UsersManagementScreen() {
 
   // Show cached users instantly on the very first render.
   useEffect(() => {
-    const cached = globalThis.__eraPhaseUsersCache;
-    if (Array.isArray(cached) && cached.length) {
-      setUsers(cached);
-      setLoading(false);
-    }
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
 
   const filtered = useMemo(() => {
@@ -224,7 +224,7 @@ export default function UsersManagementScreen() {
 
 const styles = {
   label: { color: "#475569", fontSize: 12, fontWeight: "900", marginBottom: 6, marginLeft: 2 },
-  count: { color: "#64748B", fontWeight: "900", backgroundColor: "#EEF2FF", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  count: { color: "#64748B", fontWeight: "900", backgroundColor: "#EFF6FF", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   rowHead: { flexDirection: "row", alignItems: "center" },
   name: { color: "#0F172A", fontSize: 15, fontWeight: "900" },
   sub: { color: "#64748B", fontWeight: "700", fontSize: 12, marginTop: 3, textTransform: "capitalize" },

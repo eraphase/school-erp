@@ -4,8 +4,7 @@ import { useTheme } from "../../theme/ThemeContext";
 
 /**
  * Plain solid card (no glass / no blur). Simple surface + hairline border and a
- * soft shadow. Adapts to the active light/dark theme. Kept the name/props for
- * drop-in compatibility across the app.
+ * soft shadow. Kept the name/props for drop-in compatibility across the app.
  *
  * Props:
  *  - strong: slightly stronger shadow (modals/dropdowns)

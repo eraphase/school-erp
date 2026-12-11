@@ -106,7 +106,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
       setRouteForm(EMPTY_ROUTE);
     }, 'Route created successfully.');
   };
-  const assignStudent = (event) => {
+  const assignStudent = () => {
     submit(async () => {
       await apiFetch('/transport/assignments', { method: 'POST', body: JSON.stringify(assignmentForm) });
       setAssignmentForm({ studentUsername: '', routeId: '', pickupPoint: '', notes: '' });
@@ -149,7 +149,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
         <div className="grid gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
           <section className="glass-card h-fit rounded-3xl p-5">
             <h2 className="mb-4 flex items-center gap-2 text-sm font-bold"><UserCheck className="h-4 w-4 text-indigo-600" />Assign Student</h2>
-            <form onSubmit={(event) => { event.preventDefault(); assignStudent(event); }} className="space-y-3">
+            <form onSubmit={(event) => { event.preventDefault(); assignStudent(); }} className="space-y-3">
               <SelectField label="Student" value={assignmentForm.studentUsername} onChange={(value) => setAssignmentForm((current) => ({ ...current, studentUsername: value }))} required>
                 <option value="">Select student</option>
                 {unassignedStudents.map((student) => <option key={student.username} value={student.username}>{student.student_name || student.username} ({student.username})</option>)}
@@ -187,7 +187,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-3">
             {[['Active Vehicles', summary?.active_vehicles, BusFront], ['Active Routes', summary?.active_routes, Truck], ['Assigned Students', summary?.assigned_students, Users]].map(([label, value, Icon]) => (
-              <div key={label} className="glass-card rounded-3xl p-5"><Icon className="mb-3 h-5 w-5 text-indigo-600" /><p className="text-2xl font-black">{loading ? '—' : value ?? 0}</p><p className="text-xs font-bold text-slate-500">{label}</p></div>
+              <div key={label} className="glass-card rounded-3xl p-5">{React.createElement(Icon, { className: 'mb-3 h-5 w-5 text-indigo-600' })}<p className="text-2xl font-black">{loading ? '—' : value ?? 0}</p><p className="text-xs font-bold text-slate-500">{label}</p></div>
             ))}
           </div>
           <div className="grid gap-6 xl:grid-cols-2">

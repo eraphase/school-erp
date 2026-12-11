@@ -256,6 +256,8 @@ const StudentProfile = ({ studentContext, onBack }) => {
       (student) => student.admissionNumber === studentAdmissionId || student.id === studentAdmissionId
     ) ||
     {};
+  const admissionNumber =
+    matchedStudent.admissionNumber || matchedStudent.id || studentAdmissionId;
   const classHistory = deriveClassHistory(matchedStudent);
   // Default to the CURRENT class (last in natural order), not the earliest.
   const [selectedClassName, setSelectedClassName] = useState(
@@ -263,7 +265,7 @@ const StudentProfile = ({ studentContext, onBack }) => {
   );
   const profileData = {
     ...normalizeProfileFields(matchedStudent.rawProfile),
-    admissionNumber: matchedStudent.admissionNumber || matchedStudent.id || studentAdmissionId,
+    admissionNumber,
     rollNo: unwrapProfileValue(matchedStudent.rollNo || matchedStudent.rawProfile?.rollNo) || '',
     studentName: unwrapProfileValue(matchedStudent.studentName || matchedStudent.rawProfile?.studentName || matchedStudent.name || matchedStudent.displayName) || '',
     gender: unwrapProfileValue(matchedStudent.gender || matchedStudent.rawProfile?.gender) || '',
@@ -378,9 +380,9 @@ const StudentProfile = ({ studentContext, onBack }) => {
   }, [profileData.admissionNumber, selectedClassName]);
 
   const refreshDocumentStatuses = React.useCallback(() => {
-    if (!profileData.admissionNumber) return Promise.resolve();
+    if (!admissionNumber) return Promise.resolve();
     return studentDocumentsApi
-      .fetchStatuses({ admissionNumber: profileData.admissionNumber })
+      .fetchStatuses({ admissionNumber })
       .then((records) => {
         const byName = {};
         (records || []).forEach((record) => {
@@ -400,7 +402,7 @@ const StudentProfile = ({ studentContext, onBack }) => {
         // usable without verification chips rather than blocking uploads.
         setDocumentStatuses({});
       });
-  }, [profileData.admissionNumber]);
+  }, [admissionNumber]);
 
   useEffect(() => {
     refreshDocumentStatuses();
@@ -505,7 +507,7 @@ const StudentProfile = ({ studentContext, onBack }) => {
     const cleanDocuments = documentDrafts
       .filter((doc) => doc.name)
       .map((doc) => {
-        const { dataUrl, ...rest } = doc;
+        const { dataUrl: _dataUrl, ...rest } = doc;
         return rest;
       });
 

@@ -5,6 +5,7 @@ import { useModuleState } from '../../components/common/moduleState';
 const ClerkManagement = () => {
   // Global Live State for Registered Clerks Pool
   const [clerksList, setClerksList] = useModuleState('admin-clerk-management-list', []);
+  const clerkList = Array.isArray(clerksList) ? clerksList : [];
 
   // UI Interactive Tracker States
   const [showAddModal, setShowAddModal] = useState(false);
@@ -51,7 +52,7 @@ const ClerkManagement = () => {
       documentsAttached: attachedFiles.length > 0 ? attachedFiles : ['default_blank.pdf']
     };
 
-    setClerksList(prev => [newEntity, ...prev]);
+    setClerksList(prev => [newEntity, ...(Array.isArray(prev) ? prev : [])]);
     setShowAddModal(false);
     setClerkForm({ name: '', email: '', mobile: '', aadharNumber: '' });
     setAttachedFiles([]);
@@ -72,7 +73,7 @@ const ClerkManagement = () => {
       return;
     }
 
-    setClerksList(prev => prev.map(c => c.id === editingClerk.id ? editingClerk : c));
+    setClerksList(prev => (Array.isArray(prev) ? prev : []).map(c => c.id === editingClerk.id ? editingClerk : c));
     setEditingClerk(null);
     alert('Clerk records updated successfully!');
   };
@@ -81,7 +82,7 @@ const ClerkManagement = () => {
   const handleRemoveClerk = (id, name) => {
     setActiveDropdownId(null);
     if (window.confirm(`⚠️ Are you sure you want to completely remove ${name}?`)) {
-      setClerksList(prev => prev.filter(c => c.id !== id));
+      setClerksList(prev => (Array.isArray(prev) ? prev : []).filter(c => c.id !== id));
     }
   };
 
@@ -92,9 +93,12 @@ const ClerkManagement = () => {
   };
 
   // Filter Lookup
-  const filteredClerks = clerksList.filter(c => 
-    c.name.toLowerCase().includes(searchTerm.toLowerCase()) || c.id.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const normalizedSearchTerm = searchTerm.trim().toLowerCase();
+  const filteredClerks = clerkList.filter((clerk) => {
+    const name = String(clerk?.name || '').toLowerCase();
+    const id = String(clerk?.id || '').toLowerCase();
+    return name.includes(normalizedSearchTerm) || id.includes(normalizedSearchTerm);
+  });
 
   // Conditional Router Render: If profile state is set, render profile file instead
   if (viewingClerk) {
@@ -157,7 +161,7 @@ const ClerkManagement = () => {
 
             <div className="space-y-4">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 bg-white/50 border border-white/70 rounded-xl flex items-center justify-center text-xs font-black text-slate-500">{clerk.name.charAt(0)}</div>
+                <div className="w-10 h-10 bg-white/50 border border-white/70 rounded-xl flex items-center justify-center text-xs font-black text-slate-500">{String(clerk.name || '?').charAt(0)}</div>
                 <div>
                   <span className="font-mono text-[9px] bg-white/50 border border-slate-200/70 text-slate-900 px-2 py-0.5 rounded font-bold uppercase">{clerk.id}</span>
                   <h4 className="text-sm font-black text-slate-900 mt-0.5">{clerk.name}</h4>
@@ -173,7 +177,7 @@ const ClerkManagement = () => {
 
               <hr className="border-slate-100/80" />
               <div className="flex flex-wrap gap-1 font-mono text-[9px]">
-                {clerk.documentsAttached.map((file, idx) => (
+                {(Array.isArray(clerk.documentsAttached) ? clerk.documentsAttached : []).map((file, idx) => (
                   <span key={idx} className="bg-white/50 px-2 py-0.5 rounded text-slate-900 truncate max-w-[120px] border border-slate-200/70">{file}</span>
                 ))}
               </div>
@@ -207,10 +211,16 @@ const ClerkManagement = () => {
           onFileChange={(e) => {
             if (e.target.files.length > 0) {
               const files = Array.from(e.target.files).map(f => f.name);
-              setEditingClerk(prev => ({ ...prev, documentsAttached: [...prev.documentsAttached, ...files] }));
+              setEditingClerk(prev => ({
+                ...prev,
+                documentsAttached: [
+                  ...(Array.isArray(prev.documentsAttached) ? prev.documentsAttached : []),
+                  ...files,
+                ],
+              }));
             }
           }}
-          attachedFiles={editingClerk.documentsAttached}
+          attachedFiles={Array.isArray(editingClerk.documentsAttached) ? editingClerk.documentsAttached : []}
           onSubmit={handleUpdateClerk}
           onClose={() => setEditingClerk(null)}
           isEdit={true}

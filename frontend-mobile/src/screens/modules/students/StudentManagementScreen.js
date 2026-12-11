@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, BackHandler, Image, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import * as XLSX from "@e965/xlsx";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -400,7 +400,7 @@ export default function StudentManagementScreen() {
                 {rec.photoDataUrl ? (
                   <Image source={{ uri: rec.photoDataUrl }} style={styles.avatarImg} />
                 ) : (
-                  <Ionicons name="person" size={26} color="#4F46E5" />
+                  <Ionicons name="person" size={26} color="#1D4ED8" />
                 )}
               </View>
               <View style={{ flex: 1 }}>
@@ -432,11 +432,11 @@ export default function StudentManagementScreen() {
 
 const styles = {
   label: { color: "#475569", fontSize: 12, fontWeight: "900", marginBottom: 6, marginLeft: 2 },
-  count: { color: "#64748B", fontWeight: "900", backgroundColor: "#EEF2FF", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  count: { color: "#64748B", fontWeight: "900", backgroundColor: "#EFF6FF", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   rowHead: { flexDirection: "row", alignItems: "center", gap: 12 },
-  avatar: { width: 50, height: 50, borderRadius: 16, backgroundColor: "#EEF2FF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  avatar: { width: 50, height: 50, borderRadius: 16, backgroundColor: "#EFF6FF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   avatarImg: { width: "100%", height: "100%" },
   name: { color: "#0F172A", fontSize: 15, fontWeight: "900" },
   sub: { color: "#64748B", fontWeight: "700", fontSize: 12, marginTop: 2 },
-  docNote: { color: "#4F46E5", fontWeight: "800", fontSize: 12, marginTop: 8 },
+  docNote: { color: "#1D4ED8", fontWeight: "800", fontSize: 12, marginTop: 8 },
 };

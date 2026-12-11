@@ -332,7 +332,7 @@ export default function FinanceScreen({ user }) {
     try {
       let newIso = payment.date;
       if (editPayDate) {
-        const d = new Date(payment.date || Date.now());
+        const d = new Date(payment.date || "1970-01-01T00:00:00.000Z");
         const [y, m, day] = editPayDate.split("-").map(Number);
         if (y && m && day) {
           d.setFullYear(y, m - 1, day);

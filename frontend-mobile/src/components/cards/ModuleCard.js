@@ -3,7 +3,7 @@ import { TouchableOpacity, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../theme/ThemeContext";
 
-export default function ModuleCard({ title, icon, color, onPress }) {
+export default function ModuleCard({ title, icon, onPress }) {
   const { palette } = useTheme();
   return (
     <TouchableOpacity
@@ -32,13 +32,13 @@ export default function ModuleCard({ title, icon, color, onPress }) {
           width: 48,
           height: 48,
           borderRadius: 15,
-          backgroundColor: color + "22",
+          backgroundColor: palette.tile,
           alignItems: "center",
           justifyContent: "center",
           marginBottom: 8,
         }}
       >
-        <Ionicons name={icon} size={26} color={color} />
+        <Ionicons name={icon} size={26} color={palette.accentDeep} />
       </View>
 
       <Text

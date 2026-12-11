@@ -1,101 +1,47 @@
-// App-wide light/dark theme. Manual toggle, persisted per-device.
-// Plain, simple, solid cards (no glassmorphism / no blur) — clean and readable.
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { createContext, useContext } from "react";
 
-const THEME_KEY = "erp_phase_school_theme_mode";
-const ThemeContext = createContext(null);
-
-const PALETTES = {
-  light: {
-    mode: "light",
-    statusBar: "dark",
-    bg: "#ffffff",
-    aurora: ["#ffffff", "#ffffff", "#ffffff"],
-    blobs: ["transparent", "transparent", "transparent"],
-    card: "#ffffff",
-    cardBorder: "#e6e8ee",
-    cardSoft: "#f7f8fa",
-    shadow: "#0f172a",
-    shadowOpacity: 0.06,
-    // Text
-    ink: "#0f172a",
-    inkSoft: "#64748b",
-    inkFaint: "#94a3b8",
-    inkLabel: "#475569",
-    // Accent + tiles
-    accent: "#6366f1",
-    accentDeep: "#4f46e5",
-    tile: "#eef2ff",
-    tileBorder: "#eceef4",
-    inputBg: "#ffffff",
-    inputBorder: "#dfe3ea",
-    // Header (text sitting directly on the page bg)
-    headerInk: "#0f172a",
-    headerChipBg: "#ffffff",
-  },
-  dark: {
-    mode: "dark",
-    statusBar: "light",
-    bg: "#ffffff",
-    aurora: ["#ffffff", "#ffffff", "#ffffff"],
-    blobs: ["transparent", "transparent", "transparent"],
-    card: "#161d2e",
-    cardBorder: "#273248",
-    cardSoft: "#1b2334",
-    shadow: "#000000",
-    shadowOpacity: 0.5,
-    ink: "#e8ecf4",
-    inkSoft: "#9aa6bd",
-    inkFaint: "#6b7793",
-    inkLabel: "#b3bdd2",
-    accent: "#818cf8",
-    accentDeep: "#a5b4fc",
-    tile: "#20293e",
-    tileBorder: "#273248",
-    inputBg: "#1b2334",
-    inputBorder: "#2f3a52",
-    headerInk: "#e8ecf4",
-    headerChipBg: "#1b2334",
-  },
+const palette = {
+  mode: "light",
+  statusBar: "dark",
+  bg: "#ffffff",
+  aurora: ["#ffffff", "#ffffff", "#ffffff"],
+  blobs: ["transparent", "transparent", "transparent"],
+  card: "#ffffff",
+  cardBorder: "#e2e8f0",
+  cardSoft: "#f8fafc",
+  shadow: "#0f172a",
+  shadowOpacity: 0.05,
+  ink: "#111827",
+  inkSoft: "#475569",
+  inkFaint: "#64748b",
+  inkLabel: "#334155",
+  accent: "#2563eb",
+  accentDeep: "#1d4ed8",
+  tile: "#eff6ff",
+  tileBorder: "#dbeafe",
+  inputBg: "#ffffff",
+  inputBorder: "#94a3b8",
+  headerInk: "#111827",
+  headerChipBg: "#ffffff",
 };
 
+const noop = () => {};
+const ThemeContext = createContext({
+  mode: "light",
+  palette,
+  setMode: noop,
+  toggle: noop,
+  isDark: false,
+});
+
 export function ThemeProvider({ children }) {
-  const [mode, setModeState] = useState("light");
-
-  useEffect(() => {
-    AsyncStorage.getItem(THEME_KEY)
-      .then((saved) => {
-        if (saved === "light" || saved === "dark") setModeState(saved);
-      })
-      .catch(() => {});
-  }, []);
-
-  const value = useMemo(() => {
-    const setMode = (next) => {
-      setModeState(next);
-      AsyncStorage.setItem(THEME_KEY, next).catch(() => {});
-    };
-    return {
-      mode,
-      palette: PALETTES[mode],
-      setMode,
-      toggle: () => setMode(mode === "dark" ? "light" : "dark"),
-      isDark: mode === "dark",
-    };
-  }, [mode]);
-
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={{ mode: "light", palette, setMode: noop, toggle: noop, isDark: false }}>
+      {children}
+    </ThemeContext.Provider>
+  );
 }
 
 export function useTheme() {
-  return (
-    useContext(ThemeContext) || {
-      mode: "light",
-      palette: PALETTES.light,
-      setMode: () => {},
-      toggle: () => {},
-      isDark: false,
-    }
-  );
+  return useContext(ThemeContext);
 }

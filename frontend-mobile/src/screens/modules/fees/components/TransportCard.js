@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: glassColors.cardBgSoft,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: "#E2E8F0",
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,

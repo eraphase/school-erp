@@ -110,7 +110,7 @@ const ClerkProfile = ({ clerk, onBack }) => {
               <FolderOpen className="w-3.5 h-3.5 text-indigo-500" /> Scanned Document Assets Vault Pack
             </h5>
             
-            {!clerk.documentsAttached || clerk.documentsAttached.length === 0 ? (
+            {!Array.isArray(clerk.documentsAttached) || clerk.documentsAttached.length === 0 ? (
               <p className="text-slate-500 text-xs font-semibold py-2">No verification files appended to this staff identity block.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

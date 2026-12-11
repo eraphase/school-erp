@@ -66,7 +66,8 @@ export default function DocumentsManagementScreen() {
   }, [banner]);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
 
   const persist = useCallback(async (next) => {
@@ -301,12 +302,12 @@ const styles = {
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
-  roleBadgeText: { color: "#4F46E5", fontWeight: "900", fontSize: 16 },
+  roleBadgeText: { color: "#1D4ED8", fontWeight: "900", fontSize: 16 },
   name: { color: "#0F172A", fontSize: 15, fontWeight: "900" },
   sub: { color: "#64748B", fontWeight: "700", fontSize: 12, marginTop: 3 },
   emptyText: { color: "#64748B", fontWeight: "700", fontSize: 13, lineHeight: 20, textAlign: "center" },

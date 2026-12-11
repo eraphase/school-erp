@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Image, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import { sha256 } from "@noble/hashes/sha2";
 import { gcm } from "@noble/ciphers/aes";
@@ -176,7 +176,8 @@ export default function VaultScreen() {
   }, [showError]);
 
   useEffect(() => {
-    loadVault();
+    const timeout = setTimeout(loadVault, 0);
+    return () => clearTimeout(timeout);
   }, [loadVault]);
 
   const counts = useMemo(
@@ -536,10 +537,10 @@ const styles = {
   title: { color: "#0F172A", fontSize: 15, fontWeight: "900" },
   meta: { color: "#64748B", fontSize: 12, fontWeight: "700", marginTop: 4 },
   sectionCount: {
-    color: "#4F46E5",
+    color: "#1D4ED8",
     fontWeight: "900",
     fontSize: 12,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -547,22 +548,24 @@ const styles = {
   },
   noteBox: {
     marginTop: 12,
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#EEF2F7",
+    borderColor: "#E2E8F0",
   },
   noteText: { color: "#0F172A", fontSize: 14, fontWeight: "600", lineHeight: 21 },
   imagePreview: { marginTop: 12, width: "100%", height: 240, borderRadius: 12, backgroundColor: "#F1F5F9" },
   barTrack: { height: 8, borderRadius: 6, backgroundColor: "rgba(148,163,184,0.25)", overflow: "hidden", marginTop: 4 },
-  barFill: { height: 8, borderRadius: 6, backgroundColor: "#6366F1" },
+  barFill: { height: 8, borderRadius: 6, backgroundColor: "#2563EB" },
   countRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
   countPill: {
     color: "#475569",
     fontSize: 12,
     fontWeight: "800",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,

@@ -1,5 +1,31 @@
 import { apiRequest } from "./apiClient";
 
+const moduleStateBatchQueue = new Set();
+const moduleStateBatchRequests = new Map();
+let moduleStateBatchTimer = null;
+
+const flushModuleStateBatch = async () => {
+  moduleStateBatchTimer = null;
+  const namespaces = [...moduleStateBatchQueue];
+  moduleStateBatchQueue.clear();
+  if (!namespaces.length) return;
+
+  try {
+    const query = namespaces.map(encodeURIComponent).join(",");
+    const payload = await apiRequest(`/module-state/bulk?namespaces=${query}`);
+    const values = payload?.values || {};
+    namespaces.forEach((namespace) => {
+      moduleStateBatchRequests.get(namespace)?.resolve(values[namespace] ?? null);
+      moduleStateBatchRequests.delete(namespace);
+    });
+  } catch (error) {
+    namespaces.forEach((namespace) => {
+      moduleStateBatchRequests.get(namespace)?.reject(error);
+      moduleStateBatchRequests.delete(namespace);
+    });
+  }
+};
+
 const moduleNamespaces = {
   "Class Management": "admin-class-management-classes",
   "Class Preferences": "admin-class-preferences",
@@ -27,9 +53,6 @@ const endpointByModule = {
   "Examination Desk": { endpoint: "/examinations/state", extractor: flattenExamState },
   "Examinations": { endpoint: "/examinations/state", extractor: flattenExamState },
   "Exam Creation": { endpoint: "/examinations/state", extractor: (payload) => payload?.exams || [] },
-  "Paper Creation": { endpoint: "/examinations/state", extractor: (payload) => payload?.papers || [] },
-  "Paper Analysis": { endpoint: "/examinations/state", extractor: (payload) => payload?.schedules || payload?.papers || [] },
-  "Paper Selected": { endpoint: "/examinations/state", extractor: (payload) => payload?.deliveries || [] },
   "Report Card Management...": { endpoint: "/examinations/state", extractor: (payload) => payload?.boardResults || [] },
   "Marks Management": { endpoint: "/examinations/state", extractor: (payload) => payload?.marks || [] },
   "Id Card": { endpoint: "/dashboard/summary", extractor: (payload) => [payload?.profile || {}] },
@@ -172,8 +195,25 @@ export async function saveModuleState(namespace, value) {
 }
 
 export async function fetchModuleState(namespace) {
-  const payload = await apiRequest(`/module-state/${encodeURIComponent(namespace)}`);
-  return payload?.value ?? null;
+  const existing = moduleStateBatchRequests.get(namespace);
+  if (existing) return existing.promise;
+
+  let resolveRequest;
+  let rejectRequest;
+  const promise = new Promise((resolve, reject) => {
+    resolveRequest = resolve;
+    rejectRequest = reject;
+  });
+  moduleStateBatchRequests.set(namespace, {
+    promise,
+    resolve: resolveRequest,
+    reject: rejectRequest,
+  });
+  moduleStateBatchQueue.add(namespace);
+  if (moduleStateBatchTimer === null) {
+    moduleStateBatchTimer = setTimeout(flushModuleStateBatch, 0);
+  }
+  return promise;
 }
 
 export async function createApplication(payload) {

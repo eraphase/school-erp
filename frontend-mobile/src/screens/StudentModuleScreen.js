@@ -14,6 +14,7 @@ import TimetableScreen from "./TimetableScreen";
 import ConnectedModuleScreen from "./ConnectedModuleScreen";
 import FeesScreen from "./modules/fees/FeesScreen";
 import ExaminationsScreen from "./modules/examinations/ExaminationsScreen";
+import { useAppActiveRefresh } from "../hooks/useAppActiveRefresh";
 
 export default function StudentModuleScreen() {
   const { selectedModule, user } = useAuth();
@@ -99,7 +100,7 @@ function MyClass({ student }) {
   const [error, setError] = useState("");
 
   const load = useCallback(async ({ isRefresh = false } = {}) => {
-    isRefresh ? setRefreshing(true) : setLoading(true);
+    if (isRefresh) setRefreshing(true);
     setError("");
     try {
       const payload = await fetchClassInfo();
@@ -107,13 +108,17 @@ function MyClass({ student }) {
     } catch (err) {
       setError(err.message || "Failed to load class information.");
     } finally {
-      isRefresh ? setRefreshing(false) : setLoading(false);
+      if (isRefresh) setRefreshing(false);
+      else setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
+
+  useAppActiveRefresh(load);
 
   const roster = Array.isArray(classInfo?.roster) ? classInfo.roster : [];
   const subjects = Array.isArray(classInfo?.subjects) ? classInfo.subjects : [];
@@ -168,7 +173,7 @@ function MyClass({ student }) {
           icon="book-outline"
           title={item.subject}
           subtitle={item.teacher ? `Taught by ${item.teacher}` : "Teacher not assigned yet"}
-          color="#4F46E5"
+          color={colors.primaryDark}
         />
       ))}
 
@@ -246,7 +251,7 @@ const styles = {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: "rgba(99,102,241,0.14)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,

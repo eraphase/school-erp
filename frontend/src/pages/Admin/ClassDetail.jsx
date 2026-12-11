@@ -9,7 +9,7 @@ import {
   readExaminationState,
   fetchExaminationState,
   isBoardClass as isClassMarkedBoard,
-  setBoardClassEnabled,
+  saveBoardClassEnabled,
   EXAMINATION_UPDATED_EVENT,
 } from '../../components/common/examinationStore';
 
@@ -85,11 +85,17 @@ const ClassDetail = ({ classContext, onBack }) => {
   // Board-class flag lives in the shared Examination state (state.boardClasses),
   // so the whole Examination module (school vs board exams) reads it from one place.
   const [isBoard, setIsBoard] = useState(() => isClassMarkedBoard(readExaminationState(), classContext.name));
+  const [boardSelectionDraft, setBoardSelectionDraft] = useState(isBoard);
+  const [boardSelectionSaving, setBoardSelectionSaving] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const sync = () => {
-      if (alive) setIsBoard(isClassMarkedBoard(readExaminationState(), classContext.name));
+      if (alive) {
+        const nextValue = isClassMarkedBoard(readExaminationState(), classContext.name);
+        setIsBoard(nextValue);
+        setBoardSelectionDraft(nextValue);
+      }
     };
     fetchExaminationState().then(sync).catch(() => {});
     window.addEventListener(EXAMINATION_UPDATED_EVENT, sync);
@@ -100,17 +106,24 @@ const ClassDetail = ({ classContext, onBack }) => {
   }, [classContext.name]);
 
   const handleToggleBoardClass = () => {
-    const next = !isBoard;
+    setBoardSelectionDraft((current) => !current);
+  };
+
+  const handleSaveBoardClass = async () => {
+    const next = boardSelectionDraft;
     const message = next
-      ? `Mark ${classContext.name} as a BOARD CLASS?\n\nIts final examination will be controlled from the Board Examination desk (external centre timetable + student-wise result upload). School exams stay the same for this class.`
-      : `Remove BOARD CLASS status from ${classContext.name}?\n\nIts final exam will go back to being handled inside School Examination.`;
-    if (!window.confirm(message)) return;
-    setIsBoard(next); // optimistic
+      ? `Save ${classContext.name} as a BOARD CLASS?\n\nIts final examination will be controlled from the Board Examination desk.`
+      : `Remove BOARD CLASS status from ${classContext.name}?`;
+    if (!window.confirm(message) || boardSelectionSaving) return;
+
+    setBoardSelectionSaving(true);
     try {
-      setBoardClassEnabled(classContext.name, next);
+      await saveBoardClassEnabled(classContext.name, next);
+      setIsBoard(next);
     } catch {
-      setIsBoard(!next);
       window.alert('Could not update board-class status. Please try again.');
+    } finally {
+      setBoardSelectionSaving(false);
     }
   };
 
@@ -384,15 +397,26 @@ const ClassDetail = ({ classContext, onBack }) => {
           <button
             onClick={handleToggleBoardClass}
             className={`flex items-center gap-1.5 px-4 py-2 font-bold text-xs rounded-full transition-all border ${
-              isBoard
+              boardSelectionDraft
                 ? 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'
                 : 'bg-white/50 text-slate-900 border-slate-200/70 hover:bg-white/70'
             }`}
             title="Board classes take their FINAL exam at an external board centre, controlled from the Board Examination desk."
           >
             <GraduationCap className="w-3.5 h-3.5" />
-            {isBoard ? 'Board Class ✓' : 'Mark as Board Class'}
+            {boardSelectionDraft ? 'Board Class ✓' : 'Mark as Board Class'}
           </button>
+          {boardSelectionDraft !== isBoard && (
+            <button
+              type="button"
+              onClick={handleSaveBoardClass}
+              disabled={boardSelectionSaving}
+              className="flex items-center gap-1.5 px-4 py-2 font-bold text-xs rounded-full transition-all bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {boardSelectionSaving ? 'Saving...' : 'Save'}
+            </button>
+          )}
         </div>
       </div>
 

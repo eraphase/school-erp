@@ -195,7 +195,8 @@ export default function ExaminationManageScreen({ user }) {
   }, []);
 
   useEffect(() => {
-    loadState();
+    const timeout = setTimeout(loadState, 0);
+    return () => clearTimeout(timeout);
   }, [loadState]);
 
   const updatedBy = user?.username || user?.displayName || "mobile";
@@ -583,13 +584,22 @@ function PaperSection({
   const [maxMarks, setMaxMarks] = useState("80");
 
   useEffect(() => {
-    if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    const timeout = setTimeout(() => {
+      if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [examId, state.exams]);
   useEffect(() => {
-    if (!className && classNames[0]) setClassName(classNames[0]);
+    const timeout = setTimeout(() => {
+      if (!className && classNames[0]) setClassName(classNames[0]);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [className, classNames]);
   useEffect(() => {
-    if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    const timeout = setTimeout(() => {
+      if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [subjects, subject]);
 
   const exam = state.exams.find((e) => e.id === examId);
@@ -780,13 +790,22 @@ function ScheduleSection({ state, saving, commit, banner, classNames, subjectsFo
   const [endTime, setEndTime] = useState("12:00");
 
   useEffect(() => {
-    if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    const timeout = setTimeout(() => {
+      if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [examId, state.exams]);
   useEffect(() => {
-    if (!className && classNames[0]) setClassName(classNames[0]);
+    const timeout = setTimeout(() => {
+      if (!className && classNames[0]) setClassName(classNames[0]);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [className, classNames]);
   useEffect(() => {
-    if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    const timeout = setTimeout(() => {
+      if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [subjects, subject]);
 
   const handleSave = async () => {
@@ -906,13 +925,22 @@ function MarksSection({
   const [rows, setRows] = useState([]);
 
   useEffect(() => {
-    if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    const timeout = setTimeout(() => {
+      if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [examId, state.exams]);
   useEffect(() => {
-    if (!className && classNames[0]) setClassName(classNames[0]);
+    const timeout = setTimeout(() => {
+      if (!className && classNames[0]) setClassName(classNames[0]);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [className, classNames]);
   useEffect(() => {
-    if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    const timeout = setTimeout(() => {
+      if (!subjects.includes(subject)) setSubject(subjects[0] || "");
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [subjects, subject]);
 
   const existingRecord = useMemo(
@@ -925,23 +953,26 @@ function MarksSection({
 
   // Load the class roster and merge any previously saved marks (web parity).
   useEffect(() => {
-    const roster = studentsForClass(className);
-    setMaxMarks(String(existingRecord?.maxMarks || 100));
-    setRows(
-      roster.map((student) => {
-        const saved = (existingRecord?.rows || []).find(
-          (row) => row.studentId === student.id || row.admissionNumber === student.admissionNumber
-        );
-        return {
-          studentId: student.id,
-          admissionNumber: student.admissionNumber,
-          studentName: student.displayName,
-          rollNo: student.rollNo,
-          marks: saved?.marks ?? "",
-          remark: saved?.remark || "",
-        };
-      })
-    );
+    const timeout = setTimeout(() => {
+      const roster = studentsForClass(className);
+      setMaxMarks(String(existingRecord?.maxMarks || 100));
+      setRows(
+        roster.map((student) => {
+          const saved = (existingRecord?.rows || []).find(
+            (row) => row.studentId === student.id || row.admissionNumber === student.admissionNumber
+          );
+          return {
+            studentId: student.id,
+            admissionNumber: student.admissionNumber,
+            studentName: student.displayName,
+            rollNo: student.rollNo,
+            marks: saved?.marks ?? "",
+            remark: saved?.remark || "",
+          };
+        })
+      );
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [className, subject, examId, existingRecord, studentsForClass]);
 
   const updateRow = (studentId, field, value) => {
@@ -1093,10 +1124,16 @@ function ReportCardsSection({ state, banner, classNames, studentsForClass }) {
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
-    if (!className && classNames[0]) setClassName(classNames[0]);
+    const timeout = setTimeout(() => {
+      if (!className && classNames[0]) setClassName(classNames[0]);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [className, classNames]);
   useEffect(() => {
-    if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    const timeout = setTimeout(() => {
+      if (!examId && state.exams[0]) setExamId(state.exams[0].id);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [examId, state.exams]);
 
   const selectedExam = useMemo(
@@ -1113,9 +1150,12 @@ function ReportCardsSection({ state, banner, classNames, studentsForClass }) {
 
   // Reset the single-student picker whenever the class roster changes.
   useEffect(() => {
-    if (!students.some((s) => s.id === studentId)) {
-      setStudentId(students[0]?.id || "");
-    }
+    const timeout = setTimeout(() => {
+      if (!students.some((s) => s.id === studentId)) {
+        setStudentId(students[0]?.id || "");
+      }
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [students, studentId]);
 
   const selectedStudent = useMemo(
@@ -1419,7 +1459,8 @@ function BoardExaminationDesk({ state, banner, user, studentsForClass, reloadSta
   }, [isAdmin]);
 
   useEffect(() => {
-    loadAccess();
+    const timeout = setTimeout(loadAccess, 0);
+    return () => clearTimeout(timeout);
   }, [loadAccess]);
 
   const requestAccess = async () => {
@@ -1474,19 +1515,25 @@ function BoardExaminationDesk({ state, banner, user, studentsForClass, reloadSta
   const [selectedExamId, setSelectedExamId] = useState("");
 
   useEffect(() => {
-    if (!boardClasses.length) return;
-    if (!selectedClass || !boardClasses.includes(selectedClass)) {
-      setSelectedClass(boardClasses[0]);
-    }
+    const timeout = setTimeout(() => {
+      if (!boardClasses.length) return;
+      if (!selectedClass || !boardClasses.includes(selectedClass)) {
+        setSelectedClass(boardClasses[0]);
+      }
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [boardClasses, selectedClass]);
 
   useEffect(() => {
-    if (!exams.length) return;
-    const existing = exams.some((exam) => exam.id === selectedExamId);
-    if (!selectedExamId || !existing) {
-      const finalExam = exams.find((exam) => isFinalExam(exam));
-      setSelectedExamId((finalExam || exams[0]).id);
-    }
+    const timeout = setTimeout(() => {
+      if (!exams.length) return;
+      const existing = exams.some((exam) => exam.id === selectedExamId);
+      if (!selectedExamId || !existing) {
+        const finalExam = exams.find((exam) => isFinalExam(exam));
+        setSelectedExamId((finalExam || exams[0]).id);
+      }
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [exams, selectedExamId]);
 
   // ---- Timetable -----------------------------------------------------------
@@ -1518,7 +1565,8 @@ function BoardExaminationDesk({ state, banner, user, studentsForClass, reloadSta
   }, [clerkApproved, selectedClass, selectedExamId]);
 
   useEffect(() => {
-    loadTimetable();
+    const timeout = setTimeout(loadTimetable, 0);
+    return () => clearTimeout(timeout);
   }, [loadTimetable]);
 
   const uploadTimetable = async () => {
@@ -1637,7 +1685,8 @@ function BoardExaminationDesk({ state, banner, user, studentsForClass, reloadSta
   }, [clerkApproved, selectedClass, selectedExamId]);
 
   useEffect(() => {
-    loadResults();
+    const timeout = setTimeout(loadResults, 0);
+    return () => clearTimeout(timeout);
   }, [loadResults]);
 
   const resultByAdmission = useMemo(() => {
@@ -2060,7 +2109,7 @@ const styles = {
   metricRow: { flexDirection: "row", gap: 10 },
   metric: {
     flex: 1,
-    backgroundColor: "rgba(99,102,241,0.08)",
+    backgroundColor: "#EFF6FF",
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
@@ -2091,8 +2140,8 @@ const styles = {
     borderRadius: 26,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#8b5cf6",
-    shadowColor: "#6d28d9",
+    backgroundColor: "#2563EB",
+    shadowColor: "#1D4ED8",
     shadowOpacity: 0.4,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },

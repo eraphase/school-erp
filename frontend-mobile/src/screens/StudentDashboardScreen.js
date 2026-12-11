@@ -9,18 +9,15 @@ import {
   Dimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "../auth/AuthContext";
 import { useDashboardSummary } from "../hooks/useDashboardSummary";
 import { studentModules, bottomTabs } from "../data/modules";
-import ModuleCard from "../components/cards/ModuleCard";
-import OverviewCard from "../components/cards/OverviewCard";
 import { getActiveStudentProfile } from "../shared/profile";
 import { colors } from "../shared/theme/colors";
-import { gradients, glassColors } from "../shared/theme/glass";
-import { useTheme } from "../theme/ThemeContext";
+import { glassColors } from "../shared/theme/glass";
 import AuroraBackground from "../shared/components/AuroraBackground";
 import GlassCard from "../shared/components/GlassCard";
+import PortalDashboardHome from "../shared/components/PortalDashboardHome";
 
 const logo = require("../../assets/images/logo.png");
 const width = Dimensions.get("window").width;
@@ -30,13 +27,6 @@ const emptyStats = (loading) => [
   { title: "Assignments", value: loading ? "..." : "0", subtitle: "Active", color: "#F97316" },
   { title: "Notices", value: loading ? "..." : "0", subtitle: "Unread", color: "#2563EB" },
 ];
-
-const getGreeting = () => {
-  const hour = new Date().getHours();
-  if (hour >= 4 && hour < 12) return "Good Morning";
-  if (hour >= 12 && hour < 16) return "Good Afternoon";
-  return "Good Evening";
-};
 
 export default function StudentDashboardScreen() {
   const { user, logout, openStudentModule, selectStudent } = useAuth();
@@ -132,7 +122,6 @@ function HomeContent({ user, summary, loading, error, openModule }) {
   const activeStudent = getActiveStudentProfile(user) || {};
   const profile = summary?.profile || {};
   const action = summary?.action || {};
-  const stats = summary?.stats?.length ? summary.stats : emptyStats(loading);
   const studentName = profile.displayName || activeStudent.displayName || user?.displayName || user?.name || "Student";
   const classLabel =
     profile.classLabel ||
@@ -141,99 +130,26 @@ function HomeContent({ user, summary, loading, error, openModule }) {
   const rollNo = profile.rollNo || activeStudent.rollNo || "-";
 
   return (
-    <View style={{ marginTop: 36 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 22 }}>
-        <View style={{ flex: 1, paddingRight: 12 }}>
-          <Text style={{ fontSize: 18, color: "#0F172A" }}>{getGreeting()}</Text>
-          <Text style={{ fontSize: 26, fontWeight: "900", color: "#0F172A", marginTop: 8 }}>{studentName}</Text>
-          <Text style={{ marginTop: 8, color: "#475569", fontSize: 16 }}>
-            {classLabel} | Roll No. {rollNo}
-          </Text>
-        </View>
-
-        <LinearGradient
-          colors={gradients.chip}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{ width: 86, height: 86, borderRadius: 43, alignItems: "center", justifyContent: "center" }}
-        >
-          <Ionicons name="person" size={48} color="#fff" />
-        </LinearGradient>
-      </View>
-
-      <ActionCard
-        icon="checkbox-outline"
-        label={action.label || "Today Attendance"}
-        title={action.title || "Not marked"}
-        subtitle={error || action.subtitle || "Live ERP data"}
-        button="Open Attendance"
-        onPress={() => openModule("Attendance")}
-      />
-
-      <SectionTitle title="Quick Access" />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
-        {studentModules.map((module) => (
-          <ModuleCard key={module.title} title={module.title} icon={module.icon} color={module.color} onPress={() => openModule(module.title)} />
-        ))}
-      </View>
-
-      <Text style={{ fontSize: 20, fontWeight: "900", color: "#0F172A", marginTop: 16, marginBottom: 14 }}>Today Overview</Text>
-      <View style={{ flexDirection: "row", marginHorizontal: -5 }}>
-        {stats.map((item) => (
-          <OverviewCard key={item.title} title={item.title} value={item.value} subtitle={item.subtitle} color={item.color} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function ActionCard({ icon, label, title, subtitle, button, onPress }) {
-  const { palette } = useTheme();
-  return (
-    <View
-      style={{
-        backgroundColor: palette.card,
-        borderWidth: 1,
-        borderColor: palette.cardBorder,
-        shadowColor: palette.shadow,
-        shadowOpacity: palette.shadowOpacity,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: 3,
-        borderRadius: 18,
-        padding: 18,
-        flexDirection: "row",
-        alignItems: "center",
-        marginBottom: 26,
+    <PortalDashboardHome
+      roleLabel="Student portal"
+      name={studentName}
+      details={`${classLabel} · Roll No. ${rollNo}`}
+      icon="school-outline"
+      summary={summary}
+      loading={loading}
+      error={error}
+      fallbackStats={emptyStats(loading)}
+      action={{
+        icon: "checkbox-outline",
+        label: action.label || "Today's attendance",
+        title: action.title || "Not marked",
+        subtitle: action.subtitle || "Attendance status",
+        button: "Attendance",
+        onPress: () => openModule("Attendance"),
       }}
-    >
-      <LinearGradient
-        colors={gradients.chip}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{ width: 54, height: 54, borderRadius: 17, alignItems: "center", justifyContent: "center", marginRight: 16 }}
-      >
-        <Ionicons name={icon} size={30} color="#fff" />
-      </LinearGradient>
-
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: "#0F172A", fontSize: 15, fontWeight: "800" }}>{label}</Text>
-        <Text style={{ color: "#0F172A", fontSize: 21, fontWeight: "900", marginTop: 4 }}>{title}</Text>
-        <Text style={{ color: "#64748B", marginTop: 6, fontSize: 15 }}>{subtitle}</Text>
-      </View>
-
-      <TouchableOpacity onPress={onPress} style={{ backgroundColor: "rgba(99,102,241,0.12)", paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14 }}>
-        <Text style={{ color: colors.primary, fontWeight: "800" }}>{button}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-function SectionTitle({ title }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-      <Text style={{ fontSize: 20, fontWeight: "900", color: "#0F172A" }}>{title}</Text>
-    </View>
+      modules={studentModules}
+      onModulePress={(module) => openModule(module.title)}
+    />
   );
 }
 
@@ -316,8 +232,8 @@ function BottomTabs({ activeTab, setActiveTab, openModule }) {
             }}
             style={{ alignItems: "center", justifyContent: "center" }}
           >
-            <Ionicons name={active ? tab.icon.replace("-outline", "") : tab.icon} size={27} color={active ? "#4F46E5" : "#64748B"} />
-            <Text style={{ marginTop: 5, fontSize: 12, fontWeight: active ? "900" : "600", color: active ? "#4F46E5" : "#64748B" }}>{tab.title}</Text>
+            <Ionicons name={active ? tab.icon.replace("-outline", "") : tab.icon} size={27} color={active ? colors.primaryDark : "#64748B"} />
+            <Text style={{ marginTop: 5, fontSize: 12, fontWeight: active ? "900" : "600", color: active ? colors.primaryDark : "#64748B" }}>{tab.title}</Text>
           </TouchableOpacity>
         );
       })}
@@ -347,16 +263,16 @@ function Drawer({ visible, onClose, openModule, user, selectStudent, logout }) {
                     <TouchableOpacity
                       key={student.id || student.admissionNumber}
                       onPress={() => selectStudent(student.id || student.admissionNumber)}
-                      style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: 12, backgroundColor: isActive ? "#EEF2FF" : "transparent" }}
+                      style={{ paddingVertical: 9, paddingHorizontal: 10, borderRadius: 12, backgroundColor: isActive ? "#EFF6FF" : "transparent" }}
                     >
-                      <Text style={{ color: isActive ? "#3949FF" : "#0F172A", fontWeight: "900" }}>{student.displayName || student.name}</Text>
+                      <Text style={{ color: isActive ? colors.primaryDark : "#0F172A", fontWeight: "900" }}>{student.displayName || student.name}</Text>
                       <Text style={{ color: "#64748B", fontSize: 12, marginTop: 2 }}>{student.className || "Class not assigned"}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
             )}
-            <DrawerItem title="Dashboard (Home)" icon="home" color="#4F46E5" active onPress={() => openModule("Home")} />
+            <DrawerItem title="Dashboard (Home)" icon="home" color={colors.primaryDark} active onPress={() => openModule("Home")} />
             {studentModules.map((module) => (
               <DrawerItem key={module.title} title={module.title} icon={module.icon} color={module.color} onPress={() => openModule(module.title)} />
             ))}
@@ -372,6 +288,7 @@ function Drawer({ visible, onClose, openModule, user, selectStudent, logout }) {
 }
 
 function DrawerItem({ title, icon, color, active, onPress }) {
+  const iconColor = color === "#DC2626" ? color : colors.primaryDark;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -382,11 +299,11 @@ function DrawerItem({ title, icon, color, active, onPress }) {
         paddingHorizontal: 12,
         borderRadius: 12,
         marginBottom: 4,
-        backgroundColor: active ? "#EEF2FF" : "transparent",
+        backgroundColor: active ? "#EFF6FF" : "transparent",
       }}
     >
-      <Ionicons name={icon} size={22} color={color} />
-      <Text style={{ marginLeft: 14, fontSize: 15, color: active ? "#3949FF" : "#475569", fontWeight: active ? "900" : "700" }}>{title}</Text>
+      <Ionicons name={icon} size={22} color={iconColor} />
+      <Text style={{ marginLeft: 14, fontSize: 15, color: active ? colors.primaryDark : "#475569", fontWeight: active ? "900" : "700" }}>{title}</Text>
     </TouchableOpacity>
   );
 }

@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
   row: {
     backgroundColor: glassColors.cardBgSoft,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: "#E2E8F0",
     borderRadius: 16,
     padding: 12,
   },

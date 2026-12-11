@@ -1,13 +1,13 @@
 // Reusable animated skeleton primitives — shimmer/pulse loaders.
 // Adapts to the active light/dark theme. Uses native driver → 60fps smooth.
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { Animated, View, Easing } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 
 /** Single animated skeleton block. Props: width, height, borderRadius, style. */
 export function Skeleton({ width = "100%", height = 14, borderRadius = 8, style }) {
   const { palette, isDark } = useTheme();
-  const opacity = useRef(new Animated.Value(0.35)).current;
+  const [opacity] = useState(() => new Animated.Value(0.35));
 
   useEffect(() => {
     const loop = Animated.loop(

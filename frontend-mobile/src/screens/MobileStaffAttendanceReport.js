@@ -249,21 +249,24 @@ function StaffReportView({ staff, onBack }) {
 
   useEffect(() => {
     let active = true;
-    setState({ loading: true, error: "", report: null });
-    setSelectedMonth(null);
-    apiRequest(reportEndpoint({ entityId: staff.entityId }))
-      .then((report) => {
-        if (!active) return;
-        setState({ loading: false, error: "", report });
-        const joinKey = toDateKey(report?.joinDate);
-        setRange({ from: joinKey || todayKey(), to: todayKey() });
-      })
-      .catch((error) => {
-        if (!active) return;
-        setState({ loading: false, error: error.message || "Could not load the report.", report: null });
-      });
+    const timeout = setTimeout(() => {
+      setState({ loading: true, error: "", report: null });
+      setSelectedMonth(null);
+      apiRequest(reportEndpoint({ entityId: staff.entityId }))
+        .then((report) => {
+          if (!active) return;
+          setState({ loading: false, error: "", report });
+          const joinKey = toDateKey(report?.joinDate);
+          setRange({ from: joinKey || todayKey(), to: todayKey() });
+        })
+        .catch((error) => {
+          if (!active) return;
+          setState({ loading: false, error: error.message || "Could not load the report.", report: null });
+        });
+    }, 0);
     return () => {
       active = false;
+      clearTimeout(timeout);
     };
   }, [staff.entityId]);
 

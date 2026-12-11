@@ -12,7 +12,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 
 import { useAuth } from "../auth/AuthContext";
 import PageHeader from "../components/cards/PageHeader";
@@ -46,6 +46,7 @@ import ExaminationsScreen from "./modules/examinations/ExaminationsScreen";
 import MeetingsScreen from "./modules/meetings/MeetingsScreen";
 import { resolveModuleScreen } from "./modules/registry";
 import { exportIdCardPdf, exportManyIdCards } from "./modules/idcard/exportIdCard";
+import { useAppActiveRefresh } from "../hooks/useAppActiveRefresh";
 
 // Module titles whose bespoke screen already renders its own PageHeader — these
 // must NOT be wrapped again, or the back/home bar would be duplicated.
@@ -141,12 +142,6 @@ function getDetails(row = {}) {
   return Object.entries(row)
     .filter(([key, value]) => !hiddenKeys.has(key) && !titleKeys.includes(key) && !subKeys.includes(key) && valueToText(value))
     .slice(0, 5);
-}
-
-function getCountLabel(title, rows) {
-  if (title === "Academic Calendar") return rows.length ? "Latest file available" : "No file uploaded";
-  if (title === "Profile" || title === "Settings" || title === "Id Card" || title === "ID Card") return "Account synced";
-  return `${rows.length} record${rows.length === 1 ? "" : "s"}`;
 }
 
 const todayIsoDate = () => new Date().toISOString().slice(0, 10);
@@ -305,7 +300,6 @@ function initialForm(title, user = {}) {
 }
 
 export default function ConnectedModuleScreen() {
-  const { palette } = useTheme();
   const { selectedModule, user, openNotificationTarget } = useAuth();
   const [rows, setRows] = useState([]);
   const [config, setConfig] = useState(null);
@@ -337,17 +331,22 @@ export default function ConnectedModuleScreen() {
   }, [selectedModule, user]);
 
   useEffect(() => {
-    setForm(initialForm(title, user));
-    if (COMING_SOON_MODULES.has(selectedModule)) {
-      setLoading(false);
-      setError("");
-      setConfig(null);
-      setRows([]);
-      setRawPayload(null);
-      return;
-    }
-    load();
+    const timeout = setTimeout(() => {
+      setForm(initialForm(title, user));
+      if (COMING_SOON_MODULES.has(selectedModule)) {
+        setLoading(false);
+        setError("");
+        setConfig(null);
+        setRows([]);
+        setRawPayload(null);
+        return;
+      }
+      load();
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [load, selectedModule, title, user]);
+
+  useAppActiveRefresh(load);
 
   async function handleMarkRead() {
     if (!unreadIds.length) return;
@@ -572,8 +571,13 @@ export default function ConnectedModuleScreen() {
     </View>
   );
 
-  const RegisteredScreen = resolveModuleScreen(selectedModule) || resolveModuleScreen(title);
+  const RegisteredScreen = useMemo(
+    () => resolveModuleScreen(selectedModule) || resolveModuleScreen(title),
+    [selectedModule, title]
+  );
   if (RegisteredScreen) {
+    // The registry intentionally resolves components dynamically by module title.
+    // eslint-disable-next-line react-hooks/static-components
     const node = <RegisteredScreen user={user} />;
     return NEEDS_WRAPPER.has(title) || COMING_SOON_MODULES.has(selectedModule)
       ? wrapWithHeader(node)
@@ -598,18 +602,6 @@ export default function ConnectedModuleScreen() {
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={glassColors.accent} />}
         contentContainerStyle={{ padding: 16, paddingBottom: 34 }}
       >
-        <GlassCard style={styles.heroCard}>
-          <View style={styles.heroCardInner}>
-            <LinearGradient colors={gradients.chip} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.heroIcon}>
-              <Ionicons name={title === "Notifications" ? "notifications-outline" : "apps-outline"} size={28} color="#fff" />
-            </LinearGradient>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.heroTitle, { color: palette.ink }]}>{getCountLabel(title, rows)}</Text>
-              <Text style={[styles.heroText, { color: palette.inkSoft }]}>Review and manage the latest records for your account.</Text>
-            </View>
-          </View>
-        </GlassCard>
-
         {showForm && (
           <ActionForm title={title} form={form} updateForm={updateForm} onSubmit={submitForm} acting={acting} user={user} />
         )}
@@ -1328,33 +1320,6 @@ function StateCard({ icon, title, text }) {
 }
 
 const styles = {
-  heroCard: {
-    borderRadius: 20,
-    marginBottom: 14,
-  },
-  heroCardInner: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  heroIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 14,
-  },
-  heroTitle: {
-    color: "#0F172A",
-    fontSize: 18,
-    fontWeight: "900",
-  },
-  heroText: {
-    color: "#64748B",
-    lineHeight: 20,
-    marginTop: 4,
-  },
   card: {
     borderRadius: 20,
     marginBottom: 14,
@@ -1366,13 +1331,13 @@ const styles = {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   indexText: {
-    color: "#4F46E5",
+    color: colors.primaryDark,
     fontWeight: "900",
   },
   cardTitle: {
@@ -1392,7 +1357,7 @@ const styles = {
     fontWeight: "700",
   },
   readMoreText: {
-    color: "#4F46E5",
+    color: colors.primaryDark,
     fontWeight: "900",
     marginTop: 6,
   },
@@ -1454,7 +1419,7 @@ const styles = {
   secondaryButton: {
     minHeight: 46,
     borderRadius: 14,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -1487,7 +1452,7 @@ const styles = {
     marginBottom: 10,
     color: "#0F172A",
     fontWeight: "800",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
   },
   textArea: {
     minHeight: 96,
@@ -1509,7 +1474,7 @@ const styles = {
     width: 92,
     height: 92,
     borderRadius: 28,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -1529,7 +1494,7 @@ const styles = {
     width: 40,
     height: 40,
     borderRadius: 13,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 8,
@@ -1544,7 +1509,7 @@ const styles = {
   smallButton: {
     minHeight: 42,
     borderRadius: 13,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -1553,7 +1518,7 @@ const styles = {
     flexGrow: 1,
   },
   smallButtonText: {
-    color: "#4F46E5",
+    color: colors.primaryDark,
     fontWeight: "900",
     fontSize: 12,
   },

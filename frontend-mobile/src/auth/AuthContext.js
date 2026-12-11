@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { loginApi } from "../api/authApi";
-import { apiRequest, setUnauthorizedHandler } from "../api/apiClient";
+import { apiRequest, clearAuthToken, setAuthToken, setUnauthorizedHandler } from "../api/apiClient";
 import { getActiveStudentProfile, getTeacherProfile } from "../shared/profile";
 import {
   registerForPushNotifications,
@@ -65,6 +65,7 @@ export function AuthProvider({ children }) {
   // invalid after a fresh install) instead of leaving the user on an error.
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearAuthToken();
       AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
       try {
         disconnectRealtime();
@@ -94,6 +95,7 @@ export function AuthProvider({ children }) {
         if (!session || !session.role || !session.token) {
           // Corrupted/incomplete session - clear and show login
           await AsyncStorage.removeItem(SESSION_KEY);
+          clearAuthToken();
           setScreen("login");
           return;
         }
@@ -101,6 +103,7 @@ export function AuthProvider({ children }) {
         // OPTIMISTIC: trust the cached session and go straight to the dashboard.
         // The backend validation runs in the background — if it fails we log out.
         const cachedUser = hydrateUser(session);
+        setAuthToken(session.token);
         lastSessionRefreshRef.current = Date.now();
         setUser(cachedUser);
         setScreen(`${session.role}-dashboard`);
@@ -116,10 +119,12 @@ export function AuthProvider({ children }) {
               lastSessionRefreshRef.current = Date.now();
               setUser(hydrateUser(serverSession));
               await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(serverSession));
+              setAuthToken(serverSession.token);
               if (serverSession.mustChangePassword) disconnectRealtime();
             } else {
               // Server explicitly rejected — clear + go to login.
               await AsyncStorage.removeItem(SESSION_KEY);
+              clearAuthToken();
               setUser(null);
               setScreen("login");
             }
@@ -143,7 +148,14 @@ export function AuthProvider({ children }) {
 
     const refreshSession = async () => {
       const currentUser = userRef.current;
-      if (!currentUser?.token || sessionRefreshInFlightRef.current) return;
+      if (!currentUser?.token) return;
+
+      // Android can suspend the socket while the app is in the background.
+      // Reconnect immediately on foreground, independently of the six-hour
+      // session validation interval.
+      connectRealtime(currentUser.token);
+
+      if (sessionRefreshInFlightRef.current) return;
       if (Date.now() - lastSessionRefreshRef.current < SESSION_REFRESH_INTERVAL_MS) return;
 
       sessionRefreshInFlightRef.current = true;
@@ -151,6 +163,7 @@ export function AuthProvider({ children }) {
         const serverSession = await apiRequest("/auth/session");
         if (!serverSession?.token || serverSession.username !== currentUser.username) {
           await AsyncStorage.removeItem(SESSION_KEY);
+          clearAuthToken();
           setUser(null);
           setSelectedModule(null);
           setScreen("login");
@@ -160,6 +173,7 @@ export function AuthProvider({ children }) {
 
         const nextUser = hydrateUser(serverSession);
         await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(serverSession));
+        setAuthToken(serverSession.token);
         if (userRef.current?.username === serverSession.username) setUser(nextUser);
         lastSessionRefreshRef.current = Date.now();
         if (serverSession.mustChangePassword) {
@@ -194,6 +208,7 @@ export function AuthProvider({ children }) {
       const sessionData = hydrateUser({ ...response, role });
 
       await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(sessionData));
+      setAuthToken(sessionData.token);
       lastSessionRefreshRef.current = Date.now();
       setUser(sessionData);
       setScreen(`${role}-dashboard`);

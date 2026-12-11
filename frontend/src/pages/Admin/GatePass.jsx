@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -77,6 +77,7 @@ const GatePass = () => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [printPass, setPrintPass] = useState(null);
+  const [printRequested, setPrintRequested] = useState(false);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
 
@@ -204,8 +205,19 @@ const GatePass = () => {
 
   const printSelectedPass = (pass) => {
     setPrintPass(pass);
-    window.setTimeout(() => window.print(), 50);
+    setPrintRequested(true);
   };
+
+  useEffect(() => {
+    if (!printRequested || !printPass) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      window.print();
+      setPrintRequested(false);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [printPass, printRequested]);
 
   return (
     <main className="min-h-screen flex-1 bg-slate-50 p-4 text-slate-900 sm:p-6 print:bg-white print:p-0">
@@ -322,29 +334,29 @@ const GatePass = () => {
       </div>
 
       {printPass && (
-        <section className="hidden print:block print:p-10">
-          <div className="mx-auto max-w-2xl border-2 border-slate-800 p-8 text-slate-950">
-            <header className="border-b-2 border-slate-800 pb-4 text-center">
-              <h1 className="text-2xl font-black">{schoolBranding?.schoolName || 'School'}</h1>
-              <p className="mt-2 text-lg font-bold uppercase tracking-[0.2em]">Student Gate Pass</p>
-            </header>
-            <div className="mt-6 flex items-start justify-between gap-4">
-              <div><p className="text-sm font-semibold">Pass number</p><p className="font-mono text-lg font-black">{printPass.passNumber}</p></div>
-              <p className="rounded border border-slate-800 px-3 py-1 text-sm font-bold">{STATUS_LABELS[printPass.status] || 'Issued'}</p>
+        <section className="hidden print:grid print:h-[calc(100vh-24mm)] print:grid-cols-2 print:grid-rows-3 print:gap-3 print:p-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="break-inside-avoid border border-slate-800 p-3 text-[9px] text-slate-950">
+              <header className="border-b border-slate-800 pb-2 text-center">
+                <h1 className="text-sm font-black">{schoolBranding?.schoolName || 'School'}</h1>
+                <p className="mt-0.5 text-[9px] font-bold uppercase tracking-[0.16em]">Student Gate Pass</p>
+              </header>
+              <div className="mt-2 flex items-start justify-between gap-2">
+                <div><p className="font-semibold">Pass number</p><p className="font-mono text-[10px] font-black">{printPass.passNumber}</p></div>
+                <p className="rounded border border-slate-800 px-1.5 py-0.5 font-bold">{STATUS_LABELS[printPass.status] || 'Issued'}</p>
+              </div>
+              <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1">
+                <div><dt className="font-bold">Student</dt><dd>{printPass.studentName}</dd></div>
+                <div><dt className="font-bold">Class / admission no.</dt><dd>{printPass.className}{printPass.section ? ` · ${printPass.section}` : ''} / {printPass.admissionNumber}</dd></div>
+                <div><dt className="font-bold">Collecting adult</dt><dd>{printPass.pickupName} ({printPass.pickupRelation})</dd></div>
+                <div><dt className="font-bold">Contact</dt><dd>{printPass.pickupPhone}</dd></div>
+                <div><dt className="font-bold">Departure</dt><dd>{formatDateTime(printPass.departureAt)}</dd></div>
+                <div><dt className="font-bold">Expected return</dt><dd>{formatDateTime(printPass.expectedReturnAt)}</dd></div>
+                <div className="col-span-2"><dt className="font-bold">Reason</dt><dd>{printPass.reason}</dd></div>
+              </dl>
+              <div className="mt-4 grid grid-cols-2 gap-5 text-center text-[8px]"><p className="border-t border-slate-700 pt-1">Authorized signature</p><p className="border-t border-slate-700 pt-1">Gate security signature</p></div>
             </div>
-            <dl className="mt-6 grid grid-cols-2 gap-4 text-sm">
-              <div><dt className="font-bold">Student</dt><dd>{printPass.studentName}</dd></div>
-              <div><dt className="font-bold">Class / admission no.</dt><dd>{printPass.className}{printPass.section ? ` · ${printPass.section}` : ''} / {printPass.admissionNumber}</dd></div>
-              <div><dt className="font-bold">Collecting adult</dt><dd>{printPass.pickupName} ({printPass.pickupRelation})</dd></div>
-              <div><dt className="font-bold">Contact</dt><dd>{printPass.pickupPhone}</dd></div>
-              <div><dt className="font-bold">Departure</dt><dd>{formatDateTime(printPass.departureAt)}</dd></div>
-              <div><dt className="font-bold">Expected return</dt><dd>{formatDateTime(printPass.expectedReturnAt)}</dd></div>
-              <div className="col-span-2"><dt className="font-bold">Reason</dt><dd>{printPass.reason}</dd></div>
-              <div><dt className="font-bold">Issued by</dt><dd>{printPass.createdBy}</dd></div>
-              <div><dt className="font-bold">Issued at</dt><dd>{formatDateTime(printPass.createdAt)}</dd></div>
-            </dl>
-            <div className="mt-12 grid grid-cols-2 gap-12 text-center text-xs"><p className="border-t border-slate-700 pt-2">Authorized signature</p><p className="border-t border-slate-700 pt-2">Gate security signature</p></div>
-          </div>
+          ))}
         </section>
       )}
     </main>

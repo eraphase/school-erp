@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   row: {
     backgroundColor: glassColors.cardBgSoft,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: "#E2E8F0",
     borderRadius: 16,
     padding: 12,
   },
@@ -103,9 +103,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   statusBadge: {
-    backgroundColor: "rgba(255,255,255,0.7)",
+    backgroundColor: "#EFF6FF",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.7)",
+    borderColor: "#BFDBFE",
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,

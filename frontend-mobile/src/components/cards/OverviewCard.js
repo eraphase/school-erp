@@ -3,7 +3,7 @@ import { View, Text } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 import { Skeleton } from "../../shared/components/Skeleton";
 
-export default function OverviewCard({ title, value, subtitle, color, loading }) {
+export default function OverviewCard({ title, value, subtitle, loading }) {
   const { palette } = useTheme();
   return (
     <View
@@ -34,10 +34,10 @@ export default function OverviewCard({ title, value, subtitle, color, loading })
         </>
       ) : (
         <>
-          <Text style={{ marginTop: 10, fontSize: 26, fontWeight: "900", color }}>
+          <Text style={{ marginTop: 10, fontSize: 26, fontWeight: "900", color: palette.accentDeep }}>
             {value}
           </Text>
-          <Text style={{ marginTop: 4, fontSize: 13, color, fontWeight: "600" }}>
+          <Text style={{ marginTop: 4, fontSize: 13, color: palette.inkSoft, fontWeight: "600" }}>
             {subtitle}
           </Text>
         </>

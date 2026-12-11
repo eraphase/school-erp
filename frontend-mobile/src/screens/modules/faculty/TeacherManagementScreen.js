@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, BackHandler, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 
 import {
   Banner,
@@ -588,11 +588,11 @@ const styles = {
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: "#4F46E5", fontSize: 18, fontWeight: "900" },
+  avatarText: { color: "#1D4ED8", fontSize: 18, fontWeight: "900" },
   id: { color: "#64748B", fontSize: 10, fontWeight: "900", textTransform: "uppercase" },
   name: { color: "#0F172A", fontSize: 15, fontWeight: "900", marginTop: 2 },
   sub: { color: "#64748B", fontWeight: "700", fontSize: 12, marginTop: 2 },
@@ -607,11 +607,11 @@ const styles = {
   },
   repeaterRow: {
     borderWidth: 1,
-    borderColor: "#EEF2F7",
+    borderColor: "#CBD5E1",
     borderRadius: 14,
     padding: 12,
     marginBottom: 10,
-    backgroundColor: "rgba(255,255,255,0.4)",
+    backgroundColor: "#FFFFFF",
   },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 },
   emptyHint: { color: "#94A3B8", fontSize: 12, fontWeight: "700", marginBottom: 8 },

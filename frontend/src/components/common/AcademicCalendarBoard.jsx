@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   ACADEMIC_CALENDAR_UPDATED_EVENT,
@@ -408,8 +409,8 @@ export default function AcademicCalendarBoard({ portalLabel = 'Portal', canEdit 
         </section>
       )}
 
-      {draft && canEdit && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      {draft && canEdit && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
           <form onSubmit={saveEntry} className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -471,11 +472,12 @@ export default function AcademicCalendarBoard({ portalLabel = 'Portal', canEdit 
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {attendanceSettingsDraft && canEdit && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+      {attendanceSettingsDraft && canEdit && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
           <form onSubmit={saveAttendanceSettings} className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <div>
@@ -524,7 +526,8 @@ export default function AcademicCalendarBoard({ portalLabel = 'Portal', canEdit 
               {saving ? 'Saving…' : 'Save attendance schedules'}
             </button>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

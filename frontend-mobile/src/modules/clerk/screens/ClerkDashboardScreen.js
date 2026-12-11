@@ -10,17 +10,15 @@ import {
   StyleSheet
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { colors } from "../../../shared/theme/colors";
-import { gradients, glassColors } from "../../../shared/theme/glass";
+import { glassColors } from "../../../shared/theme/glass";
 import { useTheme } from "../../../theme/ThemeContext";
 import AuroraBackground from "../../../shared/components/AuroraBackground";
 import { useAuth } from "../../../auth/AuthContext";
 import { useDashboardSummary } from "../../../hooks/useDashboardSummary";
 import { useUnreadNotifications } from "../../../hooks/useUnreadNotifications";
 import { clerkModules, clerkBottomTabs } from "../data/clerkModules";
-import ModuleCard from "../../../components/cards/ModuleCard";
-import OverviewCard from "../../../components/cards/OverviewCard";
+import PortalDashboardHome from "../../../shared/components/PortalDashboardHome";
 import AttendanceScreen from "../../../screens/AttendanceScreen";
 
 const logo = require("../../../../assets/images/logo.png");
@@ -176,8 +174,8 @@ export default function ClerkDashboardScreen() {
             {selectedParentModule && (
               <>
                 <View style={styles.modalHeader}>
-                  <View style={[styles.modalTitleIconBox, { backgroundColor: selectedParentModule.color + "15" }]}>
-                    <Ionicons name={selectedParentModule.icon} size={28} color={selectedParentModule.color} />
+                  <View style={[styles.modalTitleIconBox, { backgroundColor: palette.tile }]}>
+                    <Ionicons name={selectedParentModule.icon} size={28} color={palette.accentDeep} />
                   </View>
                   <Text style={styles.modalTitle}>{selectedParentModule.title}</Text>
                   <TouchableOpacity onPress={() => setSubModalOpen(false)} style={styles.closeButton}>
@@ -195,8 +193,8 @@ export default function ClerkDashboardScreen() {
                       onPress={() => handleSubItemPress(subItem, selectedParentModule.title)}
                       style={styles.subCard}
                     >
-                      <View style={[styles.subIconContainer, { backgroundColor: selectedParentModule.color + "15" }]}>
-                        <Ionicons name={subItem.icon} size={24} color={selectedParentModule.color} />
+                      <View style={[styles.subIconContainer, { backgroundColor: palette.tile }]}>
+                        <Ionicons name={subItem.icon} size={24} color={palette.accentDeep} />
                       </View>
                       <Text style={styles.subText}>{subItem.title}</Text>
                     </TouchableOpacity>
@@ -211,190 +209,34 @@ export default function ClerkDashboardScreen() {
   );
 }
 
-const getGreeting = () => {
-  const hour = new Date().getHours();
-  if (hour >= 4 && hour < 12) return "Good Morning";
-  if (hour >= 12 && hour < 16) return "Good Afternoon";
-  return "Good Evening";
-};
-
 function HomeContent({ user, summary, loading, error, onModulePress }) {
-  const { palette } = useTheme();
   const profile = summary?.profile || {};
   const action = summary?.action || {};
-  const stats = summary?.stats?.length
-    ? summary.stats
-    : [
-        { title: "Documents", value: loading ? "..." : "0", subtitle: "Vault", color: "#22C55E" },
-        { title: "Students", value: loading ? "..." : "0", subtitle: "Enrolled", color: "#F97316" },
-        { title: "Notices", value: loading ? "..." : "0", subtitle: "Unread", color: "#2563EB" },
-      ];
-
   return (
-    <View style={{ marginTop: 36 }}>
-      {/* Good Morning Greeting Card */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 22,
-        }}
-      >
-        <View>
-          <Text style={{ fontSize: 18, color: palette.ink }}>{getGreeting()}</Text>
-          <Text
-            style={{
-              fontSize: 26,
-              fontWeight: "900",
-              color: palette.ink,
-              marginTop: 8,
-            }}
-          >
-            {user?.name || "Clerk Portal"}
-          </Text>
-          <Text style={{ marginTop: 8, color: palette.inkLabel, fontSize: 16 }}>
-            {profile.designation || "Office Administration"} | {profile.classLabel || "Office desk"}
-          </Text>
-        </View>
-
-        <LinearGradient
-          colors={gradients.chip}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{
-            width: 86,
-            height: 86,
-            borderRadius: 43,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons name="briefcase" size={48} color="#fff" />
-        </LinearGradient>
-      </View>
-
-      {/* Clerk Action Card */}
-      <View
-        style={{
-          backgroundColor: palette.card,
-          borderWidth: 1,
-          borderColor: palette.cardBorder,
-          shadowColor: palette.shadow,
-          shadowOpacity: palette.shadowOpacity,
-          shadowRadius: 8,
-          shadowOffset: { width: 0, height: 3 },
-          elevation: 2,
-          borderRadius: 18,
-          padding: 18,
-          flexDirection: "row",
-          alignItems: "center",
-          marginBottom: 26,
-        }}
-      >
-        <LinearGradient
-          colors={gradients.chip}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{
-            width: 54,
-            height: 54,
-            borderRadius: 17,
-            alignItems: "center",
-            justifyContent: "center",
-            marginRight: 16,
-          }}
-        >
-          <Ionicons name="folder-outline" size={30} color="#fff" />
-        </LinearGradient>
-
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: palette.ink, fontSize: 15, fontWeight: "800" }}>
-            {action.label || "Office Records"}
-          </Text>
-          <Text
-            style={{
-              color: palette.ink,
-              fontSize: 21,
-              fontWeight: "900",
-              marginTop: 4,
-            }}
-          >
-            {action.title || "No records yet"}
-          </Text>
-          <Text style={{ color: palette.inkSoft, marginTop: 6, fontSize: 15 }}>
-            {error || action.subtitle || "Live ERP data"}
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => onModulePress({ title: "Documents Management" })}
-          style={{
-            backgroundColor: "rgba(99,102,241,0.12)",
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            borderRadius: 14,
-          }}
-        >
-          <Text style={{ color: colors.primary, fontWeight: "800" }}>
-            Open Folder
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Quick Access Title */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 14,
-        }}
-      >
-        <Text style={{ fontSize: 20, fontWeight: "900", color: palette.ink }}>
-          Quick Access
-        </Text>
-      </View>
-
-      {/* Grid of Clerk Modules */}
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-        }}
-      >
-        {clerkModules.map((module) => (
-          <ModuleCard
-            key={module.title}
-            title={module.title}
-            icon={module.icon}
-            color={module.color}
-            onPress={() => onModulePress(module)}
-          />
-        ))}
-      </View>
-
-      {/* Overview/Statistics Title */}
-      <Text
-        style={{
-          fontSize: 20,
-          fontWeight: "900",
-          color: palette.ink,
-          marginTop: 16,
-          marginBottom: 14,
-        }}
-      >
-        Quick Overview
-      </Text>
-
-      {/* 3 Columns matching original Student layout */}
-      <View style={{ flexDirection: "row", marginHorizontal: -5 }}>
-        {stats.map((item) => (
-          <OverviewCard key={item.title} title={item.title} value={item.value} subtitle={item.subtitle} color={item.color} loading={loading} />
-        ))}
-      </View>
-    </View>
+    <PortalDashboardHome
+      roleLabel="Clerk portal"
+      name={user?.name || user?.displayName || user?.username || "Clerk"}
+      details={`${profile.designation || "Office Administration"} · ${profile.classLabel || "Office desk"}`}
+      icon="briefcase-outline"
+      summary={summary}
+      loading={loading}
+      error={error}
+      fallbackStats={[
+        { title: "Documents", value: "0", subtitle: "Vault" },
+        { title: "Students", value: "0", subtitle: "Enrolled" },
+        { title: "Notices", value: "0", subtitle: "Unread" },
+      ]}
+      action={{
+        icon: "folder-outline",
+        label: action.label || "Office records",
+        title: action.title || "No records yet",
+        subtitle: action.subtitle || "Latest office activity",
+        button: "Documents",
+        onPress: () => onModulePress({ title: "Documents Management" }),
+      }}
+      modules={clerkModules}
+      onModulePress={onModulePress}
+    />
   );
 }
 
@@ -500,14 +342,14 @@ function BottomTabs({ activeTab, setActiveTab, openConnectedModule }) {
             <Ionicons
               name={active ? tab.icon.replace("-outline", "") : tab.icon}
               size={27}
-              color={active ? "#4F46E5" : "#64748B"}
+              color={active ? colors.primaryDark : "#64748B"}
             />
             <Text
               style={{
                 marginTop: 5,
                 fontSize: 12,
                 fontWeight: active ? "900" : "600",
-                color: active ? "#4F46E5" : "#64748B",
+                color: active ? colors.primaryDark : "#64748B",
               }}
             >
               {tab.title}
@@ -520,6 +362,7 @@ function BottomTabs({ activeTab, setActiveTab, openConnectedModule }) {
 }
 
 function Drawer({ visible, onClose, modules, onModulePress, logout }) {
+  const { palette } = useTheme();
   const [expandedModule, setExpandedModule] = useState(null);
 
   function toggleExpand(title) {
@@ -561,7 +404,7 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
             <DrawerItem
               title="Dashboard (Home)"
               icon="home"
-              color="#4F46E5"
+              color={palette.accentDeep}
               onPress={() => onModulePress({ title: "Home" })}
             />
 
@@ -599,7 +442,7 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
                           }}
                           style={styles.subDrawerItem}
                         >
-                          <Ionicons name={subItem.icon} size={18} color={module.color} />
+                          <Ionicons name={subItem.icon} size={18} color={palette.accentDeep} />
                           <Text style={styles.subDrawerItemText}>{subItem.title}</Text>
                         </TouchableOpacity>
                       ))}
@@ -629,6 +472,8 @@ function Drawer({ visible, onClose, modules, onModulePress, logout }) {
 }
 
 function DrawerItem({ title, icon, color, active, hasSub, isExpanded, onPress }) {
+  const { palette } = useTheme();
+  const iconColor = color === "#DC2626" ? "#DC2626" : palette.accentDeep;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -639,15 +484,15 @@ function DrawerItem({ title, icon, color, active, hasSub, isExpanded, onPress })
         paddingHorizontal: 12,
         borderRadius: 12,
         marginBottom: 4,
-        backgroundColor: active ? "#EEF2FF" : "transparent",
+        backgroundColor: active ? palette.tile : "transparent",
       }}
     >
-      <Ionicons name={icon} size={22} color={color} />
+      <Ionicons name={icon} size={22} color={iconColor} />
       <Text
         style={{
           marginLeft: 14,
           fontSize: 15,
-          color: active ? "#3949FF" : "#475569",
+          color: active ? palette.accentDeep : palette.inkSoft,
           fontWeight: active ? "900" : "700",
           flex: 1
         }}

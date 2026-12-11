@@ -79,6 +79,16 @@ const requireModuleStateWriteAccess = (request, response, next) => {
 
 const guardSensitiveRead = (request, response, next) => {
   const namespace = request.params.namespace;
+  const error = getSensitiveReadError(request, namespace);
+  if (error) {
+    response.status(403).json({ message: error });
+    return;
+  }
+
+  next();
+};
+
+const getSensitiveReadError = (request, namespace) => {
   const role = request.auth?.role;
 
   if (
@@ -89,13 +99,11 @@ const guardSensitiveRead = (request, response, next) => {
     !['admin', 'clerk'].includes(role) &&
     !(role === 'employee' && ['admin', 'read'].includes(request.portalPermission))
   ) {
-    response.status(403).json({ message: 'You do not have permission to read this data.' });
-    return;
+    return 'You do not have permission to read this data.';
   }
 
   if (ADMIN_ONLY_NAMESPACES.has(namespace) && role !== 'admin') {
-    response.status(403).json({ message: 'You do not have permission to read this data.' });
-    return;
+    return 'You do not have permission to read this data.';
   }
 
   if (
@@ -103,17 +111,48 @@ const guardSensitiveRead = (request, response, next) => {
     !['admin', 'clerk'].includes(role) &&
     !(role === 'employee' && ['admin', 'read'].includes(request.portalPermission))
   ) {
-    response.status(403).json({ message: 'You do not have permission to read this data.' });
-    return;
+    return 'You do not have permission to read this data.';
   }
 
   if (role === 'student' && STUDENT_BLOCKED_NAMESPACES.has(namespace)) {
+    return 'You do not have permission to read this data.';
+  }
+
+  return '';
+};
+
+router.get('/bulk', ensurePostgres, async (request, response) => {
+  const namespaces = [...new Set(
+    String(request.query.namespaces || '')
+      .split(',')
+      .map((namespace) => namespace.trim())
+      .filter(Boolean)
+  )].slice(0, 50);
+
+  if (!namespaces.length) {
+    response.status(400).json({ message: 'At least one module-state namespace is required.' });
+    return;
+  }
+
+  const deniedNamespace = namespaces.find((namespace) => getSensitiveReadError(request, namespace));
+  if (deniedNamespace) {
     response.status(403).json({ message: 'You do not have permission to read this data.' });
     return;
   }
 
-  next();
-};
+  const unavailableNamespace = namespaces.find((namespace) => SERVER_ONLY_NAMESPACES.has(namespace));
+  if (unavailableNamespace) {
+    response.status(404).json({ message: 'This data is not available through module state.' });
+    return;
+  }
+
+  const records = await ModuleState.find({ namespace: { $in: namespaces } }).select('namespace value').lean();
+  const values = Object.fromEntries(namespaces.map((namespace) => [namespace, null]));
+  records.forEach((record) => {
+    values[record.namespace] = record.value ?? null;
+  });
+  response.json({ values });
+});
 
 router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, response) => {
   if (SERVER_ONLY_NAMESPACES.has(request.params.namespace)) {

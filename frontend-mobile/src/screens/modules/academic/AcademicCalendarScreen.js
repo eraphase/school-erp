@@ -20,6 +20,7 @@ import GlassCard from "../../../shared/components/GlassCard";
 import PageHeader from "../../../components/cards/PageHeader";
 import { colors } from "../../../shared/theme/colors";
 import { glassColors } from "../../../shared/theme/glass";
+import { useAppActiveRefresh } from "../../../hooks/useAppActiveRefresh";
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -40,7 +41,7 @@ const DEFAULT_ATTENDANCE_SETTINGS = {
 const TYPE_COLORS = {
   Holiday: { background: "#DBEAFE", text: "#1D4ED8" },
   Event: { background: "#E0F2FE", text: "#0369A1" },
-  "Special Day": { background: "#E0E7FF", text: "#4338CA" },
+  "Special Day": { background: "#DBEAFE", text: "#1D4ED8" },
 };
 
 const dateKey = (year, month, day) =>
@@ -180,6 +181,8 @@ export default function AcademicCalendarScreen({ user }) {
       unsubscribe();
     };
   }, [loadCalendar]);
+
+  useAppActiveRefresh(loadCalendar);
 
   const yearEvents = useMemo(
     () => calendar.events.filter((entry) =>

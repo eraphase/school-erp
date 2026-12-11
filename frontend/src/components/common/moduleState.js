@@ -8,6 +8,55 @@ const MAX_CACHE_ENTRIES = 50;
 const stateCache = new Map();
 const pendingLoads = new Map();
 const cacheVersions = new Map();
+const batchQueue = new Set();
+const batchRequests = new Map();
+let batchTimer = null;
+
+const flushBatchLoads = async () => {
+  batchTimer = null;
+  const namespaces = [...batchQueue];
+  batchQueue.clear();
+  if (!namespaces.length) return;
+
+  try {
+    const query = namespaces.map(encodeURIComponent).join(',');
+    const payload = await apiFetch(`/module-state/bulk?namespaces=${query}`);
+    const values = payload?.values || {};
+    namespaces.forEach((namespace) => {
+      batchRequests.get(namespace)?.resolve(values[namespace] ?? null);
+      batchRequests.delete(namespace);
+    });
+  } catch (error) {
+    namespaces.forEach((namespace) => {
+      batchRequests.get(namespace)?.reject(error);
+      batchRequests.delete(namespace);
+    });
+  }
+};
+
+const getModuleStateRequest = (namespace) => {
+  const existing = batchRequests.get(namespace);
+  if (existing) return existing.promise;
+
+  let resolveRequest;
+  let rejectRequest;
+  const request = new Promise((resolve, reject) => {
+    resolveRequest = resolve;
+    rejectRequest = reject;
+  });
+  batchRequests.set(namespace, {
+    promise: request,
+    resolve: resolveRequest,
+    reject: rejectRequest,
+  });
+  if (batchTimer === null) {
+    batchQueue.add(namespace);
+    batchTimer = window.setTimeout(flushBatchLoads, 0);
+  } else {
+    batchQueue.add(namespace);
+  }
+  return request;
+};
 
 const getCacheKey = (namespace) => {
   let scope = 'anonymous';
@@ -105,8 +154,7 @@ export const useModuleState = (namespace, initialValue) => {
         let request = cacheKey ? pendingLoads.get(cacheKey) : null;
 
         if (!request) {
-          request = apiFetch(`/module-state/${encodeURIComponent(namespace)}`)
-            .then((payload) => payload?.value ?? null)
+          request = getModuleStateRequest(namespace)
             .finally(() => {
               if (cacheKey && pendingLoads.get(cacheKey) === request) {
                 pendingLoads.delete(cacheKey);

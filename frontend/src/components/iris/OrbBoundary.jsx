@@ -14,7 +14,6 @@ export default class OrbBoundary extends React.Component {
   }
 
   componentDidCatch(error) {
-    // eslint-disable-next-line no-console
     console.warn('[IRIS] Orb failed to render:', error?.message || error);
   }
 

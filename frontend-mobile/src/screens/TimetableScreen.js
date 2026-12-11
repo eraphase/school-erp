@@ -16,6 +16,7 @@ import { colors } from "../shared/theme/colors";
 import { gradients, glassColors } from "../shared/theme/glass";
 import AuroraBackground from "../shared/components/AuroraBackground";
 import GlassCard from "../shared/components/GlassCard";
+import { useAppActiveRefresh } from "../hooks/useAppActiveRefresh";
 
 const classFromUser = (user) =>
   user?.activeStudent?.className || user?.studentProfiles?.[0]?.className || "Class 1";
@@ -50,8 +51,11 @@ export default function TimetableScreen() {
   }, [canEdit, date, selectedClass]);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
+
+  useAppActiveRefresh(load);
 
   function updateCell(periodId, className, value) {
     const key = cellKey(periodId, className);
@@ -229,8 +233,8 @@ const styles = {
   input: {
     marginTop: 12,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    borderColor: "#94A3B8",
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
     padding: 12,
     fontWeight: "800",
@@ -244,28 +248,28 @@ const styles = {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: "#E2E8F0",
   },
   periodBadge: {
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   rowTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
-  headerCell: { width: 110, padding: 10, backgroundColor: "rgba(99,102,241,0.12)", borderRadius: 10, margin: 3 },
+  headerCell: { width: 110, padding: 10, backgroundColor: "#EFF6FF", borderRadius: 10, margin: 3 },
   headerText: { fontWeight: "900", color: colors.primaryDark },
-  headerInput: { width: 130, padding: 10, backgroundColor: "rgba(99,102,241,0.12)", borderRadius: 10, margin: 3, fontWeight: "900" },
-  periodInput: { width: 110, padding: 10, backgroundColor: "rgba(255,255,255,0.6)", borderRadius: 10, margin: 3, fontWeight: "800" },
-  cellInput: { width: 130, padding: 10, backgroundColor: "rgba(255,255,255,0.6)", borderRadius: 10, margin: 3, fontWeight: "800" },
+  headerInput: { width: 130, padding: 10, backgroundColor: "#EFF6FF", borderRadius: 10, margin: 3, fontWeight: "900", color: "#0F172A" },
+  periodInput: { width: 110, padding: 10, backgroundColor: "#FFFFFF", borderColor: "#CBD5E1", borderWidth: 1, borderRadius: 10, margin: 3, fontWeight: "800", color: "#0F172A" },
+  cellInput: { width: 130, padding: 10, backgroundColor: "#FFFFFF", borderColor: "#CBD5E1", borderWidth: 1, borderRadius: 10, margin: 3, fontWeight: "800", color: "#0F172A" },
   button: {
     flex: 1,
     borderRadius: 14,
     padding: 12,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     flexDirection: "row",
     justifyContent: "center",
     gap: 6,

@@ -69,7 +69,7 @@ const styles = {
     width: 46,
     height: 46,
     borderRadius: 16,
-    backgroundColor: "rgba(99,102,241,0.14)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
   },

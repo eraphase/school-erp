@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -28,7 +28,7 @@ const requestJson = async (path, options = {}) => {
   return payload;
 };
 
-export default function GreenSheet({ role, session }) {
+export default function GreenSheet({ role }) {
   const master = useMasterData();
   const [sheets, setSheets] = useState([]);
   const [exams, setExams] = useState([]);
@@ -47,24 +47,24 @@ export default function GreenSheet({ role, session }) {
   const canRelease = role === 'admin' || role === 'clerk';
   const canReview = role === 'admin' || role === 'clerk';
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const state = await fetchExaminationState();
       const payload = await requestJson('/examinations/green-sheets');
       setExams(Array.from(state.exams || []));
       setSheets(payload.greenSheets || []);
-      if (!selectedId && payload.greenSheets?.length) setSelectedId(payload.greenSheets[0].id);
+      setSelectedId((current) => current || payload.greenSheets?.[0]?.id || '');
     } catch (error) {
       setMessage(error.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const selected = sheets.find((sheet) => sheet.id === selectedId) || sheets[0] || null;
   const subjectOptions = useMemo(() => {

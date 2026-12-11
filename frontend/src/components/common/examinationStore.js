@@ -310,6 +310,31 @@ export const setBoardClassEnabled = (className, enabled) =>
     };
   });
 
+export const saveBoardClassEnabled = async (className, enabled) => {
+  const previousState = readExaminationState();
+  const nextState = {
+    ...previousState,
+    boardClasses: sortClassNames(
+      [...new Set(
+        (previousState.boardClasses || []).filter((item) => item !== className)
+      ), ...(enabled ? [className] : [])]
+    ),
+  };
+
+  examinationStateCache = normalizeExaminationState(nextState);
+  broadcastExaminationUpdate();
+  try {
+    const savedState = await persistExaminationState(examinationStateCache);
+    examinationStateCache = savedState;
+    broadcastExaminationUpdate();
+    return savedState;
+  } catch (error) {
+    examinationStateCache = previousState;
+    broadcastExaminationUpdate();
+    throw error;
+  }
+};
+
 export const upsertBoardResult = (payload, actor) =>
   updateExaminationState((state) => {
     const existingResult = state.boardResults.find(

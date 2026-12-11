@@ -445,7 +445,7 @@ function InputField({
         <TextInput
           accessibilityLabel={label}
           placeholder={placeholder}
-          placeholderTextColor="#A0A0B1"
+          placeholderTextColor="#64748B"
           value={value}
           onChangeText={onChangeText}
           autoCapitalize={autoCapitalize}

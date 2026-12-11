@@ -395,7 +395,7 @@ export function PrimaryButton({ icon, label, onPress, disabled, loading }) {
 
 export function GhostButton({ icon, label, onPress, disabled, tone = "accent" }) {
   const tint = tone === "danger" ? glassColors.danger : colors.primary;
-  const bg = tone === "danger" ? `${glassColors.danger}14` : "rgba(99,102,241,0.12)";
+  const bg = tone === "danger" ? `${glassColors.danger}14` : "#EFF6FF";
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -424,7 +424,7 @@ export function SmallButton({ label, icon, onPress, disabled, active, tone }) {
 
 export function IconButton({ icon, onPress, tone = "accent", disabled }) {
   const tint = tone === "danger" ? glassColors.danger : colors.primary;
-  const bg = tone === "danger" ? `${glassColors.danger}14` : "#EEF2FF";
+  const bg = tone === "danger" ? `${glassColors.danger}14` : "#EFF6FF";
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled} style={[styles.iconBtn, { backgroundColor: bg }]}>
       <Ionicons name={icon} size={18} color={tint} />
@@ -443,7 +443,7 @@ export function Banner({ type = "info", message }) {
   const palette = {
     error: { bg: "rgba(244,63,94,0.10)", border: "rgba(244,63,94,0.35)", fg: glassColors.danger, icon: "alert-circle-outline" },
     success: { bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.35)", fg: glassColors.success, icon: "checkmark-circle-outline" },
-    info: { bg: "rgba(99,102,241,0.10)", border: "rgba(99,102,241,0.30)", fg: glassColors.accent, icon: "information-circle-outline" },
+    info: { bg: "#EFF6FF", border: "#BFDBFE", fg: glassColors.accent, icon: "information-circle-outline" },
   }[type];
   return (
     <View style={[styles.banner, { backgroundColor: palette.bg, borderColor: palette.border }]}>
@@ -529,6 +529,46 @@ const moduleStateCache = new Map();
 const moduleStateCacheUpdatedAt = new Map();
 const moduleStateRequests = new Map();
 const MODULE_STATE_CACHE_TTL_MS = 15 * 1000;
+const moduleStateBatchQueue = new Set();
+const moduleStateBatchRequests = new Map();
+let moduleStateBatchTimer = null;
+
+const flushModuleStateBatch = async () => {
+  moduleStateBatchTimer = null;
+  const namespaces = [...moduleStateBatchQueue];
+  moduleStateBatchQueue.clear();
+  if (!namespaces.length) return;
+
+  try {
+    const query = namespaces.map(encodeURIComponent).join(",");
+    const payload = await apiRequest(`/module-state/bulk?namespaces=${query}`);
+    const values = payload?.values || {};
+    namespaces.forEach((namespace) => {
+      moduleStateBatchRequests.get(namespace)?.resolve(values[namespace] ?? null);
+      moduleStateBatchRequests.delete(namespace);
+    });
+  } catch (error) {
+    namespaces.forEach((namespace) => {
+      moduleStateBatchRequests.get(namespace)?.reject(error);
+      moduleStateBatchRequests.delete(namespace);
+    });
+  }
+};
+
+const getModuleStateRequest = (namespace) => {
+  const existing = moduleStateRequests.get(namespace);
+  if (existing) return existing;
+
+  const request = new Promise((resolve, reject) => {
+    moduleStateBatchRequests.set(namespace, { resolve, reject });
+    moduleStateBatchQueue.add(namespace);
+  });
+  moduleStateRequests.set(namespace, request);
+  if (moduleStateBatchTimer === null) {
+    moduleStateBatchTimer = setTimeout(flushModuleStateBatch, 0);
+  }
+  return request;
+};
 
 // Load & persist a module-state array namespace (admin/clerk write access).
 export function useModuleState(namespace) {
@@ -554,9 +594,8 @@ export function useModuleState(namespace) {
     try {
       let request = moduleStateRequests.get(namespace);
       if (!request) {
-        request = apiRequest(`/module-state/${encodeURIComponent(namespace)}`)
-          .then((payload) => {
-            const value = payload?.value;
+        request = getModuleStateRequest(namespace)
+          .then((value) => {
             const next = Array.isArray(value) ? value : value ? [value] : [];
             moduleStateCache.set(namespace, next);
             moduleStateCacheUpdatedAt.set(namespace, Date.now());
@@ -578,7 +617,8 @@ export function useModuleState(namespace) {
   }, [namespace]);
 
   useEffect(() => {
-    reload({ force: false });
+    const timeout = setTimeout(() => reload({ force: false }), 0);
+    return () => clearTimeout(timeout);
   }, [reload]);
 
   // Live-refresh on backend broadcasts, throttled so we don't stampede reloads.
@@ -625,17 +665,17 @@ const styles = {
   sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10, marginTop: 4 },
   sectionTitle: { color: "#0F172A", fontSize: 16, fontWeight: "900" },
   divider: { height: 1, backgroundColor: "#EEF2F7", marginVertical: 12 },
-  fieldLabel: { color: "#475569", fontSize: 12, fontWeight: "900", marginBottom: 6, marginLeft: 2 },
-  fieldHint: { color: "#94A3B8", fontSize: 11, fontWeight: "700", marginTop: 4, marginLeft: 2 },
+  fieldLabel: { color: "#334155", fontSize: 12, fontWeight: "900", marginBottom: 6, marginLeft: 2 },
+  fieldHint: { color: "#64748B", fontSize: 11, fontWeight: "700", marginTop: 4, marginLeft: 2 },
   input: {
     minHeight: 48,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: glassColors.cardBorder,
+    borderColor: "#94A3B8",
     paddingHorizontal: 12,
     color: "#0F172A",
     fontWeight: "800",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
   },
   textArea: { minHeight: 96, paddingTop: 12, textAlignVertical: "top" },
   selectRow: { flexDirection: "row", alignItems: "center", gap: 8 },
@@ -673,7 +713,7 @@ const styles = {
     borderRadius: 14,
     borderWidth: 1,
     borderColor: glassColors.cardBorder,
-    backgroundColor: "rgba(255,255,255,0.55)",
+    backgroundColor: "#FFFFFF",
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 10,
@@ -684,10 +724,10 @@ const styles = {
   toggleTrackOn: { backgroundColor: "rgba(255,255,255,0.5)" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10, backgroundColor: "#fff" },
   toggleKnobOn: { alignSelf: "flex-end", backgroundColor: "#fff" },
-  segmented: { flexDirection: "row", backgroundColor: "#EEF2FF", borderRadius: 14, padding: 4, gap: 4 },
+  segmented: { flexDirection: "row", backgroundColor: "#EFF6FF", borderRadius: 14, padding: 4, gap: 4 },
   segment: { flex: 1, minHeight: 40, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   segmentActive: { backgroundColor: colors.primaryDark },
-  segmentText: { color: "#4F46E5", fontWeight: "900", fontSize: 13 },
+  segmentText: { color: "#1D4ED8", fontWeight: "900", fontSize: 13 },
   primaryWrap: { borderRadius: 16, overflow: "hidden", marginTop: 6 },
   primaryBtn: { minHeight: 50, borderRadius: 16, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
   primaryText: { color: "#fff", fontWeight: "900", fontSize: 15 },
@@ -705,7 +745,7 @@ const styles = {
   smallBtn: {
     minHeight: 40,
     borderRadius: 12,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",

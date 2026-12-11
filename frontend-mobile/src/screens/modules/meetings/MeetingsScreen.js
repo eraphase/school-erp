@@ -56,12 +56,15 @@ export default function MeetingsScreen({ rows, user, reload }) {
   }, [fetchMeetings]);
 
   useEffect(() => {
-    if (Array.isArray(rows)) {
-      setMeetings(rows);
-      setLoading(false);
-      return;
-    }
-    localRefetch();
+    const timeout = setTimeout(() => {
+      if (Array.isArray(rows)) {
+        setMeetings(rows);
+        setLoading(false);
+        return;
+      }
+      localRefetch();
+    }, 0);
+    return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 

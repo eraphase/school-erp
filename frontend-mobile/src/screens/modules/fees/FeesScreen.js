@@ -20,6 +20,7 @@ import FeeSummaryCards from "./components/FeeSummaryCards";
 import InstallmentList from "./components/InstallmentList";
 import PaymentHistoryList from "./components/PaymentHistoryList";
 import TransportCard from "./components/TransportCard";
+import { useAppActiveRefresh } from "../../../hooks/useAppActiveRefresh";
 
 const normalize = (value = "") => String(value || "").trim().toUpperCase();
 
@@ -68,18 +69,12 @@ export default function FeesScreen({ user }) {
   const [error, setError] = useState("");
   const [activeAdmission, setActiveAdmission] = useState("");
 
-  const profiles = useMemo(
-    () => (Array.isArray(user?.studentProfiles) ? user.studentProfiles : []),
-    [user?.studentProfiles]
-  );
-
-  const defaultAdmission = useMemo(() => {
-    const active = user?.activeStudent || profiles[0] || {};
-    return normalize(active.admissionNumber || active.id || "");
-  }, [profiles, user?.activeStudent]);
+  const profiles = Array.isArray(user?.studentProfiles) ? user.studentProfiles : [];
+  const activeProfile = user?.activeStudent || profiles[0] || {};
+  const defaultAdmission = normalize(activeProfile.admissionNumber || activeProfile.id || "");
 
   const load = useCallback(async ({ isRefresh = false } = {}) => {
-    isRefresh ? setRefreshing(true) : setLoading(true);
+    if (isRefresh) setRefreshing(true);
     setError("");
     try {
       const payload = await fetchMyFees();
@@ -88,25 +83,25 @@ export default function FeesScreen({ user }) {
     } catch (err) {
       setError(err.message || "Failed to load fee details.");
     } finally {
-      isRefresh ? setRefreshing(false) : setLoading(false);
+      if (isRefresh) setRefreshing(false);
+      else setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
 
-  useEffect(() => {
-    if (!activeAdmission && defaultAdmission) {
-      setActiveAdmission(defaultAdmission);
-    }
-  }, [activeAdmission, defaultAdmission]);
+  useAppActiveRefresh(load);
+
+  const effectiveAdmission = activeAdmission || defaultAdmission;
 
   const activeStudent = useMemo(() => {
     if (!students.length) return null;
-    const match = students.find((student) => normalize(student.admissionNumber) === activeAdmission);
+    const match = students.find((student) => normalize(student.admissionNumber) === effectiveAdmission);
     return match || students[0];
-  }, [activeAdmission, students]);
+  }, [effectiveAdmission, students]);
 
   const showSiblingSwitcher = profiles.length > 1 && students.length > 1;
 
@@ -259,9 +254,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.55)",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.75)",
+    borderColor: "#CBD5E1",
   },
   siblingPillActive: {
     backgroundColor: glassColors.accent,

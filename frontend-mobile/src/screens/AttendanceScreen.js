@@ -36,6 +36,7 @@ import {
   useBanner,
 } from "./modules/shared/formKit";
 import MobileStaffAttendanceReport from "./MobileStaffAttendanceReport";
+import { useAppActiveRefresh } from "../hooks/useAppActiveRefresh";
 
 const ATTENDANCE_TIMEZONE = "Asia/Kolkata";
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -190,8 +191,11 @@ export default function AttendanceScreen({ role, onBack }) {
   }, [date, isEmployee, isStudent, isTeacher, selectedClass, teacherClass]);
 
   useEffect(() => {
-    load();
+    const timeout = setTimeout(load, 0);
+    return () => clearTimeout(timeout);
   }, [load]);
+
+  useAppActiveRefresh(load);
 
   const isSelfClockRole = role === "clerk" || role === "teacher" || role === "employee";
   const refetchClockStatus = useCallback(async () => {
@@ -208,20 +212,24 @@ export default function AttendanceScreen({ role, onBack }) {
   }, [isSelfClockRole]);
 
   useEffect(() => {
-    refetchClockStatus();
+    const timeout = setTimeout(refetchClockStatus, 0);
+    return () => clearTimeout(timeout);
   }, [refetchClockStatus]);
 
   useEffect(() => {
-    const roster = overview?.roster || [];
-    const nextDraft = {};
-    roster.forEach((student) => {
-      nextDraft[student.entityId] = isPresentStatus(student.todayLog?.status) ? "present" : "absent";
-    });
-    setDraft(nextDraft);
-    if (!selectedClass && !isTeacher) {
-      const firstClass = roster.find((student) => student.className)?.className;
-      if (firstClass) setSelectedClass(firstClass);
-    }
+    const timeout = setTimeout(() => {
+      const roster = overview?.roster || [];
+      const nextDraft = {};
+      roster.forEach((student) => {
+        nextDraft[student.entityId] = isPresentStatus(student.todayLog?.status) ? "present" : "absent";
+      });
+      setDraft(nextDraft);
+      if (!selectedClass && !isTeacher) {
+        const firstClass = roster.find((student) => student.className)?.className;
+        if (firstClass) setSelectedClass(firstClass);
+      }
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [isTeacher, overview?.roster, selectedClass]);
 
   const settings = overview?.settings || {};
@@ -654,7 +662,7 @@ function SecurityConfigurator({ settingsDraft, setSettingsDraft, onSave, saving 
           gap: 8,
           minHeight: 44,
           borderRadius: 12,
-          backgroundColor: "rgba(99,102,241,0.14)",
+          backgroundColor: "#EFF6FF",
           marginBottom: 14,
         }}
       >
@@ -861,7 +869,7 @@ function StudentLedger({ metrics, monthDays, logs }) {
       <GlassCard style={styles.card}>
         <Text style={styles.cardTitle}>Read Only Attendance Ledger</Text>
         <View style={styles.metricRow}>
-          <Metric label="Working" value={metrics.working} color="#4F46E5" />
+          <Metric label="Working" value={metrics.working} color={colors.primaryDark} />
           <Metric label="Present" value={metrics.present} color="#16A34A" />
           <Metric label="Absent" value={metrics.absent} color="#DC2626" />
           <Metric label="Percent" value={`${metrics.percentage}%`} color={metrics.percentage >= 75 ? "#16A34A" : "#DC2626"} />
@@ -912,8 +920,11 @@ function AccessDenied() {
 }
 
 function DateModal({ visible, date, onClose, onSave, max }) {
-  const [value, setValue] = useState(date);
-  useEffect(() => setValue(date), [date, visible]);
+  const stateKey = `${visible}:${date}`;
+  const [draft, setDraft] = useState({ key: stateKey, value: date });
+  const value = draft.key === stateKey ? draft.value : date;
+  const setValue = (nextValue) =>
+    setDraft({ key: stateKey, value: typeof nextValue === "function" ? nextValue(value) : nextValue });
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
@@ -992,9 +1003,9 @@ const styles = {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.7)",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
+    borderColor: "#CBD5E1",
     alignItems: "center",
     justifyContent: "center",
     elevation: 2,
@@ -1011,7 +1022,7 @@ const styles = {
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: "#E2E8F0",
   },
   metricTitle: {
     fontSize: 14,
@@ -1034,8 +1045,8 @@ const styles = {
     minHeight: 46,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    borderColor: "#94A3B8",
+    backgroundColor: "#FFFFFF",
     paddingHorizontal: 12,
     justifyContent: "center",
     color: "#0F172A",
@@ -1046,8 +1057,8 @@ const styles = {
     paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.8)",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
   },
   pillActive: {
     backgroundColor: colors.primaryDark,
@@ -1075,7 +1086,7 @@ const styles = {
   secondaryButton: {
     minHeight: 48,
     borderRadius: 16,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -1131,7 +1142,7 @@ const styles = {
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1147,7 +1158,7 @@ const styles = {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: "rgba(99,102,241,0.12)",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1195,10 +1206,10 @@ const styles = {
     bottom: 0,
     flexDirection: "row",
     gap: 10,
-    backgroundColor: "rgba(255,255,255,0.85)",
+    backgroundColor: "#FFFFFF",
     padding: 14,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.8)",
+    borderTopColor: "#E2E8F0",
   },
   barButton: {
     flex: 1,

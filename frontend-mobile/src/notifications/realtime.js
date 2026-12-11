@@ -25,6 +25,10 @@ export function connectRealtime(token) {
   // Reconnect fresh if the token changed (new login).
   if (socket) {
     if (socket.auth?.token === token && socket.connected) return;
+    if (socket.auth?.token === token && !socket.connected) {
+      socket.connect();
+      return;
+    }
     disconnectRealtime();
   }
 

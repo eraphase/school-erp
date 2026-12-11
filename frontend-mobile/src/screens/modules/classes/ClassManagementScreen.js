@@ -510,30 +510,36 @@ function ClassDetailView({
   // A class is "board" when its name is present in the Examination state's
   // `boardClasses` array (read/written via /examinations/state read-modify-write).
   const [isBoard, setIsBoard] = useState(false);
+  const [boardSelectionDraft, setBoardSelectionDraft] = useState(false);
   const [boardSaving, setBoardSaving] = useState(false);
 
   const loadBoardFlag = useCallback(async () => {
     try {
       const data = await apiRequest("/examinations/state");
       const boardClasses = Array.isArray(data?.boardClasses) ? data.boardClasses : [];
-      setIsBoard(boardClasses.includes(classContext.name));
+      const nextValue = boardClasses.includes(classContext.name);
+      setIsBoard(nextValue);
+      setBoardSelectionDraft(nextValue);
     } catch {
       // Non-fatal: leave the flag as-is if the state can't be read.
     }
   }, [classContext.name]);
 
   useEffect(() => {
-    if (persistedSubjectNames.length) setAssignedSubjects(persistedSubjectNames);
+    const timeout = setTimeout(() => {
+      if (persistedSubjectNames.length) setAssignedSubjects(persistedSubjectNames);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [persistedSubjectNames]);
 
   useEffect(() => {
-    loadBoardFlag();
+    const timeout = setTimeout(loadBoardFlag, 0);
+    return () => clearTimeout(timeout);
   }, [loadBoardFlag]);
 
   // ---- Toggle board-class status (optimistic, reverts on failure) ----------
-  const persistBoardClass = async (next) => {
-    const previous = isBoard;
-    setIsBoard(next); // optimistic
+  const persistBoardClass = async () => {
+    const next = boardSelectionDraft;
     setBoardSaving(true);
     banner.clear();
     try {
@@ -549,6 +555,7 @@ function ClassDetailView({
         method: "PUT",
         body: JSON.stringify({ state: updatedState, updatedBy }),
       });
+      setIsBoard(next);
       banner.showSuccess(
         next
           ? `${classContext.name} marked as a Board Class.`
@@ -556,7 +563,6 @@ function ClassDetailView({
       );
       await loadBoardFlag(); // refetch to confirm
     } catch (err) {
-      setIsBoard(previous); // revert
       banner.showError(err);
     } finally {
       setBoardSaving(false);
@@ -564,14 +570,17 @@ function ClassDetailView({
   };
 
   const handleToggleBoardClass = () => {
-    const next = !isBoard;
-    banner.clear();
+    setBoardSelectionDraft((current) => !current);
+  };
+
+  const handleSaveBoardClass = () => {
+    const next = boardSelectionDraft;
     const message = next
-      ? `Mark ${classContext.name} as a BOARD CLASS?\n\nBoard classes take their FINAL exam at an external board centre, controlled from the Board Examination desk (external timetable + student-wise result upload). School exams stay the same for this class.`
-      : `Remove BOARD CLASS status from ${classContext.name}?\n\nIts final exam will go back to being handled inside School Examination.`;
-    Alert.alert(next ? "Mark as Board Class" : "Remove Board Class", message, [
+      ? `Save ${classContext.name} as a BOARD CLASS?\n\nIts final examination will be controlled from the Board Examination desk.`
+      : `Remove BOARD CLASS status from ${classContext.name}?`;
+    Alert.alert(next ? "Save Board Class" : "Remove Board Class", message, [
       { text: "Cancel", style: "cancel" },
-      { text: "Confirm", onPress: () => persistBoardClass(next) },
+      { text: "Save", onPress: persistBoardClass },
     ]);
   };
 
@@ -736,19 +745,27 @@ function ClassDetailView({
               Board classes take their final exam at an external board centre, controlled from the Board Examination desk.
             </Text>
           </View>
-          {isBoard && (
+          {boardSelectionDraft && (
             <View style={styles.boardPill}>
               <Text style={styles.boardPillText}>BOARD CLASS</Text>
             </View>
           )}
         </View>
         <SmallButton
-          label={isBoard ? "Board Class ✓" : "Mark as Board Class"}
+          label={boardSelectionDraft ? "Board Class ✓" : "Mark as Board Class"}
           icon="school-outline"
-          active={isBoard}
+          active={boardSelectionDraft}
           disabled={boardSaving}
           onPress={handleToggleBoardClass}
         />
+        {boardSelectionDraft !== isBoard && (
+          <SmallButton
+            label={boardSaving ? "Saving..." : "Save"}
+            icon="save-outline"
+            disabled={boardSaving}
+            onPress={handleSaveBoardClass}
+          />
+        )}
       </Card>
 
       <Card>
@@ -1097,7 +1114,7 @@ const styles = {
     width: 44,
     height: 40,
     borderRadius: 12,
-    backgroundColor: "#EEF2FF",
+    backgroundColor: "#EFF6FF",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -1110,9 +1127,9 @@ const styles = {
   pickerHint: { color: "#475569", fontSize: 12, fontWeight: "900", marginBottom: 8 },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", marginTop: 4 },
   subjectChip: {
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(148,163,184,0.4)",
+    borderColor: "#CBD5E1",
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -1124,16 +1141,16 @@ const styles = {
     color: "#64748B",
     fontWeight: "900",
     fontSize: 11,
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(148,163,184,0.4)",
+    borderColor: "#CBD5E1",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 3,
     overflow: "hidden",
   },
   assignBox: {
-    backgroundColor: "rgba(99,102,241,0.08)",
+    backgroundColor: "#EFF6FF",
     borderWidth: 1,
     borderColor: "rgba(148,163,184,0.4)",
     borderRadius: 14,
@@ -1141,9 +1158,9 @@ const styles = {
     marginBottom: 10,
   },
   assignBoxSoft: {
-    backgroundColor: "rgba(255,255,255,0.5)",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "rgba(148,163,184,0.3)",
+    borderColor: "#CBD5E1",
     borderRadius: 14,
     padding: 14,
     marginBottom: 10,

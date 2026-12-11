@@ -360,6 +360,9 @@ function StaffPayrollScreen() {
   const { palette } = useTheme();
   const banner = useBanner();
   const [activeTab, setActiveTab] = useState("teachers");
+  const [periodType, setPeriodType] = useState("month");
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+  const [selectedYear, setSelectedYear] = useState(currentMonthKey().slice(0, 4));
 
   const teacherState = useModuleState(NAMESPACE_BY_TAB.teachers);
   const clerkState = useModuleState(NAMESPACE_BY_TAB.clerks);
@@ -408,6 +411,11 @@ function StaffPayrollScreen() {
   const state = activeTab === "teachers" ? teacherState : activeTab === "clerks" ? clerkState : employeeState;
   const list = state.items;
   const loading = state.loading;
+  const periodMonths = useMemo(() => {
+    if (periodType === "month") return [selectedMonth];
+    return monthRange(`${selectedYear}-01`, `${selectedYear}-12`, 12)
+      .filter((month) => month <= currentMonthKey());
+  }, [periodType, selectedMonth, selectedYear]);
 
   const staffList = useMemo(() => {
     const arr = Array.isArray(list) ? list : [];
@@ -424,18 +432,21 @@ function StaffPayrollScreen() {
 
   const summary = useMemo(() => {
     const arr = Array.isArray(list) ? list : [];
+    const throughMonth = periodMonths[periodMonths.length - 1] || selectedMonth;
     return arr.reduce(
       (acc, staff) => {
-        const totals = staffPayrollTotals(staff);
+        const totals = payrollTotals(
+          buildPayrollLedger(staff, throughMonth).filter((row) => periodMonths.includes(row.month))
+        );
         acc.count += 1;
-        acc.monthlyPayroll += parseAmount(staff.monthlySalary);
+        acc.due += totals.due;
         acc.paid += totals.paid;
         acc.pending += totals.pending;
         return acc;
       },
-      { count: 0, monthlyPayroll: 0, paid: 0, pending: 0 }
+      { count: 0, due: 0, paid: 0, pending: 0 }
     );
-  }, [list]);
+  }, [list, periodMonths, selectedMonth]);
 
   const switchTab = (tab) => {
     setActiveTab(tab);
@@ -587,8 +598,8 @@ function StaffPayrollScreen() {
     <ScreenShell title="Staff Payroll" refreshing={loading} onRefresh={state.reload}>
       <Hero
         icon="cash-outline"
-        title="Staff Payroll"
-        subtitle="Month-wise salary ledger for teachers, clerks and employees."
+        title="Payroll Desk"
+        subtitle="Review salary due, payments and outstanding balances by period."
       />
 
       <Segmented
@@ -602,18 +613,47 @@ function StaffPayrollScreen() {
       />
 
       <View style={{ height: 12 }} />
+      <Card>
+        <SectionTitle>Payroll period</SectionTitle>
+        <Segmented
+          options={[
+            { value: "month", label: "Monthly" },
+            { value: "year", label: "Yearly" },
+          ]}
+          value={periodType}
+          onChange={setPeriodType}
+        />
+        <View style={{ height: 8 }} />
+        {periodType === "month" ? (
+          <Select
+            label="Month"
+            value={selectedMonth}
+            onChange={setSelectedMonth}
+            options={baseMonthOptions}
+          />
+        ) : (
+          <Select
+            label="Year"
+            value={selectedYear}
+            onChange={setSelectedYear}
+            options={Array.from({ length: 6 }, (_, index) => String(new Date().getFullYear() - index))}
+          />
+        )}
+      </Card>
+
+      <View style={{ height: 12 }} />
       <Banner type="error" message={banner.error} />
       <Banner type="success" message={banner.success} />
       {!!state.error && <Banner type="error" message={state.error} />}
 
-      {/* Summary */}
       <Card>
+        <SectionTitle>{periodType === "month" ? selectedMonth : selectedYear} summary</SectionTitle>
         <View style={styles.summaryGrid}>
           <SummaryCell label="Total Staff" value={String(summary.count)} />
-          <SummaryCell label="Monthly Payroll" value={formatCurrency(summary.monthlyPayroll)} />
-          <SummaryCell label="Total Paid" value={formatCurrency(summary.paid)} tone="#059669" />
+          <SummaryCell label="Salary Due" value={formatCurrency(summary.due)} />
+          <SummaryCell label="Paid" value={formatCurrency(summary.paid)} tone="#059669" />
           <SummaryCell
-            label="Total Pending"
+            label="Pending"
             value={formatCurrency(summary.pending)}
             tone={summary.pending ? "#DC2626" : "#64748B"}
           />
@@ -918,7 +958,7 @@ const styles = {
     borderBottomWidth: 1,
     borderBottomColor: "#F1F5F9",
   },
-  ledgerHeadRow: { backgroundColor: "#EEF2FF" },
+  ledgerHeadRow: { backgroundColor: "#EFF6FF" },
   ledgerHead: { color: "#94A3B8", fontSize: 9, fontWeight: "900", textTransform: "uppercase" },
   ledgerMonth: { color: "#0F172A", fontWeight: "900", fontSize: 12, fontFamily: "monospace" },
   ledgerCell: { color: "#0F172A", fontWeight: "800", fontSize: 12, fontFamily: "monospace" },

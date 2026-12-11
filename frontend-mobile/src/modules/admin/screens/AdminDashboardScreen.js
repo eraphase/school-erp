@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -24,6 +24,7 @@ import AdminDrawerToggle from "../../../components/cards/AdminDrawerToggle";
 import AttendanceScreen from "../../../screens/AttendanceScreen";
 import { apiRequest } from "../../../api/apiClient";
 import { fetchModuleState } from "../../../api/moduleApi";
+import { useAppActiveRefresh } from "../../../hooks/useAppActiveRefresh";
 
 const logo = require("../../../../assets/images/logo.png");
 const width = Dimensions.get("window").width;
@@ -42,61 +43,64 @@ export default function AdminDashboardScreen() {
   const [leaveRequests, setLeaveRequests] = useState(null);
   const [dashboardErrors, setDashboardErrors] = useState([]);
   const todayDate = getTodayDateKey();
+  const mountedRef = useRef(true);
+
+  const loadDashboardData = useCallback(async () => {
+    const results = await Promise.allSettled([
+      fetchModuleState("admin-school-branding"),
+      fetchModuleState("admin-student-management-students"),
+      fetchModuleState("admin-teacher-management-list"),
+      fetchModuleState("admin-employee-management-list"),
+      fetchModuleState("admin-class-management-classes"),
+      apiRequest(`/attendance/staff-records?from=${todayDate}&to=${todayDate}`),
+      apiRequest("/leave-requests?role=admin"),
+    ]);
+
+    if (!mountedRef.current) return;
+
+    const errors = [];
+    const valueAt = (index, label) => {
+      const result = results[index];
+      if (result.status === "rejected") {
+        errors.push(`${label}: ${result.reason?.message || "Could not be loaded."}`);
+        return undefined;
+      }
+      return result.value;
+    };
+
+    const branding = valueAt(0, "School branding");
+    if (branding !== undefined) setSchoolBranding(branding);
+
+    const studentRecords = valueAt(1, "Students");
+    const teacherRecords = valueAt(2, "Teachers");
+    const employeeRecords = valueAt(3, "Employees");
+    const classRecords = valueAt(4, "Classes");
+    setDashboardCounts({
+      students: countRecords(studentRecords),
+      teachers: countRecords(teacherRecords),
+      employees: countRecords(employeeRecords),
+      classes: countRecords(classRecords),
+    });
+
+    const attendance = valueAt(5, "Today's staff attendance");
+    if (attendance !== undefined) setStaffAttendance(Array.isArray(attendance?.staff) ? attendance.staff : []);
+
+    const requests = valueAt(6, "Leave requests");
+    if (requests !== undefined) setLeaveRequests(Array.isArray(requests) ? requests : []);
+
+    setDashboardErrors(errors);
+  }, [todayDate]);
 
   useEffect(() => {
-    let active = true;
-
-    async function loadDashboardData() {
-      const results = await Promise.allSettled([
-        fetchModuleState("admin-school-branding"),
-        fetchModuleState("admin-student-management-students"),
-        fetchModuleState("admin-teacher-management-list"),
-        fetchModuleState("admin-employee-management-list"),
-        fetchModuleState("admin-class-management-classes"),
-        apiRequest(`/attendance/staff-records?from=${todayDate}&to=${todayDate}`),
-        apiRequest("/leave-requests?role=admin"),
-      ]);
-
-      if (!active) return;
-
-      const errors = [];
-      const valueAt = (index, label) => {
-        const result = results[index];
-        if (result.status === "rejected") {
-          errors.push(`${label}: ${result.reason?.message || "Could not be loaded."}`);
-          return undefined;
-        }
-        return result.value;
-      };
-
-      const branding = valueAt(0, "School branding");
-      if (branding !== undefined) setSchoolBranding(branding);
-
-      const studentRecords = valueAt(1, "Students");
-      const teacherRecords = valueAt(2, "Teachers");
-      const employeeRecords = valueAt(3, "Employees");
-      const classRecords = valueAt(4, "Classes");
-      setDashboardCounts({
-        students: countRecords(studentRecords),
-        teachers: countRecords(teacherRecords),
-        employees: countRecords(employeeRecords),
-        classes: countRecords(classRecords),
-      });
-
-      const attendance = valueAt(5, "Today's staff attendance");
-      if (attendance !== undefined) setStaffAttendance(Array.isArray(attendance?.staff) ? attendance.staff : []);
-
-      const requests = valueAt(6, "Leave requests");
-      if (requests !== undefined) setLeaveRequests(Array.isArray(requests) ? requests : []);
-
-      setDashboardErrors(errors);
-    }
-
-    loadDashboardData();
+    mountedRef.current = true;
+    const timeout = setTimeout(loadDashboardData, 0);
     return () => {
-      active = false;
+      clearTimeout(timeout);
+      mountedRef.current = false;
     };
-  }, [todayDate]);
+  }, [loadDashboardData]);
+
+  useAppActiveRefresh(loadDashboardData);
 
   // Helper function to handle module clicks
   function handleModulePress(module) {
@@ -257,8 +261,8 @@ export default function AdminDashboardScreen() {
             {selectedParentModule && (
               <>
                 <View style={styles.modalHeader}>
-                  <View style={[styles.modalTitleIconBox, { backgroundColor: selectedParentModule.color + "15" }]}>
-                    <Ionicons name={selectedParentModule.icon} size={28} color={selectedParentModule.color} />
+                  <View style={[styles.modalTitleIconBox, { backgroundColor: "#EFF6FF" }]}>
+                    <Ionicons name={selectedParentModule.icon} size={28} color="#1D4ED8" />
                   </View>
                   <Text style={styles.modalTitle}>{selectedParentModule.title}</Text>
                   <TouchableOpacity onPress={() => setSubModalOpen(false)} style={styles.closeButton}>
@@ -276,8 +280,8 @@ export default function AdminDashboardScreen() {
                       onPress={() => handleSubItemPress(subItem, selectedParentModule.title)}
                       style={styles.subCard}
                     >
-                      <View style={[styles.subIconContainer, { backgroundColor: selectedParentModule.color + "15" }]}>
-                        <Ionicons name={subItem.icon} size={24} color={selectedParentModule.color} />
+                      <View style={[styles.subIconContainer, { backgroundColor: "#EFF6FF" }]}>
+                        <Ionicons name={subItem.icon} size={24} color="#1D4ED8" />
                       </View>
                       <Text style={styles.subText}>{subItem.title}</Text>
                     </TouchableOpacity>
@@ -705,14 +709,14 @@ function BottomTabs({ activeTab, setActiveTab, openConnectedModule }) {
             <Ionicons
               name={active ? tab.icon.replace("-outline", "") : tab.icon}
               size={27}
-              color={active ? "#4F46E5" : "#64748B"}
+              color={active ? colors.primaryDark : "#64748B"}
             />
             <Text
               style={{
                 marginTop: 5,
                 fontSize: 12,
                 fontWeight: active ? "900" : "600",
-                color: active ? "#4F46E5" : "#64748B",
+                color: active ? colors.primaryDark : "#64748B",
               }}
             >
               {tab.title}

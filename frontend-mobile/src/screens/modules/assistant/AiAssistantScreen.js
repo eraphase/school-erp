@@ -805,7 +805,7 @@ function VoiceCallScreen({
   const firstName = String(name || "Admin").trim().split(/\s+/)[0] || "Admin";
   const status = speaking ? "AI Assistant is speaking" : listening ? "Listening…" : "Thinking…";
   const orbColors = speaking
-    ? ["#064E3B", "#059669", "#34D399"]
+    ? ["#1D4ED8", "#2563EB", "#60A5FA"]
     : ["#111827", "#1D4ED8", "#60A5FA"];
 
   return (
@@ -817,7 +817,7 @@ function VoiceCallScreen({
           onPress={onEnd}
           style={styles.callBackButton}
         >
-          <Ionicons name="chevron-down" size={24} color="#FFFFFF" />
+          <Ionicons name="chevron-down" size={24} color="#1D4ED8" />
         </TouchableOpacity>
         <View style={styles.callHeaderText}>
           <Text style={styles.callHeaderTitle}>AI Assistant</Text>
@@ -863,7 +863,7 @@ function VoiceCallScreen({
           onPress={onToggleSpeaker}
           style={styles.callSideControl}
         >
-          <Ionicons name={speakerMuted ? "volume-mute-outline" : "volume-high-outline"} size={22} color="#CBD5E1" />
+          <Ionicons name={speakerMuted ? "volume-mute-outline" : "volume-high-outline"} size={22} color="#1D4ED8" />
         </TouchableOpacity>
         <TouchableOpacity
           accessibilityRole="button"
@@ -879,7 +879,7 @@ function VoiceCallScreen({
           onPress={onToggleMic}
           style={[styles.callSideControl, micMuted ? styles.callMutedControl : styles.callMicControl]}
         >
-          <Ionicons name={micMuted ? "mic-off-outline" : "mic-outline"} size={22} color={micMuted ? "#FCA5A5" : "#6EE7B7"} />
+          <Ionicons name={micMuted ? "mic-off-outline" : "mic-outline"} size={22} color={micMuted ? "#B91C1C" : "#1D4ED8"} />
         </TouchableOpacity>
       </View>
       <Text style={styles.callFooter}>Tap the microphone to mute or unmute</Text>
@@ -944,8 +944,8 @@ const styles = {
   searchLabelRow: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
   searchLabel: { marginLeft: 6, color: "#334155", fontSize: 10, fontWeight: "800" },
   searchInputRow: { flexDirection: "row", alignItems: "center" },
-  searchInput: { flex: 1, minWidth: 0, height: 37, paddingHorizontal: 10, borderRadius: 10, backgroundColor: "#F8FAFC", color: "#0F172A", fontSize: 11 },
-  searchButton: { width: 37, height: 37, alignItems: "center", justifyContent: "center", marginLeft: 7, borderRadius: 10, backgroundColor: "#17191B" },
+  searchInput: { flex: 1, minWidth: 0, height: 37, paddingHorizontal: 10, borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, backgroundColor: "#FFFFFF", color: "#0F172A", fontSize: 11 },
+  searchButton: { width: 37, height: 37, alignItems: "center", justifyContent: "center", marginLeft: 7, borderRadius: 10, backgroundColor: "#1D4ED8" },
   buttonDisabled: { opacity: 0.45 },
   errorBanner: { flexDirection: "row", alignItems: "center", marginTop: 8, padding: 9, borderRadius: 12, borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FEF2F2" },
   errorText: { flex: 1, marginLeft: 6, color: "#B91C1C", fontSize: 10, lineHeight: 14 },
@@ -964,7 +964,7 @@ const styles = {
   messageBodyUser: { alignItems: "flex-end" },
   messageBubble: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 15, borderWidth: 1 },
   messageBubbleAi: { borderColor: "#E2E8F0", borderBottomLeftRadius: 4, backgroundColor: "#F8FAFC" },
-  messageBubbleUser: { borderColor: "#17191B", borderBottomRightRadius: 4, backgroundColor: "#17191B" },
+  messageBubbleUser: { borderColor: "#1D4ED8", borderBottomRightRadius: 4, backgroundColor: "#1D4ED8" },
   messageText: { fontSize: 12, lineHeight: 18 },
   messageTextAi: { color: "#1E293B", fontWeight: "500" },
   messageTextUser: { color: "#FFFFFF", fontWeight: "600" },
@@ -995,36 +995,36 @@ const styles = {
   confirmButtons: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 9 },
   cancelButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, borderWidth: 1, borderColor: "#CBD5E1", backgroundColor: "#FFFFFF" },
   cancelButtonText: { color: "#334155", fontSize: 10, fontWeight: "700" },
-  confirmButton: { minWidth: 84, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, backgroundColor: "#17191B" },
+  confirmButton: { minWidth: 84, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, backgroundColor: "#1D4ED8" },
   confirmButtonText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
   composer: { marginTop: 9, padding: 9, borderRadius: 16, borderWidth: 1, borderColor: "#E2E8F0", backgroundColor: "#FFFFFF" },
   composerInputRow: { flexDirection: "row", alignItems: "flex-end" },
-  composerInput: { flex: 1, minHeight: 40, maxHeight: 92, paddingHorizontal: 11, paddingVertical: 9, borderRadius: 11, backgroundColor: "#F8FAFC", color: "#0F172A", fontSize: 11 },
-  sendButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: 8, borderRadius: 12, backgroundColor: "#17191B" },
-  voiceStartButton: { minHeight: 41, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, borderRadius: 12, backgroundColor: "#17191B" },
+  composerInput: { flex: 1, minHeight: 40, maxHeight: 92, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 11, backgroundColor: "#FFFFFF", color: "#0F172A", fontSize: 11 },
+  sendButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", marginLeft: 8, borderRadius: 12, backgroundColor: "#1D4ED8" },
+  voiceStartButton: { minHeight: 41, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, borderRadius: 12, backgroundColor: "#1D4ED8" },
   voiceStartText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
   voiceStartDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#60A5FA" },
-  callScreen: { flex: 1, alignItems: "center", justifyContent: "space-between", paddingTop: 54, paddingBottom: 35, paddingHorizontal: 24, backgroundColor: "#050505" },
+  callScreen: { flex: 1, alignItems: "center", justifyContent: "space-between", paddingTop: 54, paddingBottom: 35, paddingHorizontal: 24, backgroundColor: "#FFFFFF" },
   callHeader: { width: "100%", flexDirection: "row", alignItems: "center" },
-  callBackButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: "#171717" },
+  callBackButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE" },
   callHeaderText: { flex: 1, marginLeft: 12 },
-  callHeaderTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
-  callHeaderSubtitle: { marginTop: 3, color: "#737373", fontSize: 10 },
-  callLiveBadge: { flexDirection: "row", alignItems: "center", paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: "#101010" },
-  callLiveDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5, backgroundColor: "#10B981" },
-  callLiveText: { color: "#A3A3A3", fontSize: 8, fontWeight: "800", letterSpacing: 0.8 },
+  callHeaderTitle: { color: "#111827", fontSize: 14, fontWeight: "800" },
+  callHeaderSubtitle: { marginTop: 3, color: "#64748B", fontSize: 10 },
+  callLiveBadge: { flexDirection: "row", alignItems: "center", paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: "#EFF6FF" },
+  callLiveDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5, backgroundColor: "#2563EB" },
+  callLiveText: { color: "#1D4ED8", fontSize: 8, fontWeight: "800", letterSpacing: 0.8 },
   callCenter: { flex: 1, width: "100%", alignItems: "center", justifyContent: "center" },
-  orbHalo: { position: "absolute", width: 252, height: 252, borderRadius: 126, backgroundColor: "#10B981" },
-  orbShell: { width: 210, height: 210, padding: 2, overflow: "hidden", borderRadius: 105, backgroundColor: "#171717" },
+  orbHalo: { position: "absolute", width: 252, height: 252, borderRadius: 126, backgroundColor: "#60A5FA" },
+  orbShell: { width: 210, height: 210, padding: 2, overflow: "hidden", borderRadius: 105, backgroundColor: "#DBEAFE" },
   orbGradient: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 105 },
-  orbCore: { width: 114, height: 114, alignItems: "center", justifyContent: "center", borderRadius: 57, backgroundColor: "rgba(0,0,0,0.42)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
-  callGreeting: { marginTop: 38, color: "#FFFFFF", fontSize: 23, fontWeight: "700" },
-  callStatus: { marginTop: 8, color: "#A3A3A3", fontSize: 13 },
-  callError: { marginTop: 12, color: "#FCA5A5", fontSize: 11, textAlign: "center" },
-  callControlsDock: { width: 270, height: 76, flexDirection: "row", alignItems: "center", justifyContent: "space-around", borderRadius: 40, borderWidth: 1, borderColor: "#202020", backgroundColor: "#0B0B0B" },
-  callSideControl: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: "#171717" },
-  callMutedControl: { backgroundColor: "#351010" },
-  callMicControl: { backgroundColor: "#052E25" },
+  orbCore: { width: 114, height: 114, alignItems: "center", justifyContent: "center", borderRadius: 57, backgroundColor: "#1D4ED8", borderWidth: 1, borderColor: "#BFDBFE" },
+  callGreeting: { marginTop: 38, color: "#111827", fontSize: 23, fontWeight: "700" },
+  callStatus: { marginTop: 8, color: "#475569", fontSize: 13 },
+  callError: { marginTop: 12, color: "#B91C1C", fontSize: 11, textAlign: "center" },
+  callControlsDock: { width: 270, height: 76, flexDirection: "row", alignItems: "center", justifyContent: "space-around", borderRadius: 40, borderWidth: 1, borderColor: "#CBD5E1", backgroundColor: "#FFFFFF" },
+  callSideControl: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE" },
+  callMutedControl: { backgroundColor: "#FEF2F2", borderColor: "#FECACA" },
+  callMicControl: { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" },
   callEndButton: { width: 62, height: 62, alignItems: "center", justifyContent: "center", borderRadius: 31, backgroundColor: "#DC2626", borderWidth: 2, borderColor: "#7F1D1D" },
-  callFooter: { marginTop: 13, color: "#525252", fontSize: 9 },
+  callFooter: { marginTop: 13, color: "#64748B", fontSize: 9 },
 };

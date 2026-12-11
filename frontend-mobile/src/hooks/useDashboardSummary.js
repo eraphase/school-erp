@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { fetchDashboardSummary } from "../api/dashboardApi";
+import { useAppActiveRefresh } from "./useAppActiveRefresh";
 
 export function useDashboardSummary() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [refreshToken, setRefreshToken] = useState(0);
+
+  useAppActiveRefresh(() => setRefreshToken((value) => value + 1));
 
   useEffect(() => {
     let mounted = true;
@@ -42,7 +46,6 @@ export function useDashboardSummary() {
     if (AppState.currentState === "active") startPolling();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        loadSummary();
         startPolling();
       } else {
         stopPolling();
@@ -54,7 +57,7 @@ export function useDashboardSummary() {
       stopPolling();
       subscription.remove();
     };
-  }, []);
+  }, [refreshToken]);
 
   return { summary, loading, error };
 }

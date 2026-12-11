@@ -70,21 +70,49 @@ export const mediaUrl = (path) => (path ? `${API_ORIGIN}${path}` : "");
 // session) auto-logs-out to the login screen instead of surfacing a raw
 // "Authentication required" error that leaves the user stuck.
 let onUnauthorized = null;
+let cachedAuthToken = null;
+let authTokenLoaded = false;
+let authTokenLoadPromise = null;
+
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
 }
 
-export async function apiRequest(endpoint, options = {}) {
-  let token = null;
-  try {
-    const sessionStr = await AsyncStorage.getItem("erp_phase_school_auth_session");
-    if (sessionStr) {
-      const session = JSON.parse(sessionStr);
-      token = session.token;
-    }
-  } catch (err) {
-    console.error("Failed to fetch token", err);
+export function setAuthToken(token) {
+  cachedAuthToken = String(token || "") || null;
+  authTokenLoaded = true;
+  authTokenLoadPromise = null;
+}
+
+export function clearAuthToken() {
+  setAuthToken("");
+}
+
+async function getAuthToken() {
+  if (authTokenLoaded) return cachedAuthToken;
+  if (!authTokenLoadPromise) {
+    authTokenLoadPromise = AsyncStorage.getItem("erp_phase_school_auth_session")
+      .then((sessionStr) => {
+        const session = sessionStr ? JSON.parse(sessionStr) : null;
+        cachedAuthToken = session?.token || null;
+        authTokenLoaded = true;
+        return cachedAuthToken;
+      })
+      .catch((error) => {
+        console.error("Failed to fetch token", error);
+        cachedAuthToken = null;
+        authTokenLoaded = true;
+        return null;
+      })
+      .finally(() => {
+        authTokenLoadPromise = null;
+      });
   }
+  return authTokenLoadPromise;
+}
+
+export async function apiRequest(endpoint, options = {}) {
+  const token = await getAuthToken();
 
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers = {
@@ -116,6 +144,7 @@ export async function apiRequest(endpoint, options = {}) {
   // session and trigger auto-logout so the app returns to Login instead of
   // showing an "Authentication required" error.
   if (response.status === 401) {
+    clearAuthToken();
     try {
       await AsyncStorage.removeItem("erp_phase_school_auth_session");
     } catch {

@@ -227,9 +227,8 @@ function buildExamGroups(state, student) {
 }
 
 export default function ExaminationsScreen({ rows, user }) {
-  const [state, setState] = useState(() =>
-    rows ? normalizeState(rows) : EMPTY_STATE
-  );
+  const [fetchedState, setFetchedState] = useState(EMPTY_STATE);
+  const state = rows ? normalizeState(rows) : fetchedState;
   const [loading, setLoading] = useState(!rows);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -240,25 +239,24 @@ export default function ExaminationsScreen({ rows, user }) {
 
   const load = async ({ isRefresh = false } = {}) => {
     if (!shouldFetch) return;
-    isRefresh ? setRefreshing(true) : setLoading(true);
+    if (isRefresh) setRefreshing(true);
     setError("");
     try {
       const data = await apiRequest("/examinations/state");
-      setState(normalizeState(data));
+      setFetchedState(normalizeState(data));
     } catch (err) {
       setError(err.message || "Could not load examination records.");
     } finally {
-      isRefresh ? setRefreshing(false) : setLoading(false);
+      if (isRefresh) setRefreshing(false);
+      else setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (rows) {
-      setState(normalizeState(rows));
-      setLoading(false);
-      return;
+    if (!rows) {
+      const timeout = setTimeout(load, 0);
+      return () => clearTimeout(timeout);
     }
-    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
