@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { fetchDashboardSummary } from "../api/dashboardApi";
+import { fetchDashboardSummary, getCachedDashboardSummary } from "../api/dashboardApi";
 import { useAppActiveRefresh } from "./useAppActiveRefresh";
 
 export function useDashboardSummary() {
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedDashboardSummary();
+  const [summary, setSummary] = useState(cached?.data || null);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
   const [refreshToken, setRefreshToken] = useState(0);
 
@@ -16,8 +17,14 @@ export function useDashboardSummary() {
     let requestInFlight = false;
     let timer = null;
 
-    async function loadSummary() {
+    async function loadSummary({ force = true } = {}) {
       if (requestInFlight) return;
+      const currentCache = getCachedDashboardSummary();
+      if (!force && currentCache?.fresh) {
+        setSummary(currentCache.data);
+        setLoading(false);
+        return;
+      }
       requestInFlight = true;
       try {
         const data = await fetchDashboardSummary();
@@ -42,7 +49,7 @@ export function useDashboardSummary() {
       timer = null;
     };
 
-    loadSummary();
+    loadSummary({ force: !cached?.fresh });
     if (AppState.currentState === "active") startPolling();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -57,7 +64,7 @@ export function useDashboardSummary() {
       stopPolling();
       subscription.remove();
     };
-  }, [refreshToken]);
+  }, [cached?.fresh, refreshToken]);
 
   return { summary, loading, error };
 }

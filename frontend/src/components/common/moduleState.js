@@ -3,7 +3,7 @@ import { apiFetch } from './api';
 import { AUTH_STORAGE_KEY } from './auth';
 
 const moduleStateEventName = (namespace) => `era-phase-erp-module-state:${namespace}`;
-const CACHE_TTL_MS = 10_000;
+const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 50;
 const stateCache = new Map();
 const pendingLoads = new Map();

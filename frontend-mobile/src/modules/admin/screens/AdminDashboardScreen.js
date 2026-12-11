@@ -28,6 +28,19 @@ import { useAppActiveRefresh } from "../../../hooks/useAppActiveRefresh";
 
 const logo = require("../../../../assets/images/logo.png");
 const width = Dimensions.get("window").width;
+const DASHBOARD_DATA_CACHE_TTL_MS = 60 * 1000;
+let dashboardDataCache = null;
+let dashboardDataCacheUpdatedAt = 0;
+let dashboardDataRequest = null;
+let dashboardDataCacheKey = "";
+
+const getCachedDashboardData = (cacheKey) => {
+  if (!dashboardDataCache || dashboardDataCacheKey !== cacheKey) return null;
+  return {
+    data: dashboardDataCache,
+    fresh: Date.now() - dashboardDataCacheUpdatedAt < DASHBOARD_DATA_CACHE_TTL_MS,
+  };
+};
 
 export default function AdminDashboardScreen() {
   const { user, logout, openConnectedModule } = useAuth();
@@ -44,9 +57,22 @@ export default function AdminDashboardScreen() {
   const [dashboardErrors, setDashboardErrors] = useState([]);
   const todayDate = getTodayDateKey();
   const mountedRef = useRef(true);
+  const dashboardDataCacheKeyForUser = `${user?.role || ""}:${user?.username || ""}`;
 
   const loadDashboardData = useCallback(async () => {
-    const results = await Promise.allSettled([
+    const cached = getCachedDashboardData(dashboardDataCacheKeyForUser);
+    if (cached?.fresh) {
+      setSchoolBranding(cached.data.schoolBranding);
+      setDashboardCounts(cached.data.dashboardCounts);
+      setStaffAttendance(cached.data.staffAttendance);
+      setLeaveRequests(cached.data.leaveRequests);
+      setDashboardErrors(cached.data.dashboardErrors);
+      return;
+    }
+
+    if (dashboardDataRequest) return dashboardDataRequest;
+
+    dashboardDataRequest = Promise.allSettled([
       fetchModuleState("admin-school-branding"),
       fetchModuleState("admin-student-management-students"),
       fetchModuleState("admin-teacher-management-list"),
@@ -55,6 +81,8 @@ export default function AdminDashboardScreen() {
       apiRequest(`/attendance/staff-records?from=${todayDate}&to=${todayDate}`),
       apiRequest("/leave-requests?role=admin"),
     ]);
+    const results = await dashboardDataRequest;
+    dashboardDataRequest = null;
 
     if (!mountedRef.current) return;
 
@@ -89,7 +117,21 @@ export default function AdminDashboardScreen() {
     if (requests !== undefined) setLeaveRequests(Array.isArray(requests) ? requests : []);
 
     setDashboardErrors(errors);
-  }, [todayDate]);
+    dashboardDataCache = {
+      schoolBranding: branding,
+      dashboardCounts: {
+        students: countRecords(studentRecords),
+        teachers: countRecords(teacherRecords),
+        employees: countRecords(employeeRecords),
+        classes: countRecords(classRecords),
+      },
+      staffAttendance: Array.isArray(attendance?.staff) ? attendance.staff : [],
+      leaveRequests: Array.isArray(requests) ? requests : [],
+      dashboardErrors: errors,
+    };
+    dashboardDataCacheUpdatedAt = Date.now();
+    dashboardDataCacheKey = dashboardDataCacheKeyForUser;
+  }, [dashboardDataCacheKeyForUser, todayDate]);
 
   useEffect(() => {
     mountedRef.current = true;

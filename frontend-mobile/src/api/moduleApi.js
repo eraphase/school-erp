@@ -3,6 +3,9 @@ import { apiRequest } from "./apiClient";
 const moduleStateBatchQueue = new Set();
 const moduleStateBatchRequests = new Map();
 let moduleStateBatchTimer = null;
+const moduleStateCache = new Map();
+const moduleStateCacheUpdatedAt = new Map();
+const MODULE_STATE_CACHE_TTL_MS = 60 * 1000;
 
 const flushModuleStateBatch = async () => {
   moduleStateBatchTimer = null;
@@ -188,13 +191,21 @@ export async function markNotificationsRead(ids = []) {
 }
 
 export async function saveModuleState(namespace, value) {
-  return apiRequest(`/module-state/${encodeURIComponent(namespace)}`, {
+  const result = await apiRequest(`/module-state/${encodeURIComponent(namespace)}`, {
     method: "PUT",
     body: JSON.stringify({ value }),
   });
+  moduleStateCache.set(namespace, value);
+  moduleStateCacheUpdatedAt.set(namespace, Date.now());
+  return result;
 }
 
 export async function fetchModuleState(namespace) {
+  const cached = moduleStateCache.get(namespace);
+  if (cached !== undefined && Date.now() - (moduleStateCacheUpdatedAt.get(namespace) || 0) < MODULE_STATE_CACHE_TTL_MS) {
+    return cached;
+  }
+
   const existing = moduleStateBatchRequests.get(namespace);
   if (existing) return existing.promise;
 
@@ -213,7 +224,15 @@ export async function fetchModuleState(namespace) {
   if (moduleStateBatchTimer === null) {
     moduleStateBatchTimer = setTimeout(flushModuleStateBatch, 0);
   }
-  return promise;
+  const value = await promise;
+  moduleStateCache.set(namespace, value);
+  moduleStateCacheUpdatedAt.set(namespace, Date.now());
+  return value;
+}
+
+export function clearModuleStateCache() {
+  moduleStateCache.clear();
+  moduleStateCacheUpdatedAt.clear();
 }
 
 export async function createApplication(payload) {

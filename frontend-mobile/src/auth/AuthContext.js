@@ -4,6 +4,8 @@ import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { loginApi } from "../api/authApi";
 import { apiRequest, clearAuthToken, setAuthToken, setUnauthorizedHandler } from "../api/apiClient";
+import { clearDashboardSummaryCache } from "../api/dashboardApi";
+import { clearModuleStateCache } from "../api/moduleApi";
 import { getActiveStudentProfile, getTeacherProfile } from "../shared/profile";
 import {
   registerForPushNotifications,
@@ -66,6 +68,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearAuthToken();
+      clearDashboardSummaryCache();
+      clearModuleStateCache();
       AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
       try {
         disconnectRealtime();
@@ -342,6 +346,8 @@ export function AuthProvider({ children }) {
     }
     disconnectRealtime();
     try { globalThis.__eraPhaseUsersCache = null; } catch { /* noop */ }
+    clearDashboardSummaryCache();
+    clearModuleStateCache();
     setUser(null);
     setSelectedModule(null);
     setScreen("login");
