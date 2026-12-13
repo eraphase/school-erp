@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { CalendarDays, FileCheck2, GraduationCap, Printer, Search } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
 import { MASTER_NAMESPACES, normalizeStudentForDirectory } from '../../components/common/masterData';
@@ -61,6 +62,15 @@ const escapePrintText = (value) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character])
   );
 
+const CERTIFICATE_TEMPLATES = [
+  { id: 'classic', label: 'Classic', description: 'Traditional burgundy border' },
+  { id: 'royal', label: 'Royal', description: 'Formal navy and gold style' },
+  { id: 'emerald', label: 'Emerald', description: 'Clean green academic style' },
+  { id: 'rose', label: 'Rose', description: 'Elegant rose presentation' },
+  { id: 'midnight', label: 'Midnight', description: 'Premium dark-blue modern style' },
+  { id: 'minimal', label: 'Minimal', description: 'Simple and uncluttered' },
+];
+
 const CertificateField = ({ label, value, onChange, type = 'text', placeholder = '' }) => (
   <label className="flex flex-col gap-1.5 text-xs font-bold text-slate-600">
     <span>{label}</span>
@@ -74,7 +84,7 @@ const CertificateField = ({ label, value, onChange, type = 'text', placeholder =
   </label>
 );
 
-const CertificatePaper = ({ type, details, form, schoolName, schoolLogo }) => {
+const CertificatePaper = ({ type, template = 'classic', details, form, schoolName, schoolLogo }) => {
   const studentName = escapePrintText(details.name || '________________');
   const admissionNumber = escapePrintText(details.admissionNumber || '________________');
   const fatherName = escapePrintText(details.fatherName || '________________');
@@ -92,7 +102,7 @@ const CertificatePaper = ({ type, details, form, schoolName, schoolLogo }) => {
     const relation = isFemale ? 'Daughter of' : 'Son of';
     const salutation = isFemale ? 'Miss' : 'Mr';
     return (
-      <article className="certificate-print-area certificate-study-paper mx-auto w-full max-w-[297mm] border-2 border-[#6b2638] bg-white p-2 text-slate-900 shadow-xl sm:p-3">
+      <article className={`certificate-print-area certificate-study-paper certificate-template-${template} mx-auto w-full max-w-[297mm] border-2 border-[#6b2638] bg-white p-2 text-slate-900 shadow-xl sm:p-3`}>
         <header className="relative grid min-h-[32mm] grid-cols-[24mm_1fr_24mm] items-center border border-[#555] px-3 py-2 text-center">
           <img src={schoolLogo} alt="School logo" className="h-20 w-20 justify-self-center object-contain" />
           <div className="font-serif">
@@ -172,7 +182,7 @@ const CertificatePaper = ({ type, details, form, schoolName, schoolLogo }) => {
   ];
 
   return (
-    <article className="certificate-print-area certificate-transfer-paper mx-auto min-h-[297mm] w-full max-w-[210mm] bg-white p-3 text-slate-900 shadow-xl sm:p-4">
+    <article className={`certificate-print-area certificate-transfer-paper certificate-template-${template} mx-auto min-h-[297mm] w-full max-w-[210mm] bg-white p-3 text-slate-900 shadow-xl sm:p-4`}>
       <div className="certificate-transfer-frame flex min-h-[288mm] flex-col border-[3px] border-[#6b2638] p-4 sm:p-5">
         <header className="grid grid-cols-[19mm_1fr_28mm] items-center gap-2 border-b-2 border-[#6b2638] pb-3 text-center">
           <img src={schoolLogo} alt="School logo" className="h-[17mm] w-[17mm] object-contain" />
@@ -232,6 +242,8 @@ const StudentCertificate = ({ type }) => {
   const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [templateId, setTemplateId] = useState('classic');
   const [form, setForm] = useState({
     certificateNumber: '',
     issueDate: today(),
@@ -271,9 +283,13 @@ const StudentCertificate = ({ type }) => {
 
   const updateForm = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
-  const printCertificate = () => {
-    const certificate = certificateRef.current?.querySelector('.certificate-print-area');
-    if (!certificate) return;
+  const printCertificates = (studentIds) => {
+    const printStudents = studentIds?.length
+      ? directory.filter((student) => studentIds.includes(String(student.id)))
+      : selectedStudent
+        ? [selectedStudent]
+        : [];
+    if (!printStudents.length) return;
 
     const printWindow = window.open('', '_blank', 'width=1200,height=850');
     if (!printWindow) {
@@ -292,7 +308,7 @@ const StudentCertificate = ({ type }) => {
       <style>
         @page { size: A4 ${printPaper.orientation}; margin: ${printPaper.margin}; }
         html, body { margin: 0; padding: 0; background: #fff; }
-        body { display: flex; justify-content: center; align-items: flex-start; }
+        body { display: flex; flex-direction: column; align-items: center; }
         .certificate-print-area {
           box-sizing: border-box !important;
           position: static !important;
@@ -311,15 +327,10 @@ const StudentCertificate = ({ type }) => {
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        .certificate-study-paper {
-          left: auto !important;
-          transform: none !important;
-        }
-        .certificate-study-paper > header {
-          min-height: 34mm !important;
-          grid-template-columns: 25mm minmax(0, 1fr) 30mm !important;
-          padding: 3mm !important;
-        }
+        .certificate-print-page { break-after: page; page-break-after: always; }
+        .certificate-print-page:last-child { break-after: auto; page-break-after: auto; }
+        .certificate-study-paper { left: auto !important; transform: none !important; }
+        .certificate-study-paper > header { min-height: 34mm !important; grid-template-columns: 25mm minmax(0, 1fr) 30mm !important; padding: 3mm !important; }
         .certificate-study-paper > header img { width: 22mm !important; height: 22mm !important; }
         .certificate-study-paper > header h1 { font-size: 16pt !important; }
         .certificate-study-paper > header p { font-size: 8pt !important; line-height: 1.3 !important; }
@@ -334,8 +345,21 @@ const StudentCertificate = ({ type }) => {
         .certificate-transfer-paper footer { padding-top: 18mm !important; }
       </style>`;
 
+    const certificatesMarkup = printStudents.map((student) =>
+      `<div class="certificate-print-page">${renderToStaticMarkup(
+        <CertificatePaper
+          type={type}
+          template={templateId}
+          details={getStudentDetails(student)}
+          form={form}
+          schoolName={schoolName}
+          schoolLogo={currentSchoolLogo}
+        />
+      )}</div>`
+    ).join('');
+
     printWindow.document.open();
-    printWindow.document.write(`<!doctype html><html><head><base href="${document.baseURI}">${pageStyles}${printStyles}</head><body>${certificate.outerHTML}<script>window.addEventListener('load', async () => { if (document.fonts) await document.fonts.ready; window.focus(); window.print(); });</script></body></html>`);
+    printWindow.document.write(`<!doctype html><html><head><base href="${document.baseURI}">${pageStyles}${printStyles}</head><body>${certificatesMarkup}<script>window.addEventListener('load', async () => { if (document.fonts) await document.fonts.ready; window.focus(); window.print(); });</script></body></html>`);
     printWindow.document.close();
   };
 
@@ -351,6 +375,16 @@ const StudentCertificate = ({ type }) => {
         .certificate-study-value { display: inline-block; min-width: 150px; max-width: 100%; overflow-wrap: anywhere; border-bottom: 1px dotted #555; padding: 0 6px; font-style: normal; font-weight: 700; }
         .certificate-study-content { position: relative; }
         .certificate-student-mark { position: absolute; top: 5mm; right: 8mm; width: 22mm; height: 22mm; }
+        .certificate-template-royal { border-color: #17324d !important; background: linear-gradient(135deg, #fff 0%, #fbf7e8 100%) !important; }
+        .certificate-template-royal header { border-color: #b88a44 !important; }
+        .certificate-template-emerald { border-color: #166534 !important; background: linear-gradient(145deg, #fff 0%, #f0fdf4 100%) !important; }
+        .certificate-template-emerald header { border-color: #166534 !important; }
+        .certificate-template-rose { border-color: #9d174d !important; background: linear-gradient(145deg, #fff 0%, #fff1f2 100%) !important; }
+        .certificate-template-rose header { border-color: #be185d !important; }
+        .certificate-template-midnight { border-color: #172554 !important; background: linear-gradient(145deg, #fff 0%, #eff6ff 100%) !important; box-shadow: 0 12px 35px rgba(30, 58, 138, 0.16) !important; }
+        .certificate-template-midnight header { border-color: #1e3a8a !important; }
+        .certificate-template-minimal { border: 1px solid #64748b !important; background: #fff !important; box-shadow: 0 8px 25px rgba(15, 23, 42, 0.08) !important; }
+        .certificate-template-minimal header { border-width: 1px !important; border-color: #94a3b8 !important; }
         @page {
           size: A4 ${type === 'study' ? 'landscape' : 'portrait'};
           margin: ${type === 'study' ? '5mm' : '8mm'};
@@ -450,6 +484,37 @@ const StudentCertificate = ({ type }) => {
         </div>
       </section>
 
+      <section className="no-print glass-card rounded-3xl p-5 sm:p-6">
+        <div className="mb-4">
+          <h2 className="text-sm font-black uppercase tracking-wider">Certificate template</h2>
+          <p className="mt-1 text-xs font-semibold text-slate-500">Choose one professional layout for preview and printing.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {CERTIFICATE_TEMPLATES.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              onClick={() => setTemplateId(template.id)}
+              className={`rounded-2xl border p-3 text-left transition ${
+                templateId === template.id
+                  ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100'
+                  : 'border-white/80 bg-white/60 hover:border-indigo-300'
+              }`}
+            >
+              <span className={`mx-auto mb-2 block h-16 rounded-lg border-2 bg-white ${
+                template.id === 'royal' ? 'border-[#17324d]' :
+                template.id === 'emerald' ? 'border-emerald-700' :
+                template.id === 'rose' ? 'border-pink-700' :
+                template.id === 'midnight' ? 'border-blue-950' :
+                template.id === 'minimal' ? 'border-slate-400' : 'border-[#6b2638]'
+              }`} />
+              <span className="block text-xs font-black text-slate-800">{template.label}</span>
+              <span className="mt-1 block text-[10px] font-semibold leading-4 text-slate-500">{template.description}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="no-print grid gap-5 xl:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.2fr)]">
         <section className="glass-card rounded-3xl p-5">
           <h2 className="mb-4 text-sm font-black uppercase tracking-wider">Student</h2>
@@ -477,6 +542,51 @@ const StudentCertificate = ({ type }) => {
               </option>
             ))}
           </select>
+          <div className="mt-4">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h3 className="text-xs font-black text-slate-700">Multiple students</h3>
+              {filteredStudents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const visibleIds = filteredStudents.map((student) => String(student.id));
+                    const allVisibleSelected = visibleIds.every((id) => selectedIds.includes(id));
+                    setSelectedIds(allVisibleSelected
+                      ? selectedIds.filter((id) => !visibleIds.includes(id))
+                      : [...new Set([...selectedIds, ...visibleIds])]);
+                  }}
+                  className="text-[11px] font-black text-indigo-700"
+                >
+                  {filteredStudents.every((student) => selectedIds.includes(String(student.id)))
+                    ? 'Clear filtered'
+                    : 'Select all filtered'}
+                </button>
+              )}
+            </div>
+            <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-white/80 bg-white/50 p-2">
+              {filteredStudents.map((student) => {
+                const id = String(student.id);
+                return (
+                  <label key={id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(id)}
+                      onChange={(event) => setSelectedIds((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, id])]
+                          : current.filter((selectedIdValue) => selectedIdValue !== id)
+                      )}
+                      className="h-3.5 w-3.5 accent-indigo-600"
+                    />
+                    <span className="truncate">{student.displayName} · {student.admissionNumber || student.id}</span>
+                  </label>
+                );
+              })}
+              {!filteredStudents.length && (
+                <p className="px-2 py-3 text-xs font-semibold text-slate-500">No matching students.</p>
+              )}
+            </div>
+          </div>
           {studentMeta.error && <p role="alert" className="mt-3 text-xs font-semibold text-red-700">{studentMeta.error}</p>}
           {!studentMeta.isLoading && !directory.length && (
             <p className="mt-3 text-xs font-semibold text-amber-700">No student records are available in this session.</p>
@@ -510,15 +620,26 @@ const StudentCertificate = ({ type }) => {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={printCertificate}
-            disabled={!selectedStudent}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl btn-primary px-5 py-3 text-xs font-black disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Printer className="h-4 w-4" />
-            Print / Save as PDF
-          </button>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => printCertificates()}
+              disabled={!selectedStudent}
+              className="inline-flex items-center gap-2 rounded-xl btn-primary px-5 py-3 text-xs font-black disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-4 w-4" />
+              Print selected student
+            </button>
+            <button
+              type="button"
+              onClick={() => printCertificates(selectedIds)}
+              disabled={!selectedIds.length}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-3 text-xs font-black text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-4 w-4" />
+              Print {selectedIds.length || ''} students
+            </button>
+          </div>
         </section>
       </div>
 
@@ -526,6 +647,7 @@ const StudentCertificate = ({ type }) => {
         <div ref={certificateRef}>
           <CertificatePaper
             type={type}
+            template={templateId}
             details={details}
             form={form}
             schoolName={schoolName}

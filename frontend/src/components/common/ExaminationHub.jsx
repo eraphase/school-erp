@@ -1830,6 +1830,7 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
   const [maxMarks, setMaxMarks] = useState(100);
   const [rows, setRows] = useState([]);
   const [isSendingReports, setIsSendingReports] = useState(false);
+  const [reportScope, setReportScope] = useState('selected');
 
   const selectedExam = state.exams.find((exam) => exam.id === examId) || state.exams[0];
   const boardFinalSelected = isBoardFinalExam(state, selectedExam, className);
@@ -1936,8 +1937,8 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
     }
     printReportCardsForClass({
       students: getStudentsForClass(className),
-      exams: [selectedExam],
-      examId: selectedExam.id,
+      exams: reportScope === 'final' ? state.exams : [selectedExam],
+      examId: reportScope === 'final' ? undefined : selectedExam.id,
       marks: state.marks,
       className,
       gradeScale: state.gradeScale || DEFAULT_GRADE_SCALE,
@@ -2135,13 +2136,24 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
             </div>
           )}
           {roleCanManageReportCards(role) && (
-            <button
-              type="button"
-              onClick={printReports}
-              className="rounded-full border border-white/70 bg-white px-4 py-2 text-xs font-black flex items-center gap-2"
-            >
-              <Printer className="w-4 h-4" /> Print Report Cards
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={reportScope}
+                onChange={(event) => setReportScope(event.target.value)}
+                className="rounded-full border border-white/70 bg-white px-3 py-2 text-xs font-black outline-none"
+                aria-label="Report card scope"
+              >
+                <option value="selected">Selected exam only</option>
+                <option value="final">Final report — all exams</option>
+              </select>
+              <button
+                type="button"
+                onClick={printReports}
+                className="rounded-full border border-white/70 bg-white px-4 py-2 text-xs font-black flex items-center gap-2"
+              >
+                <Printer className="w-4 h-4" /> Print Report Cards
+              </button>
+            </div>
           )}
         </div>
 
@@ -2416,6 +2428,7 @@ const StudentExamView = ({ state, session, schoolInfo }) => {
     [state.exams, student.className]
   );
   const [reportOptionKey, setReportOptionKey] = useState('');
+  const [reportScope, setReportScope] = useState('selected');
 
   useEffect(() => {
     const availableOptions = reportOptions.length ? reportOptions : [fallbackOption];
@@ -2448,8 +2461,12 @@ const StudentExamView = ({ state, session, schoolInfo }) => {
     );
     printReportCard({
       student: reportStudent,
-      exams: selectedExam ? [selectedExam] : [],
-      examId: selectedExam?.id,
+      exams: reportScope === 'final'
+        ? state.exams
+        : selectedExam
+          ? [selectedExam]
+          : [],
+      examId: reportScope === 'final' ? undefined : selectedExam?.id,
       marks: state.marks,
       className: selectedOption.className,
       gradeScale: state.gradeScale || DEFAULT_GRADE_SCALE,
@@ -2513,6 +2530,15 @@ const StudentExamView = ({ state, session, schoolInfo }) => {
                   No report cards
                 </option>
               )}
+            </select>
+            <select
+              value={reportScope}
+              onChange={(event) => setReportScope(event.target.value)}
+              className="rounded-2xl border border-white/70 bg-white/60 px-3 py-2 text-xs font-black outline-none"
+              aria-label="Report card scope"
+            >
+              <option value="selected">Selected exam only</option>
+              <option value="final">Final report — all exams</option>
             </select>
             <button
               type="button"
