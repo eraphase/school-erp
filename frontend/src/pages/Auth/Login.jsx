@@ -857,15 +857,6 @@ const Login = ({ onLoginSuccess }) => {
           </>
           )}
 
-          {!isDesktopBuild && !activationToken && (
-            <div className="text-center text-xs font-semibold text-slate-500">
-              New school?{' '}
-              <Link to="/create-account" className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline">
-                Create an account
-              </Link>
-            </div>
-          )}
-
           {/* POLICY TERMS FOOTER */}
           <p className="text-[11px] text-slate-400 text-center lg:text-left leading-relaxed font-medium">
             By accessing this hub, you agree to our{' '}
