@@ -235,7 +235,7 @@ function SubscriptionTemplates() {
               )}
               {step === 3 && (
                 <div className="space-y-5">
-                  <p className="text-sm text-slate-500">Check the sidebar pages that should be locked for each role. Unchecked pages remain available.</p>
+                  <p className="text-sm text-slate-500">Page locks are optional. Check pages to lock them for a role; leave all pages unchecked to keep every listed page available.</p>
                   {selectedRoles.map((role) => (
                     <section key={role} className="rounded-2xl border border-slate-200 p-4">
                       <h3 className="mb-3 font-bold capitalize text-slate-900">{role} sidebar pages</h3>

@@ -282,13 +282,11 @@ router.post('/templates', async (request, response, next) => {
   const validRoleLockedPages = !hasPageLocks || (
     Array.isArray(requestedRoles) &&
     isPlainObject(requestedRoleLockedPages) &&
-    Object.keys(requestedRoleLockedPages).length === requestedRoles.length &&
-    requestedRoles.every((role) => Array.isArray(requestedRoleLockedPages[role])) &&
     Object.keys(requestedRoleLockedPages).every((role) => requestedRoles.includes(role)) &&
-    requestedRoles.every((role) => {
+    Object.entries(requestedRoleLockedPages).every(([role, selectedPages]) => {
       const validPages = new Set(getRoleSidebarPages(role));
-      const selectedPages = requestedRoleLockedPages[role];
-      return selectedPages.length <= validPages.size &&
+      return Array.isArray(selectedPages) &&
+        selectedPages.length <= validPages.size &&
         selectedPages.every((page) => typeof page === 'string' && validPages.has(page));
     })
   );
@@ -305,14 +303,14 @@ router.post('/templates', async (request, response, next) => {
     !validRoleLockedPages ||
     !validLegacyModules
   ) {
-    response.status(400).json({ message: 'Provide a name, required admin role, and valid page locks for each selected role.' });
+    response.status(400).json({ message: 'Provide a name, required admin role, and valid role settings. Page locks are optional.' });
     return;
   }
 
   const allowedRoles = SUBSCRIPTION_ROLES.filter((role) => requestedRoles.includes(role));
   const roleLockedPages = Object.fromEntries(allowedRoles.map((role) => [
     role,
-    hasPageLocks ? [...new Set(requestedRoleLockedPages[role])] : [],
+    hasPageLocks ? [...new Set(requestedRoleLockedPages[role] || [])] : [],
   ]));
   let roleModules = {};
   if (hasPageLocks) {
