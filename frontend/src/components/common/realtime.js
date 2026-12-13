@@ -10,7 +10,7 @@ export const getRealtimeSocket = () => {
 
   realtimeSocket = io(API_ORIGIN || window.location.origin, {
     path: '/socket.io',
-    addTrailingSlash: false,
+    addTrailingSlash: true,
     transports: import.meta.env.PROD ? ['polling'] : ['websocket', 'polling'],
     withCredentials: true,
     timeout: 20000,
