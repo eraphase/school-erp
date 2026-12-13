@@ -226,6 +226,8 @@ const Settings = ({ onLogout } = {}) => {
   // Password Fields State Manager
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [showPass, setShowPass] = useState({ current: false, new: false, confirm: false });
+  const [passwordFeedback, setPasswordFeedback] = useState({ type: '', text: '' });
+  const [savingPassword, setSavingPassword] = useState(false);
 
   // Customized Added System Configuration States
   const [twoFactor, setTwoFactor] = useState(true);
@@ -302,14 +304,44 @@ const Settings = ({ onLogout } = {}) => {
     }
   };
 
-  const handlePasswordSubmit = (e) => {
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      alert("New password and confirmation do not match.");
+    setPasswordFeedback({ type: '', text: '' });
+
+    if (!passwordForm.currentPassword) {
+      setPasswordFeedback({ type: 'error', text: 'Current password is required.' });
       return;
     }
-    alert("Password updated successfully.");
-    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    if (passwordForm.newPassword.length < 6) {
+      setPasswordFeedback({ type: 'error', text: 'New password must contain at least 6 characters.' });
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordFeedback({ type: 'error', text: 'New password and confirmation do not match.' });
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await apiFetch('/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+          confirmPassword: passwordForm.confirmPassword,
+        }),
+      });
+      setPasswordFeedback({ type: 'success', text: 'Password changed successfully.' });
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (error) {
+      setPasswordFeedback({
+        type: 'error',
+        text: error?.message || 'Unable to change password right now.',
+      });
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   return (
@@ -609,13 +641,27 @@ const Settings = ({ onLogout } = {}) => {
                 </div>
               </div>
 
+              {passwordFeedback.text && (
+                <div
+                  role="status"
+                  className={`px-3 py-2.5 rounded-xl border ${
+                    passwordFeedback.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                      : 'bg-rose-50 text-rose-700 border-rose-100'
+                  }`}
+                >
+                  {passwordFeedback.text}
+                </div>
+              )}
+
               {/* Action Update Trigger */}
               <div className="pt-2">
                 <button 
                   type="submit" 
-                  className="w-full py-3 btn-primary rounded-xl font-black text-[11px] uppercase tracking-wider "
+                  disabled={savingPassword}
+                  className="w-full py-3 btn-primary rounded-xl font-black text-[11px] uppercase tracking-wider disabled:opacity-50"
                 >
-                  Update Password
+                  {savingPassword ? 'Saving...' : 'Update Password'}
                 </button>
               </div>
 
