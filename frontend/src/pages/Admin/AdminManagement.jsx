@@ -146,7 +146,7 @@ const AdminManagement = ({ session }) => {
             <h1 className="text-xl font-black">Admin Management</h1>
           </div>
           <p className="mt-1 text-xs font-semibold text-slate-500">
-            Add admin accounts here. General user controls stay in Users Management.
+            Add admin accounts here. General user controls stay in User Management Desk.
           </p>
         </div>
         <button

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../lib/api.js';
+import ModulePlanning from './ModulePlanning.jsx';
 
 const roleOptions = [
   { id: 'admin', label: 'Admin' },
@@ -12,6 +13,12 @@ const roleOptions = [
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-800 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100';
 const buttonClass = 'rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50';
 const errorClass = 'rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800';
+const modulePagesForRole = (module, role, pagesByRole) => {
+  const configured = module.rolePageIds?.[role];
+  if (Array.isArray(configured)) return configured;
+  const sidebarPages = pagesByRole[role] || [];
+  return (module.pageIds || []).filter((page) => sidebarPages.includes(page));
+};
 
 function PageHeading({ eyebrow, title, description, children }) {
   return (
@@ -26,7 +33,7 @@ function PageHeading({ eyebrow, title, description, children }) {
   );
 }
 
-function SubscriptionTemplates() {
+function SubscriptionTemplates({ permissions = [] }) {
   const [templates, setTemplates] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isPagesLoading, setIsPagesLoading] = useState(false);
@@ -37,15 +44,27 @@ function SubscriptionTemplates() {
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [selectedRoles, setSelectedRoles] = useState(['admin']);
+  const [modules, setModules] = useState([]);
   const [pagesByRole, setPagesByRole] = useState({});
-  const [roleLockedPages, setRoleLockedPages] = useState({ admin: [] });
+  const [roleModules, setRoleModules] = useState({ admin: [] });
+  const [isDefault, setIsDefault] = useState(false);
+  const [employeeRoleLimitDraft, setEmployeeRoleLimitDraft] = useState('');
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [deletingTemplateId, setDeletingTemplateId] = useState('');
+  const canCreate = permissions.includes('plans_products.plans.create');
+  const canEdit = permissions.includes('plans_products.plans.edit');
+  const canArchive = permissions.includes('plans_products.plans.archive');
 
   async function loadTemplates() {
     setError('');
     setIsLoading(true);
     try {
-      const templateResult = await apiRequest('/api/billing/templates');
+      const [templateResult, moduleResult] = await Promise.all([
+        apiRequest('/api/billing/templates'),
+        apiRequest('/api/billing/modules'),
+      ]);
       setTemplates(Array.isArray(templateResult.templates) ? templateResult.templates : []);
+      setModules(Array.isArray(moduleResult.modules) ? moduleResult.modules : []);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -59,10 +78,31 @@ function SubscriptionTemplates() {
     setStep(1);
     setName('');
     setSelectedRoles(['admin']);
-    setPagesByRole({});
-    setRoleLockedPages({ admin: [] });
+    setRoleModules({ admin: [] });
+    setIsDefault(!templates.some((template) => template.isDefault));
+    setEmployeeRoleLimitDraft('');
+    setEditingTemplate(null);
     setError('');
     setNotice('');
+  }
+
+  function editTemplate(template) {
+    const templateRoles = Array.isArray(template.allowedRoles) ? template.allowedRoles : ['admin'];
+    resetWizard();
+    setEditingTemplate(template);
+    setName(template.name);
+    setSelectedRoles(templateRoles);
+    setRoleModules(Object.fromEntries(templateRoles.map((role) => [
+      role,
+      [...new Set(template.roleModules?.[role] || [])],
+    ])));
+    setIsDefault(template.isDefault === true);
+    setEmployeeRoleLimitDraft(template.employeeRoleLimit != null
+      ? String(template.employeeRoleLimit)
+      : template.allowedEmployeeDesignations?.length
+        ? String(template.allowedEmployeeDesignations.length)
+        : '');
+    setIsOpen(true);
   }
 
   function toggleRole(role) {
@@ -71,7 +111,7 @@ function SubscriptionTemplates() {
     setSelectedRoles((current) => removing
       ? current.filter((item) => item !== role)
       : [...current, role]);
-    setRoleLockedPages((current) => {
+    setRoleModules((current) => {
       if (!removing) return { ...current, [role]: current[role] || [] };
       const next = { ...current };
       delete next[role];
@@ -79,32 +119,35 @@ function SubscriptionTemplates() {
     });
   }
 
-  function togglePageLock(role, pageId) {
-    setRoleLockedPages((current) => {
-      const lockedPages = current[role] || [];
+  function toggleModule(role, moduleId) {
+    setRoleModules((current) => {
+      const selectedModules = current[role] || [];
       return {
         ...current,
-        [role]: lockedPages.includes(pageId)
-          ? lockedPages.filter((item) => item !== pageId)
-          : [...lockedPages, pageId],
+        [role]: selectedModules.includes(moduleId)
+          ? selectedModules.filter((item) => item !== moduleId)
+          : [...selectedModules, moduleId],
       };
     });
   }
 
-  async function loadRolePages() {
+  async function loadRoleModules() {
     setError('');
     setIsPagesLoading(true);
     try {
       const query = new URLSearchParams({ roles: selectedRoles.join(',') });
-      const result = await apiRequest(`/api/billing/pages?${query.toString()}`);
-      const nextPagesByRole = result.pagesByRole;
-      if (!nextPagesByRole || selectedRoles.some((role) => !Array.isArray(nextPagesByRole[role]))) {
-        throw new Error('The sidebar page list could not be loaded for every selected role.');
-      }
-      setPagesByRole(nextPagesByRole);
-      setRoleLockedPages((current) => Object.fromEntries(
-        selectedRoles.map((role) => [role, current[role] || []])
-      ));
+      const [result, pageResult] = await Promise.all([
+        apiRequest('/api/billing/modules'),
+        apiRequest(`/api/billing/pages?${query.toString()}`),
+      ]);
+      const availableModules = Array.isArray(result.modules) ? result.modules : [];
+      setModules(availableModules);
+      setPagesByRole(pageResult.pagesByRole || {});
+      setRoleModules((current) => Object.fromEntries(selectedRoles.map((role) => [
+        role,
+        [...new Set(current[role] || [])]
+          .filter((id) => availableModules.some((module) => module.id === id)),
+      ])));
       setStep(3);
     } catch (requestError) {
       setError(requestError.message);
@@ -113,19 +156,38 @@ function SubscriptionTemplates() {
     }
   }
 
-  async function createTemplate(event) {
+  async function saveTemplate(event) {
     event.preventDefault();
     setIsSaving(true);
     setError('');
     setNotice('');
+    const employeeRoleLimit = Number(employeeRoleLimitDraft);
+    if (selectedRoles.includes('employee') && (
+      !Number.isInteger(employeeRoleLimit) ||
+      employeeRoleLimit < 1 ||
+      employeeRoleLimit > 50
+    )) {
+      setError('Set a maximum of 1 to 50 employee roles.');
+      setIsSaving(false);
+      return;
+    }
     try {
-      await apiRequest('/api/billing/templates', {
-        method: 'POST',
-        body: JSON.stringify({ name: name.trim(), allowedRoles: selectedRoles, roleLockedPages }),
+      const isEditing = Boolean(editingTemplate);
+      await apiRequest(isEditing
+        ? `/api/billing/templates/${encodeURIComponent(editingTemplate.id)}`
+        : '/api/billing/templates', {
+        method: isEditing ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          name: name.trim(),
+          allowedRoles: selectedRoles,
+          roleModules,
+          isDefault,
+          ...(selectedRoles.includes('employee') ? { employeeRoleLimit } : {}),
+        }),
       });
-      setNotice('Subscription template created.');
       setIsOpen(false);
       resetWizard();
+      setNotice(isEditing ? 'Subscription template updated.' : 'Subscription template created.');
       await loadTemplates();
     } catch (requestError) {
       setError(requestError.message);
@@ -134,16 +196,36 @@ function SubscriptionTemplates() {
     }
   }
 
+  async function archiveTemplate(template) {
+    if (!window.confirm(`Delete "${template.name}"? Existing school subscriptions will remain unchanged.`)) return;
+    setDeletingTemplateId(template.id);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/billing/templates/${encodeURIComponent(template.id)}`, {
+        method: 'DELETE',
+      });
+      setNotice(`"${template.name}" was deleted from active templates.`);
+      await loadTemplates();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setDeletingTemplateId('');
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-7xl space-y-7">
       <PageHeading
         eyebrow="Subscription Desk"
         title="Subscription creation"
-        description="Build role-based subscription templates by choosing which sidebar pages each included role can access."
+        description="Build subscriptions by selecting the modules configured in Module Planning for each included portal role."
       >
-        <button className={buttonClass} onClick={() => { resetWizard(); setIsOpen(true); }} type="button">
-          Create new subscription
-        </button>
+        {canCreate && (
+          <button className={buttonClass} onClick={() => { resetWizard(); setIsOpen(true); }} type="button">
+            Create new subscription
+          </button>
+        )}
       </PageHeading>
       {error && <p className={errorClass} role="alert">{error}</p>}
       {notice && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800" role="status">{notice}</p>}
@@ -154,9 +236,35 @@ function SubscriptionTemplates() {
           {templates.map((template) => (
             <article key={template.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900">{template.name}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-slate-900">{template.name}</h2>
+                  {template.isDefault && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">Default</span>}
+                </div>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700">Active</span>
               </div>
+              {(canEdit || canArchive) && (
+                <div className="mt-3 flex gap-2">
+                  {canEdit && (
+                    <button
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      onClick={() => editTemplate(template)}
+                      type="button"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {canArchive && (
+                    <button
+                      className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      disabled={deletingTemplateId === template.id || template.isDefault}
+                      onClick={() => void archiveTemplate(template)}
+                      type="button"
+                    >
+                      {deletingTemplateId === template.id ? 'Deleting…' : 'Delete'}
+                    </button>
+                  )}
+                </div>
+              )}
               <p className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-400">Included roles</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {template.allowedRoles.map((role) => (
@@ -168,14 +276,33 @@ function SubscriptionTemplates() {
               <div className="mt-5 space-y-3">
                 {template.allowedRoles.map((role) => (
                   <div key={role} className="border-t border-slate-100 pt-3">
-                    <p className="text-xs font-bold capitalize text-slate-700">{role} locked pages</p>
+                    <p className="text-xs font-bold capitalize text-slate-700">{role} modules</p>
                     <p className="mt-1 text-xs leading-5 text-slate-500">
-                      {(template.roleLockedPages?.[role] || []).length
-                        ? template.roleLockedPages[role].join(', ')
-                        : 'No pages locked'}
+                      {(template.roleModules?.[role] || [])
+                        .map((id) => modules.find((module) => module.id === id)?.name || id)
+                        .join(', ') || 'Core pages only'}
                     </p>
                   </div>
                 ))}
+                {template.isDefault && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="text-xs font-bold text-slate-700">Default subscription</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">It stays available; select another subscription as default before replacing or deleting it.</p>
+                  </div>
+                )}
+                {template.allowedRoles.includes('employee') && template.employeeRoleLimit != null && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="text-xs font-bold text-slate-700">Maximum employee roles</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">{template.employeeRoleLimit}</p>
+                  </div>
+                )}
+                {template.allowedRoles.includes('employee') && template.employeeRoleLimit == null &&
+                  template.allowedEmployeeDesignations?.length > 0 && (
+                    <div className="border-t border-slate-100 pt-3">
+                      <p className="text-xs font-bold text-slate-700">Legacy allowed employee designations</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">{template.allowedEmployeeDesignations.join(', ')}</p>
+                    </div>
+                  )}
               </div>
             </article>
           ))}
@@ -183,7 +310,7 @@ function SubscriptionTemplates() {
       ) : (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <h2 className="font-bold text-slate-800">No subscription templates yet</h2>
-          <p className="mt-1 text-sm text-slate-500">Create a template to decide which roles and sidebar pages a school receives.</p>
+          <p className="mt-1 text-sm text-slate-500">Create a subscription to choose which configured modules each portal role receives.</p>
         </div>
       )}
 
@@ -192,19 +319,21 @@ function SubscriptionTemplates() {
           <form
             aria-labelledby="subscription-wizard-title"
             className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
-            onSubmit={createTemplate}
+            onSubmit={saveTemplate}
             role="dialog"
           >
             <div className="border-b border-slate-100 px-6 py-5 sm:px-8">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Step {step} of 4</p>
-                  <h2 className="mt-1 text-xl font-extrabold text-slate-950" id="subscription-wizard-title">Create subscription template</h2>
+                  <h2 className="mt-1 text-xl font-extrabold text-slate-950" id="subscription-wizard-title">
+                    {editingTemplate ? 'Edit subscription template' : 'Create subscription template'}
+                  </h2>
                 </div>
                 <button aria-label="Close wizard" className="rounded-lg px-3 py-1 text-xl text-slate-400 hover:bg-slate-100" onClick={() => setIsOpen(false)} type="button">×</button>
               </div>
               <div className="mt-4 grid grid-cols-4 gap-2">
-                {['Name', 'Roles', 'Pages', 'Review'].map((label, index) => (
+                {['Name', 'Roles', 'Modules', 'Review'].map((label, index) => (
                   <div key={label}>
                     <div className={`h-1.5 rounded-full ${index < step ? 'bg-slate-900' : 'bg-slate-100'}`} />
                     <p className={`mt-2 text-[10px] font-bold uppercase tracking-wide ${index + 1 === step ? 'text-slate-900' : 'text-slate-400'}`}>{label}</p>
@@ -215,10 +344,26 @@ function SubscriptionTemplates() {
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8">
               {error && <p className={`${errorClass} mb-4`} role="alert">{error}</p>}
               {step === 1 && (
-                <label className="block space-y-2">
-                  <span className="text-sm font-bold text-slate-700">Subscription name</span>
-                  <input autoFocus className={inputClass} maxLength={120} minLength={2} onChange={(event) => setName(event.target.value)} placeholder="e.g. Standard School" required value={name} />
-                </label>
+                <div className="space-y-5">
+                  <label className="block space-y-2">
+                    <span className="text-sm font-bold text-slate-700">Subscription name</span>
+                    <input autoFocus className={inputClass} maxLength={120} minLength={2} onChange={(event) => setName(event.target.value)} placeholder="e.g. Standard School" required value={name} />
+                  </label>
+                  <label className={`flex items-start gap-3 rounded-xl border p-4 ${isDefault ? 'border-amber-300 bg-amber-50' : 'border-slate-200'}`}>
+                    <input
+                      checked={isDefault}
+                      disabled={editingTemplate?.isDefault}
+                      onChange={(event) => setIsDefault(event.target.checked)}
+                      type="checkbox"
+                    />
+                    <span>
+                      <span className="block text-sm font-bold text-slate-800">Keep this as the default subscription</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500">
+                        Only one subscription can be default. The first subscription becomes default automatically, and the current default cannot be removed without selecting a replacement.
+                      </span>
+                    </span>
+                  </label>
+                </div>
               )}
               {step === 2 && (
                 <div>
@@ -231,29 +376,55 @@ function SubscriptionTemplates() {
                       </label>
                     ))}
                   </div>
+                  {selectedRoles.includes('employee') && (
+                    <label className="mt-5 block space-y-2">
+                      <span className="text-sm font-bold text-slate-700">Maximum employee roles for this subscription</span>
+                      <input
+                        className={inputClass}
+                        type="number"
+                        min="1"
+                        max="50"
+                        step="1"
+                        onChange={(event) => setEmployeeRoleLimitDraft(event.target.value)}
+                        placeholder="e.g. 5"
+                        required
+                        value={employeeRoleLimitDraft}
+                      />
+                      <span className="block text-xs leading-5 text-slate-500">
+                        The school can create up to this many employee roles/designations in its portal, and choose their names.
+                      </span>
+                    </label>
+                  )}
                 </div>
               )}
               {step === 3 && (
                 <div className="space-y-5">
-                  <p className="text-sm text-slate-500">Page locks are optional. Check pages to lock them for a role; leave all pages unchecked to keep every listed page available.</p>
+                  <p className="text-sm text-slate-500">Choose the modules this subscription provides to each selected role. Core account pages remain available independently.</p>
                   {selectedRoles.map((role) => (
                     <section key={role} className="rounded-2xl border border-slate-200 p-4">
-                      <h3 className="mb-3 font-bold capitalize text-slate-900">{role} sidebar pages</h3>
+                      <h3 className="mb-3 font-bold capitalize text-slate-900">{role} modules</h3>
                       {isPagesLoading ? (
-                        <p className="text-sm text-slate-500">Loading sidebar pages…</p>
+                        <p className="text-sm text-slate-500">Loading configured modules…</p>
                       ) : (
                         <div className="grid gap-2 sm:grid-cols-2">
-                          {(pagesByRole[role] || []).map((pageId) => (
-                            <label key={pageId} className="flex cursor-pointer items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-                              <input
-                                checked={(roleLockedPages[role] || []).includes(pageId)}
-                                onChange={() => togglePageLock(role, pageId)}
-                                type="checkbox"
-                              />
-                              <span className="font-semibold text-slate-800">{pageId}</span>
-                              <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-amber-700">Lock</span>
-                            </label>
-                          ))}
+                          {modules.filter((module) => module.id !== 'default').map((module) => {
+                            const pageIds = modulePagesForRole(module, role, pagesByRole);
+                            const isSelected = (roleModules[role] || []).includes(module.id);
+                            return (
+                              <label
+                                key={module.id}
+                                className={`rounded-xl border p-3 ${pageIds.length ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'} ${isSelected ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+                              >
+                                <span className="flex items-start gap-2">
+                                  <input checked={isSelected} disabled={!pageIds.length} onChange={() => toggleModule(role, module.id)} type="checkbox" />
+                                  <span className="min-w-0">
+                                    <span className="block text-sm font-semibold text-slate-800">{module.name}</span>
+                                    <span className="mt-1 block text-xs leading-5 text-slate-500">{pageIds.length ? pageIds.join(', ') : 'No pages configured for this role yet'}</span>
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
                         </div>
                       )}
                     </section>
@@ -266,16 +437,26 @@ function SubscriptionTemplates() {
                     <p className="text-xs font-bold uppercase text-slate-400">Subscription name</p>
                     <p className="mt-1 text-lg font-bold text-slate-900">{name.trim()}</p>
                   </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <p className="font-bold text-slate-800">{isDefault ? 'Default subscription' : 'Standard subscription'}</p>
+                    <p className="mt-1 text-sm text-slate-600">{isDefault ? 'This is the single protected default subscription.' : 'The existing default subscription will remain unchanged.'}</p>
+                  </div>
                   {selectedRoles.map((role) => (
                     <div key={role} className="rounded-xl border border-slate-200 p-4">
                       <p className="font-bold capitalize text-slate-800">{role}</p>
                       <p className="mt-1 text-sm text-slate-500">
-                        {(roleLockedPages[role] || []).length
-                          ? `Locked: ${roleLockedPages[role].join(', ')}`
-                          : 'All listed sidebar pages are available'}
+                        {(roleModules[role] || [])
+                          .map((id) => modules.find((module) => module.id === id)?.name || id)
+                          .join(', ')}
                       </p>
                     </div>
                   ))}
+                  {selectedRoles.includes('employee') && (
+                    <div className="rounded-xl border border-slate-200 p-4">
+                      <p className="font-bold text-slate-800">Maximum employee roles</p>
+                      <p className="mt-1 text-sm text-slate-500">{employeeRoleLimitDraft || 'Not configured'}</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -286,20 +467,32 @@ function SubscriptionTemplates() {
               {step < 4 ? (
                 <button
                   className={buttonClass}
-                  disabled={isPagesLoading || (step === 1 && name.trim().length < 2) || (step === 2 && !selectedRoles.includes('admin'))}
+                  disabled={
+                    isPagesLoading ||
+                    (step === 1 && name.trim().length < 2) ||
+                    (step === 2 && (
+                      !selectedRoles.includes('admin') ||
+                      (selectedRoles.includes('employee') &&
+                        (!Number.isInteger(Number(employeeRoleLimitDraft)) ||
+                          Number(employeeRoleLimitDraft) < 1 ||
+                          Number(employeeRoleLimitDraft) > 50))
+                    ))
+                  }
                   onClick={() => {
                     if (step === 2) {
-                      void loadRolePages();
+                      void loadRoleModules();
                       return;
                     }
                     setStep((current) => current + 1);
                   }}
                   type="button"
                 >
-                  {isPagesLoading ? 'Loading pages…' : 'Continue'}
+                  {isPagesLoading ? 'Loading modules…' : 'Continue'}
                 </button>
               ) : (
-                <button className={buttonClass} disabled={isSaving} type="submit">{isSaving ? 'Creating…' : 'Create subscription'}</button>
+                <button className={buttonClass} disabled={isSaving} type="submit">
+                  {isSaving ? 'Saving…' : editingTemplate ? 'Save changes' : 'Create subscription'}
+                </button>
               )}
             </div>
           </form>
@@ -801,10 +994,11 @@ function BillingManagement() {
   );
 }
 
-function SubscriptionDesk({ page }) {
+function SubscriptionDesk({ page, permissions }) {
+  if (page === 'module_planning') return <ModulePlanning permissions={permissions} />;
   if (page === 'school_handle') return <SchoolHandle />;
   if (page === 'management') return <BillingManagement />;
-  return <SubscriptionTemplates />;
+  return <SubscriptionTemplates permissions={permissions} />;
 }
 
 export default SubscriptionDesk;

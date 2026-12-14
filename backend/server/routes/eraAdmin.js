@@ -6,7 +6,11 @@ import { getPostgresPool } from '../db.js';
 import { createPasswordHash, verifyPassword } from '../utils/identity.js';
 import { attachEraBillingRoutes } from './eraBilling.js';
 import schoolSignupRoutes from './schoolSignup.js';
-import { LEGACY_DEFAULT_PAGE_IDS } from '../utils/membershipPackages.js';
+import {
+  getRoleSidebarPages,
+  LEGACY_DEFAULT_PAGE_IDS,
+  SUBSCRIPTION_ROLES,
+} from '../utils/membershipPackages.js';
 
 const router = express.Router();
 const dummyPasswordHash = createPasswordHash(randomBytes(32).toString('hex'));
@@ -80,6 +84,20 @@ const normalizePageIds = (value) => [...new Set(
     .map((page) => normalizeString(page, 120))
     .filter(Boolean)
 )];
+const normalizeRolePageIds = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.some(([role, pages]) =>
+    !SUBSCRIPTION_ROLES.includes(role) ||
+    !Array.isArray(pages) ||
+    pages.length > 200 ||
+    pages.some((page) => typeof page !== 'string' || !getRoleSidebarPages(role).includes(normalizeString(page, 120)))
+  )) return null;
+  const normalized = Object.fromEntries(entries.map(([role, pages]) => [role, normalizePageIds(pages)]));
+  return Object.values(normalized).some((pages) => pages.length) ? normalized : null;
+};
+const pageIdsForRolePageIds = (value) =>
+  [...new Set(Object.values(value || {}).flat())];
 const moduleIdFromName = (value) => normalizeString(value, 80)
   .toLowerCase()
   .normalize('NFKD')
@@ -112,6 +130,7 @@ const serializeModule = (row) => ({
   name: row.name,
   description: row.description,
   pageIds: row.page_ids || [],
+  rolePageIds: row.role_page_ids || {},
   monthlyPrice: row.monthly_price === null ? null : Number(row.monthly_price),
   yearlyPrice: row.yearly_price === null ? null : Number(row.yearly_price),
   isConfigured: row.is_configured,
@@ -175,6 +194,7 @@ export const ensureEraAdminSchema = async () => {
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       page_ids TEXT[] NOT NULL DEFAULT '{}',
+      role_page_ids JSONB NOT NULL DEFAULT '{}'::jsonb,
       monthly_price NUMERIC(12, 2),
       yearly_price NUMERIC(12, 2),
       is_configured BOOLEAN NOT NULL DEFAULT FALSE,
@@ -185,6 +205,8 @@ export const ensureEraAdminSchema = async () => {
     );
     ALTER TABLE public.era_modules
       ADD COLUMN IF NOT EXISTS page_ids TEXT[] NOT NULL DEFAULT '{}';
+    ALTER TABLE public.era_modules
+      ADD COLUMN IF NOT EXISTS role_page_ids JSONB NOT NULL DEFAULT '{}'::jsonb;
 
     CREATE TABLE IF NOT EXISTS public.era_schools (
       id UUID PRIMARY KEY,
@@ -475,7 +497,7 @@ export const ensureEraAdminSchema = async () => {
 router.get('/modules', async (_request, response, next) => {
   try {
     const result = await getPostgresPool().query(
-      `SELECT id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active
+      `SELECT id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active
        FROM public.era_modules
        WHERE is_active = TRUE
        ORDER BY name`
@@ -1094,7 +1116,7 @@ router.get('/dashboard', async (_request, response, next) => {
          LIMIT 500`
       ),
       getPostgresPool().query(
-        `SELECT id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active
+        `SELECT id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active
          FROM public.era_modules
          ORDER BY name`
       ),
@@ -1229,9 +1251,13 @@ router.patch('/schools/:id', async (request, response, next) => {
 router.post('/modules', async (request, response, next) => {
   const name = normalizeString(request.body?.name, 100);
   const description = normalizeString(request.body?.description, 1000);
-  const pageIds = normalizePageIds(request.body?.pageIds);
+  const hasRolePageIds = request.body?.rolePageIds !== undefined;
+  const rolePageIds = hasRolePageIds ? normalizeRolePageIds(request.body.rolePageIds) : null;
+  const pageIds = hasRolePageIds
+    ? pageIdsForRolePageIds(rolePageIds)
+    : normalizePageIds(request.body?.pageIds);
   if (!name || !pageIds.length || pageIds.length > 200) {
-    response.status(400).json({ message: 'Enter a module name and select at least one admin portal page.' });
+    response.status(400).json({ message: 'Enter a module name and select at least one valid role page.' });
     return;
   }
   const id = moduleIdFromName(name);
@@ -1242,10 +1268,10 @@ router.post('/modules', async (request, response, next) => {
   try {
     const result = await getPostgresPool().query(
       `INSERT INTO public.era_modules
-        (id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active)
-       VALUES ($1, $2, $3, $4, 0, 0, TRUE, TRUE)
-       RETURNING id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active`,
-      [id, name, description, pageIds]
+        (id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active)
+       VALUES ($1, $2, $3, $4, $5::jsonb, 0, 0, TRUE, TRUE)
+       RETURNING id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active`,
+      [id, name, description, pageIds, JSON.stringify(rolePageIds || {})]
     );
     response.status(201).json({ module: serializeModule(result.rows[0]) });
   } catch (error) {
@@ -1265,6 +1291,16 @@ router.delete('/modules/:id', async (request, response, next) => {
   }
   try {
     const pool = getPostgresPool();
+    const templateUse = await pool.query(
+      `SELECT 1 FROM public.era_subscription_templates
+       WHERE status = 'active' AND $1 = ANY(module_ids)
+       LIMIT 1`,
+      [id]
+    );
+    if (templateUse.rowCount) {
+      response.status(409).json({ message: 'This module is included in an active subscription template and cannot be archived.' });
+      return;
+    }
     const assigned = await pool.query(
       `SELECT 1 FROM public.era_schools
        WHERE $1 = ANY(assigned_module_ids) OR $1 = ANY(module_ids)
@@ -1417,48 +1453,75 @@ router.get('/offer-acceptances', async (_request, response, next) => {
 
 router.patch('/modules/:id', async (request, response, next) => {
   const { id } = request.params;
-  const { monthlyPrice, yearlyPrice, description, pageIds } = request.body || {};
+  const { monthlyPrice, yearlyPrice, description, pageIds, rolePageIds } = request.body || {};
+  const name = request.body?.name === undefined ? undefined : normalizeString(request.body.name, 100);
   const isValidPrice = (price) =>
     typeof price === 'number' && Number.isFinite(price) && price >= 0 && price <= 10000000;
 
   if (
     !id || id.length > 80 ||
-    !isValidPrice(monthlyPrice) ||
-    !isValidPrice(yearlyPrice) ||
+    (id === 'default') ||
+    (monthlyPrice !== undefined && !isValidPrice(monthlyPrice)) ||
+    (yearlyPrice !== undefined && !isValidPrice(yearlyPrice)) ||
+    (name !== undefined && name.length < 2) ||
     (description !== undefined && typeof description !== 'string') ||
-    (pageIds !== undefined && (!Array.isArray(pageIds) || pageIds.length > 200))
+    (pageIds !== undefined && (!Array.isArray(pageIds) || pageIds.length > 200)) ||
+    (rolePageIds !== undefined && !normalizeRolePageIds(rolePageIds))
   ) {
-    response.status(400).json({ message: 'Enter valid monthly and yearly prices.' });
+    response.status(400).json({ message: 'Enter a valid module name and role page selection.' });
     return;
   }
 
   try {
-    if (id === 'default' && (monthlyPrice !== 0 || yearlyPrice !== 0)) {
-      response.status(400).json({ message: 'The mandatory Default module always has a zero price.' });
-      return;
-    }
     const current = await getPostgresPool().query(
-      `SELECT page_ids FROM public.era_modules WHERE id = $1 AND is_active = TRUE`,
+      `SELECT page_ids, role_page_ids, monthly_price, yearly_price
+       FROM public.era_modules WHERE id = $1 AND is_active = TRUE`,
       [id]
     );
     if (!current.rowCount) {
       response.status(404).json({ message: 'Active module not found.' });
       return;
     }
-    const nextPageIds = pageIds === undefined ? current.rows[0].page_ids : normalizePageIds(pageIds);
-    if (id !== 'default' && !nextPageIds.length) {
+    const normalizedRolePageIds = rolePageIds === undefined
+      ? pageIds === undefined ? current.rows[0].role_page_ids || {} : {}
+      : normalizeRolePageIds(rolePageIds);
+    const nextPageIds = rolePageIds !== undefined
+      ? pageIdsForRolePageIds(normalizedRolePageIds)
+      : pageIds === undefined ? current.rows[0].page_ids : normalizePageIds(pageIds);
+    if (!nextPageIds.length) {
       response.status(400).json({ message: 'A module must include at least one portal page.' });
       return;
     }
+    if (name !== undefined) {
+      const duplicate = await getPostgresPool().query(
+        'SELECT 1 FROM public.era_modules WHERE lower(name) = lower($1) AND id <> $2',
+        [name, id]
+      );
+      if (duplicate.rowCount) {
+        response.status(409).json({ message: 'A module with this name already exists.' });
+        return;
+      }
+    }
     const result = await getPostgresPool().query(
       `UPDATE public.era_modules
-       SET monthly_price = $2, yearly_price = $3,
-           description = COALESCE($4, description),
-           page_ids = $5,
+       SET name = COALESCE($2, name),
+           monthly_price = COALESCE($3, monthly_price),
+           yearly_price = COALESCE($4, yearly_price),
+           description = COALESCE($5, description),
+           page_ids = $6,
+           role_page_ids = $7::jsonb,
            is_configured = TRUE, updated_at = now()
        WHERE id = $1
-       RETURNING id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active`,
-      [id, monthlyPrice, yearlyPrice, description === undefined ? null : normalizeString(description, 1000), nextPageIds]
+       RETURNING id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active`,
+      [
+        id,
+        name || null,
+        monthlyPrice ?? null,
+        yearlyPrice ?? null,
+        description === undefined ? null : normalizeString(description, 1000),
+        nextPageIds,
+        JSON.stringify(normalizedRolePageIds || {}),
+      ]
     );
     response.json({
       module: { ...serializeModule(result.rows[0]), isActive: result.rows[0].is_active },

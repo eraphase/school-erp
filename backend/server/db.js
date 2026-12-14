@@ -702,6 +702,7 @@ export const connectPostgres = async (
         capacity INTEGER NOT NULL DEFAULT 0 CHECK (capacity >= 0),
         driver_name TEXT NOT NULL DEFAULT '',
         driver_phone TEXT NOT NULL DEFAULT '',
+        driver_username TEXT NOT NULL DEFAULT '',
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
         created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -709,6 +710,8 @@ export const connectPostgres = async (
       );
       CREATE UNIQUE INDEX IF NOT EXISTS transport_vehicles_number_ci_idx
       ON public.transport_vehicles (lower(vehicle_number));
+      ALTER TABLE public.transport_vehicles
+      ADD COLUMN IF NOT EXISTS driver_username TEXT NOT NULL DEFAULT '';
 
       CREATE TABLE IF NOT EXISTS public.transport_routes (
         id UUID PRIMARY KEY,
@@ -756,10 +759,13 @@ export const connectPostgres = async (
         currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
         status TEXT NOT NULL DEFAULT 'CREATED' CHECK (status IN ('CREATED', 'PAID', 'FAILED')),
         receipt_no TEXT UNIQUE,
+        allocation_details JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         paid_at TIMESTAMPTZ
       );
+      ALTER TABLE public.finance_online_payments
+      ADD COLUMN IF NOT EXISTS allocation_details JSONB NOT NULL DEFAULT '{}'::jsonb;
       CREATE INDEX IF NOT EXISTS finance_online_payments_admission_date_idx
       ON public.finance_online_payments (admission_number, created_at DESC);
       CREATE INDEX IF NOT EXISTS finance_online_payments_status_date_idx

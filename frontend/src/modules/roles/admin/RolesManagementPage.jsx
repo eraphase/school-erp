@@ -12,10 +12,10 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { apiFetch } from '../../components/common/api';
-import { adminMenuItems } from '../../components/common/adminMenuItems';
-import { rolePermissionMenuItems } from '../../components/common/portalMenuItems';
-import { PageLoadingSkeleton } from '../../components/common/LoadingSkeleton';
+import { apiFetch } from '../../../components/common/api';
+import { adminMenuItems } from '../../../components/common/adminMenuItems';
+import { rolePermissionMenuItems } from '../../../components/common/portalMenuItems';
+import { PageLoadingSkeleton } from '../../../components/common/LoadingSkeleton';
 
 const ACCESS_OPTIONS = [
   { value: 'none', label: 'No Access' },
@@ -30,20 +30,45 @@ const EMPLOYEE_LOCKED_PAGES = new Set([
   'Gate Pass',
   'Enquiry Form',
   'Integration Settings',
+  'Communication Integrations',
   'Roles Management',
   'Users Management',
+  'User Management Desk',
+  'Admin Users',
+  'Clerk Users',
+  'Faculty Users',
+  'Student Users',
+  'Employee Users',
   'Employee Assignment Management',
   'Settings',
   'Payroll Management',
+  'Faculty Payroll Management',
+  'Clerk Payroll Management',
+  'Employee Payroll Management',
+  'Faculty Payroll',
+  'Clerk Payroll',
+  'Employee Payroll',
   'Manual Payroll',
+  'Payroll',
   'Payroll Desk',
+  'Transport Students',
 ]);
 
 const ROLE_CARDS = [
   { id: 'teacher', label: 'Teachers', description: 'Default access for every teacher.', icon: GraduationCap },
   { id: 'clerk', label: 'Clerks', description: 'Default access for every clerk.', icon: BriefcaseBusiness },
   { id: 'employee', label: 'Employees', description: 'Admin sidebar modules and designation rules.', icon: UserRound },
-  { id: 'individual', label: 'Individual Access', description: 'Override access for a specific staff account.', icon: Users },
+  { id: 'student', label: 'Students', description: 'Default access for every student account.', icon: GraduationCap },
+  { id: 'individual', label: 'Individual Access', description: 'Override access for one staff or student account.', icon: Users },
+];
+
+const DELEGATABLE_ADMIN_MODULES = [
+  'Academic Calender',
+  'Events',
+  'Meetings',
+  'Notices',
+  'Timetable',
+  'Transportation Desk',
 ];
 
 const collectPermissionKeys = (items) =>
@@ -51,6 +76,10 @@ const collectPermissionKeys = (items) =>
     item.name,
     ...(item.subItems ? collectPermissionKeys(item.subItems) : []),
   ]);
+
+const availableDelegatableAdminModules = DELEGATABLE_ADMIN_MODULES.filter((page) =>
+  collectPermissionKeys(adminMenuItems).includes(page)
+);
 
 const createDefaultPermissions = (items, access = 'none') =>
   Object.fromEntries(collectPermissionKeys(items).map((key) => [key, access]));
@@ -70,16 +99,20 @@ const filterMatchingItems = (items, term) => {
     .filter(Boolean);
 };
 
-const RolesManagement = () => {
+const RolesManagementPage = () => {
   const [designations, setDesignations] = useState([]);
+  const [allowedEmployeeDesignations, setAllowedEmployeeDesignations] = useState(null);
   const [savedDesignationPermissions, setSavedDesignationPermissions] = useState({});
   const [rolePermissions, setRolePermissions] = useState({});
   const [individualPermissions, setIndividualPermissions] = useState({});
+  const [delegatedRoleModules, setDelegatedRoleModules] = useState({});
+  const [delegatedUserModules, setDelegatedUserModules] = useState({});
   const [staffUsers, setStaffUsers] = useState([]);
   const [selectedCard, setSelectedCard] = useState('teacher');
   const [employeeScope, setEmployeeScope] = useState('default');
   const [selectedUser, setSelectedUser] = useState('');
   const [draftPermissions, setDraftPermissions] = useState({});
+  const [draftDelegatedModules, setDraftDelegatedModules] = useState({});
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -94,6 +127,11 @@ const RolesManagement = () => {
       const payload = await apiFetch('/auth/role-permissions');
       const nextStaffUsers = Array.isArray(payload.staffUsers) ? payload.staffUsers : [];
       setDesignations(Array.isArray(payload.designations) ? payload.designations : []);
+      setAllowedEmployeeDesignations(
+        Array.isArray(payload.allowedEmployeeDesignations)
+          ? payload.allowedEmployeeDesignations
+          : null
+      );
       setSavedDesignationPermissions(
         payload.permissions && typeof payload.permissions === 'object' ? payload.permissions : {}
       );
@@ -103,6 +141,16 @@ const RolesManagement = () => {
       setIndividualPermissions(
         payload.individualPermissions && typeof payload.individualPermissions === 'object'
           ? payload.individualPermissions
+          : {}
+      );
+      setDelegatedRoleModules(
+        payload.delegatedRoleModules && typeof payload.delegatedRoleModules === 'object'
+          ? payload.delegatedRoleModules
+          : {}
+      );
+      setDelegatedUserModules(
+        payload.delegatedUserModules && typeof payload.delegatedUserModules === 'object'
+          ? payload.delegatedUserModules
           : {}
       );
       setStaffUsers(nextStaffUsers);
@@ -134,30 +182,44 @@ const RolesManagement = () => {
     : '';
   const isIndividual = selectedCard === 'individual';
   const isDesignationScope = Boolean(activeDesignation);
+  const canDelegateAdminModules = ['teacher', 'clerk'].includes(activeRole);
+  const inheritedDelegatedModules = isIndividual && activeUser
+    ? delegatedRoleModules[activeUser.role] || {}
+    : {};
 
   useEffect(() => {
     if (!activeRole) {
       setDraftPermissions({});
+      setDraftDelegatedModules({});
       return;
     }
 
     if (isIndividual && activeUser) {
       setDraftPermissions({ ...(individualPermissions[activeUser.username]?.permissions || {}) });
+      setDraftDelegatedModules(['teacher', 'clerk'].includes(activeUser.role)
+        ? { ...(delegatedUserModules[activeUser.username]?.modules || {}) }
+        : {});
       return;
     }
 
     if (isDesignationScope) {
       setDraftPermissions({ ...createDefaultPermissions(permissionItems), ...(savedDesignationPermissions[activeDesignation] || {}) });
+      setDraftDelegatedModules({});
       return;
     }
 
     const saved = rolePermissions[activeRole];
-    const defaultAccess = ['teacher', 'clerk'].includes(activeRole) ? 'admin' : 'none';
+    const defaultAccess = ['teacher', 'clerk', 'student'].includes(activeRole) ? 'admin' : 'none';
     setDraftPermissions({ ...createDefaultPermissions(permissionItems, defaultAccess), ...(saved || {}) });
+    setDraftDelegatedModules(['teacher', 'clerk'].includes(activeRole)
+      ? { ...(delegatedRoleModules[activeRole] || {}) }
+      : {});
   }, [
     activeDesignation,
     activeRole,
     activeUser,
+    delegatedRoleModules,
+    delegatedUserModules,
     individualPermissions,
     isDesignationScope,
     isIndividual,
@@ -170,6 +232,11 @@ const RolesManagement = () => {
     () => filterMatchingItems(permissionItems, query.trim().toLowerCase()),
     [permissionItems, query]
   );
+  const availableEmployeeDesignations = useMemo(() => (
+    allowedEmployeeDesignations === null
+      ? designations
+      : designations.filter((designation) => allowedEmployeeDesignations.includes(designation))
+  ), [allowedEmployeeDesignations, designations]);
   const grantedCount = Object.values(draftPermissions).filter((access) => access !== 'none').length;
   const roleCounts = staffUsers.reduce((counts, user) => {
     counts[user.role] = (counts[user.role] || 0) + 1;
@@ -192,6 +259,16 @@ const RolesManagement = () => {
           else next[child.name] = access;
         });
       }
+      return next;
+    });
+    setSuccessMessage('');
+  };
+
+  const setDelegatedAccess = (page, access) => {
+    setDraftDelegatedModules((current) => {
+      const next = { ...current };
+      if (access === 'inherit') delete next[page];
+      else next[page] = access;
       return next;
     });
     setSuccessMessage('');
@@ -277,16 +354,22 @@ const RolesManagement = () => {
         endpoint = `/auth/role-permissions/roles/${activeRole}`;
       }
 
+      const requestBody = { permissions: draftPermissions };
+      if (!isDesignationScope) requestBody.delegatedModules = draftDelegatedModules;
       const payload = await apiFetch(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ permissions: draftPermissions }),
+        body: JSON.stringify(requestBody),
       });
 
       if (isIndividual) {
         setIndividualPermissions((current) => ({
           ...current,
           [activeUser.username]: { role: activeRole, permissions: payload.permissions },
+        }));
+        setDelegatedUserModules((current) => ({
+          ...current,
+          [activeUser.username]: { role: activeRole, modules: payload.delegatedModules || {} },
         }));
       } else if (isDesignationScope) {
         setSavedDesignationPermissions((current) => ({
@@ -297,6 +380,10 @@ const RolesManagement = () => {
         setRolePermissions((current) => ({
           ...current,
           [activeRole]: payload.permissions,
+        }));
+        setDelegatedRoleModules((current) => ({
+          ...current,
+          [activeRole]: payload.delegatedModules || {},
         }));
       }
       setSuccessMessage(payload.message || 'Access settings saved.');
@@ -318,7 +405,7 @@ const RolesManagement = () => {
             <h1 className="text-xl font-black">Roles Management</h1>
           </div>
           <p className="mt-1 max-w-3xl text-xs font-semibold leading-relaxed text-slate-500">
-            Control which sidebar pages teachers, clerks, and employees can use. No Access hides and blocks a page; Read Only blocks changes; Full Access permits changes.
+            Control which sidebar pages teachers, clerks, employees, and students can use. No Access hides and blocks a page; Read Only blocks changes; Full Access permits changes.
           </p>
         </div>
         <button
@@ -373,7 +460,7 @@ const RolesManagement = () => {
                 <span className="block text-sm font-black">{card.label}</span>
                 <span className="mt-1 block text-[10px] font-semibold leading-relaxed text-slate-500">{card.description}</span>
                 <span className="mt-2 block text-[10px] font-black uppercase tracking-wide text-indigo-700">
-                  {card.id === 'individual' ? `${count} staff accounts` : `${count} accounts`}
+                  {card.id === 'individual' ? `${count} portal accounts` : `${count} accounts`}
                 </span>
               </span>
             </button>
@@ -413,7 +500,7 @@ const RolesManagement = () => {
                   className="w-full rounded-xl border border-white/80 bg-white/70 px-3 py-3 text-xs font-bold normal-case tracking-normal text-slate-900 outline-none focus:border-indigo-400"
                 >
                   <option value="default">All Employees — common defaults</option>
-                  {designations.map((designation) => (
+                  {availableEmployeeDesignations.map((designation) => (
                     <option key={designation} value={designation}>{designation} — designation rules</option>
                   ))}
                 </select>
@@ -422,7 +509,7 @@ const RolesManagement = () => {
 
             {isIndividual && (
               <label className="block space-y-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500 lg:w-80">
-                <span>Staff account</span>
+                <span>Portal account</span>
                 <select
                   value={selectedUser}
                   onChange={(event) => {
@@ -475,7 +562,7 @@ const RolesManagement = () => {
           {isIndividual && !staffUsers.length ? (
             <div className="rounded-xl bg-white/50 px-4 py-8 text-center">
               <KeyRound className="mx-auto h-6 w-6 text-slate-400" />
-              <p className="mt-2 text-xs font-semibold text-slate-500">No teacher, clerk, or employee accounts are available.</p>
+              <p className="mt-2 text-xs font-semibold text-slate-500">No staff or student accounts are available.</p>
             </div>
           ) : permissionItems.length === 0 ? (
             <div className="rounded-xl bg-white/50 px-4 py-8 text-center text-xs font-semibold text-slate-500">
@@ -508,10 +595,72 @@ const RolesManagement = () => {
               )}
             </div>
           )}
+
+          <section className="space-y-3 border-t border-slate-200 pt-5" aria-label="Delegated admin modules">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Delegated admin modules</h3>
+              <p className="mt-1 max-w-4xl text-[10px] font-semibold leading-relaxed text-amber-800">
+                These grants expose the selected Admin module and its available records/actions. Student/staff roster and grade-management modules are intentionally outside this delegation catalogue; finance, payroll, user administration, and role controls remain Admin-only.
+              </p>
+            </div>
+            {!canDelegateAdminModules ? (
+              <p className="rounded-xl bg-white/50 px-4 py-5 text-xs font-semibold text-slate-500">
+                Admin module delegation is available for Teacher and Clerk roles or individual accounts.
+              </p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {availableDelegatableAdminModules
+                  .filter((page) => page.toLowerCase().includes(query.trim().toLowerCase()))
+                  .map((page) => {
+                    const hasCustomAccess = hasOwn(draftDelegatedModules, page);
+                    const inheritedAccess = inheritedDelegatedModules[page] || 'none';
+                    const access = isIndividual
+                      ? (hasCustomAccess ? draftDelegatedModules[page] : inheritedAccess)
+                      : (draftDelegatedModules[page] || 'none');
+
+                    return (
+                      <div key={page} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/70 px-3 py-2.5">
+                        <span className="min-w-0 text-xs font-bold text-slate-700">{page}</span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {isIndividual && (
+                            <label className="flex items-center gap-1.5 text-[9px] font-bold text-slate-500">
+                              <input
+                                type="checkbox"
+                                checked={hasCustomAccess}
+                                disabled={isSaving}
+                                aria-label={`${page} delegated access override`}
+                                onChange={(event) => setDelegatedAccess(
+                                  page,
+                                  event.target.checked ? (inheritedAccess === 'none' ? 'admin' : inheritedAccess) : 'inherit'
+                                )}
+                                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                              />
+                              Custom
+                            </label>
+                          )}
+                          <select
+                            value={access}
+                            disabled={isSaving || (isIndividual && !hasCustomAccess)}
+                            aria-label={`${page} delegated admin access`}
+                            onChange={(event) => setDelegatedAccess(page, event.target.value)}
+                            className="min-w-28 rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-700 disabled:bg-slate-100"
+                          >
+                            {isIndividual && <option value="inherit">Inherit</option>}
+                            {ACCESS_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </section>
         </section>
       )}
     </div>
   );
 };
 
-export default RolesManagement;
+export default RolesManagementPage;

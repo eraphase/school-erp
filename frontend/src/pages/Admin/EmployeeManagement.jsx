@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BriefcaseBusiness, Edit2, Plus, Search, Trash2, X } from 'lucide-react';
 import { useModuleState } from '../../components/common/moduleState';
+import { apiFetch } from '../../components/common/api';
 
 const EMPLOYEES_NAMESPACE = 'admin-employee-management-list';
 const DESIGNATIONS_NAMESPACE = 'admin-employee-designations';
@@ -11,7 +12,31 @@ const EmployeeManagement = ({ setActivePage, session }) => {
   const [search, setSearch] = useState('');
   const [designationDraft, setDesignationDraft] = useState('');
   const [editingEmployee, setEditingEmployee] = useState(null);
+  const [allowedEmployeeDesignations, setAllowedEmployeeDesignations] = useState(null);
+  const [employeeRoleLimit, setEmployeeRoleLimit] = useState(null);
   const isSystemAdmin = session?.role === 'admin';
+
+  useEffect(() => {
+    if (!isSystemAdmin) return;
+    apiFetch('/auth/role-permissions')
+      .then((payload) => {
+        setAllowedEmployeeDesignations(
+          Array.isArray(payload.allowedEmployeeDesignations)
+            ? payload.allowedEmployeeDesignations
+            : null
+        );
+        setEmployeeRoleLimit(
+          Number.isInteger(payload.employeeRoleLimit) ? payload.employeeRoleLimit : null
+        );
+      })
+      .catch(() => setAllowedEmployeeDesignations(null));
+  }, [isSystemAdmin]);
+
+  const availableDesignations = useMemo(() => (
+    allowedEmployeeDesignations === null
+      ? designations
+      : designations.filter((designation) => allowedEmployeeDesignations.includes(designation))
+  ), [allowedEmployeeDesignations, designations]);
 
   const filteredEmployees = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -24,6 +49,14 @@ const EmployeeManagement = ({ setActivePage, session }) => {
     event.preventDefault();
     const name = designationDraft.trim();
     if (!name) return;
+    if (allowedEmployeeDesignations !== null && !allowedEmployeeDesignations.includes(name)) {
+      window.alert('This designation is not allowed by the school’s current subscription.');
+      return;
+    }
+    if (Number.isInteger(employeeRoleLimit) && designations.length >= employeeRoleLimit) {
+      window.alert(`Your subscription allows up to ${employeeRoleLimit} employee roles.`);
+      return;
+    }
     if (designations.some((designation) => designation.toLowerCase() === name.toLowerCase())) {
       window.alert('This designation already exists.');
       return;
@@ -98,7 +131,7 @@ const EmployeeManagement = ({ setActivePage, session }) => {
           <h2 className="text-sm font-black">Designation Management</h2>
           <p className="text-[11px] font-semibold text-slate-500 mt-1">
             {isSystemAdmin
-              ? 'Add the designations that appear in employee assignment.'
+              ? `Add the designations that appear in employee assignment.${Number.isInteger(employeeRoleLimit) ? ` Your subscription allows up to ${employeeRoleLimit}.` : ''}`
               : 'Administrators manage designations and their portal access.'}
           </p>
         </div>
@@ -119,16 +152,20 @@ const EmployeeManagement = ({ setActivePage, session }) => {
               placeholder="Enter designation name"
               maxLength={60}
               required
+              disabled={Number.isInteger(employeeRoleLimit) && designations.length >= employeeRoleLimit}
               className="flex-1 rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-xs font-bold outline-none focus:border-indigo-400"
             />
-            <button className="btn-primary flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black">
+            <button
+              className="btn-primary flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={Number.isInteger(employeeRoleLimit) && designations.length >= employeeRoleLimit}
+            >
               <Plus className="h-4 w-4" /> Add Designation
             </button>
           </form>
         )}
-        {designations.length > 0 ? (
+        {availableDesignations.length > 0 ? (
           <div className="flex flex-wrap gap-2">
-            {designations.map((designation) => (
+            {availableDesignations.map((designation) => (
               <span key={designation} className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1.5 text-[11px] font-bold text-indigo-800">
                 {designation}
                 {isSystemAdmin && (
@@ -215,7 +252,7 @@ const EmployeeManagement = ({ setActivePage, session }) => {
                 ['gender', 'Gender', ['Male', 'Female', 'Other']],
                 ['maritalStatus', 'Marital Status', ['Single', 'Married', 'Divorced']],
                 ['category', 'Social Category', ['General', 'OBC', 'SC', 'ST']],
-                ...(isSystemAdmin ? [['designation', 'Designation', designations]] : []),
+                ...(isSystemAdmin ? [['designation', 'Designation', availableDesignations]] : []),
               ].map(([name, label, options]) => (
                 <label key={name} className="space-y-1 text-[11px] font-bold text-slate-600">
                   <span>{label}</span>

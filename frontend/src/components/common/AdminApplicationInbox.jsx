@@ -4,11 +4,7 @@ import {
   Check,
   CheckCircle2,
   FileText,
-  GraduationCap,
   MessageSquareReply,
-  ShieldAlert,
-  User,
-  Users,
   XCircle,
 } from 'lucide-react';
 import {
@@ -20,15 +16,6 @@ import {
   getConsensusMetrics,
 } from './applicationStore';
 
-const inboxTabs = [
-  { id: 'all', label: 'All', icon: FileText },
-  { id: 'student', label: 'Students', icon: User },
-  { id: 'teacher', label: 'Teachers', icon: GraduationCap },
-  { id: 'clerk', label: 'Clerks', icon: User },
-  { id: 'class', label: 'Class Requests', icon: Users },
-  { id: 'safety', label: 'Safety', icon: ShieldAlert },
-];
-
 const statusTone = {
   pending: 'bg-amber-50 text-amber-700 border-amber-100',
   approved: 'bg-emerald-50 text-emerald-700 border-emerald-100',
@@ -37,6 +24,13 @@ const statusTone = {
 };
 
 const REPLY_EDIT_WINDOW_MS = 5 * 60 * 1000;
+const roleLabel = (role) => ({
+  student: 'Student',
+  teacher: 'Faculty',
+  clerk: 'Clerk',
+  employee: 'Employee',
+  admin: 'Admin',
+}[role] || role || 'User');
 
 const getReplyStatus = (application) => {
   if (!application?.adminReply) return null;
@@ -70,8 +64,7 @@ const ReplyTicks = ({ status }) => {
   );
 };
 
-const AdminApplicationInbox = ({ session }) => {
-  const [activeTab, setActiveTab] = useState('all');
+const AdminApplicationInbox = ({ session, senderRole = '' }) => {
   const [applications, setApplications] = useState([]);
   const [selectedApplicationId, setSelectedApplicationId] = useState('');
   const [replyDrafts, setReplyDrafts] = useState({});
@@ -125,15 +118,9 @@ const AdminApplicationInbox = ({ session }) => {
   }, []);
 
   const filteredApplications = useMemo(() => {
-    if (activeTab === 'all') return applications;
-    if (activeTab === 'class') {
-      return applications.filter((application) => application.audienceMode === 'all-class');
-    }
-    if (activeTab === 'safety') {
-      return applications.filter((application) => application.category === 'Violence / Safety Concern');
-    }
-    return applications.filter((application) => application.senderRole === activeTab);
-  }, [activeTab, applications]);
+    if (!senderRole) return applications;
+    return applications.filter((application) => application.senderRole === senderRole);
+  }, [senderRole, applications]);
 
   const selectedApplication =
     applications.find((application) => application.id === selectedApplicationId) ||
@@ -188,36 +175,15 @@ const AdminApplicationInbox = ({ session }) => {
               Review problems, safety concerns, infrastructure complaints, and approval requests. Leave requests are not shown here.
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-1 bg-white/50 p-1 rounded-2xl border border-white/70 max-w-full overflow-hidden">
-            {inboxTabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setSelectedApplicationId('');
-                  }}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-normal text-center ${
-                    activeTab === tab.id
-                      ? 'btn-primary shadow-sm'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" /> {tab.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1 bg-white/50 p-4 rounded-3xl flex flex-col gap-3 shadow-sm h-[680px] overflow-y-auto">
           <div className="flex items-center justify-between px-1">
-            <h4 className="text-xs font-bold text-slate-900 capitalize">{activeTab} Inbox</h4>
+            <h4 className="text-xs font-bold text-slate-900 capitalize">
+              {senderRole ? `${roleLabel(senderRole)} Inbox` : 'All Applications'}
+            </h4>
             <span className="text-[10px] font-bold text-gray-400">
               {isLoading ? 'Syncing...' : `${filteredApplications.length} items`}
             </span>
@@ -252,7 +218,7 @@ const AdminApplicationInbox = ({ session }) => {
 
               <h5 className="text-xs font-bold text-slate-900 line-clamp-2">{application.title}</h5>
               <p className="text-[11px] text-gray-400 mt-1">
-                By: {application.senderIdentity || application.senderName} ({application.className || application.senderRole})
+                By: {application.senderIdentity || application.senderName} ({application.className || roleLabel(application.senderRole)})
               </p>
               <p className="text-[10px] text-gray-400 font-medium text-right mt-2">
                 {formatApplicationDate(application.createdAt)}
@@ -279,7 +245,7 @@ const AdminApplicationInbox = ({ session }) => {
                   <h4 className="text-base font-black text-slate-900">{selectedApplication.title}</h4>
                   <p className="text-xs font-medium text-gray-500 mt-1">
                     Applicant: <b>{selectedApplication.senderIdentity || selectedApplication.senderName}</b> | Role:{' '}
-                    <b>{selectedApplication.senderRole}</b> | Scope:{' '}
+                    <b>{roleLabel(selectedApplication.senderRole)}</b> | Scope:{' '}
                     <b>{selectedApplication.className || selectedApplication.senderRole}</b>
                   </p>
                 </div>

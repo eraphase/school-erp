@@ -1,4 +1,5 @@
 import { isPostgresConnected } from '../db.js';
+import { hasDelegatedAdminRoleAccess } from '../utils/rolePermissions.js';
 import { withSchoolId } from '../utils/tenantContext.js';
 import User from '../models/User.js';
 import { getRequestAuth } from '../utils/requestAuth.js';
@@ -245,7 +246,9 @@ export const requireRole = (...roles) => (request, response, next) => {
       )
     );
 
-  if (!roles.includes(request.auth?.role) && !isGrantedEmployee) {
+  const delegatedAdminAccess = hasDelegatedAdminRoleAccess(request);
+
+  if (!roles.includes(request.auth?.role) && !isGrantedEmployee && !delegatedAdminAccess) {
     response.status(403).json({ message: 'You do not have permission to perform this action.' });
     return;
   }

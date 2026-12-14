@@ -32,6 +32,11 @@
     "ios": {
       "bundleIdentifier": "com.parvchaturvediofficial.mgpserpmobile",
       "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "tez",
+          "phonepe",
+          "paytmmp"
+        ],
         "ITSAppUsesNonExemptEncryption": false
       }
     },

@@ -5,9 +5,44 @@ import {
   calculatePayrollYear,
   generatePayrollPeriod,
   getDaysInPayrollMonth,
+  getStaffPayrollLeaveDays,
   setSharedPayrollRule,
   setStaffPayrollRules,
 } from './payrollData.js';
+
+test('payroll leave days merge attendance and approved leave without double counting dates', () => {
+  const leaveDays = getStaffPayrollLeaveDays(
+    { id: 'TCH-42', username: 'faculty-42' },
+    'teacher',
+    ['2025-03'],
+    [{
+      entityId: 'TCH-42',
+      role: 'teacher',
+      days: [
+        { date: '2025-03-02', status: 'absent' },
+        { date: '2025-03-03', status: 'half-day' },
+      ],
+    }],
+    [
+      {
+        applicantRole: 'teacher',
+        applicantUsername: 'faculty-42',
+        status: 'approved_by_admin',
+        startDate: '2025-03-02',
+        endDate: '2025-03-04',
+      },
+      {
+        applicantRole: 'teacher',
+        applicantUsername: 'faculty-42',
+        status: 'pending',
+        startDate: '2025-03-05',
+        endDate: '2025-03-05',
+      },
+    ]
+  );
+
+  assert.deepEqual(leaveDays, { '2025-03': 3 });
+});
 
 test('calendar payroll uses actual month length, including leap-year February', () => {
   assert.equal(getDaysInPayrollMonth('2025-02'), 28);

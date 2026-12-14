@@ -1,5 +1,7 @@
 import { getControlPostgresPool } from '../db.js';
 import {
+  getAllowedEmployeeDesignations,
+  getEmployeeRoleLimit,
   getRoleSubscriptionEntitlements,
   moduleForApiPath,
   moduleForStateNamespace,
@@ -63,6 +65,22 @@ export const getSchoolMembershipAccess = async (schoolId, academicSessionId = nu
     moduleIds: new Set(access.allowed ? roleEntitlements.moduleIds : []),
     allowedRoles: new Set(roleEntitlements.allowedRoles),
     lockedPageIds: new Set(access.allowed ? roleEntitlements.lockedPageIds : []),
+    allowedEmployeeDesignations: getAllowedEmployeeDesignations({
+      entitlements: record?.entitlements_snapshot,
+      planSnapshot: {
+        ...record?.plan_snapshot,
+        entitlements: record?.version_entitlements || record?.plan_snapshot?.entitlements,
+      },
+      allowedRoles: roleEntitlements.allowedRoles,
+    }),
+    employeeRoleLimit: getEmployeeRoleLimit({
+      entitlements: record?.entitlements_snapshot,
+      planSnapshot: {
+        ...record?.plan_snapshot,
+        entitlements: record?.version_entitlements || record?.plan_snapshot?.entitlements,
+      },
+      allowedRoles: roleEntitlements.allowedRoles,
+    }),
   };
 };
 

@@ -43,7 +43,7 @@ const attendanceSettingSchema = new postgres.Schema(
     },
     geofenceRadiusMeters: {
       type: Number,
-      default: 50,
+      default: 100,
     },
     authorizedWifiBssid: {
       type: String,

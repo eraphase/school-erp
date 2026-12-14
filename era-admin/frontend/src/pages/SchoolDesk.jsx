@@ -288,7 +288,14 @@ function SchoolAssigning() {
 
   useEffect(() => {
     apiRequest('/api/billing/templates')
-      .then((result) => setTemplates(Array.isArray(result.templates) ? result.templates : []))
+      .then((result) => {
+        const nextTemplates = Array.isArray(result.templates) ? result.templates : [];
+        setTemplates(nextTemplates);
+        const defaultTemplate = nextTemplates.find((template) => template.isDefault);
+        if (defaultTemplate) {
+          setForm((current) => ({ ...current, templateId: defaultTemplate.id }));
+        }
+      })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setIsLoading(false));
   }, []);
@@ -459,7 +466,7 @@ function SchoolAssigning() {
               <label className="space-y-1.5 text-xs font-bold text-slate-700 md:col-span-2">Subscription template
                 <select className={inputClass} name="templateId" onChange={updateField} required value={form.templateId}>
                   <option value="">Choose a subscription</option>
-                  {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.allowedRoles.length} roles</option>)}
+                  {templates.map((template) => <option key={template.id} value={template.id}>{template.name}{template.isDefault ? ' · Default' : ''} · {template.allowedRoles.length} roles</option>)}
                 </select>
               </label>
               <label className="space-y-1.5 text-xs font-bold text-slate-700">Academic session<input className={inputClass} maxLength={60} name="academicSession" onChange={updateField} required value={form.academicSession} /></label>

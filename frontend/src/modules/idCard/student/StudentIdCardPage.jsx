@@ -1,12 +1,12 @@
 import React from 'react';
 import { Download, IdCard as IdCardIcon } from 'lucide-react';
-import { getClassLabel, getPortalStudent } from './studentPortalData';
+import { getClassLabel, getPortalStudent } from '../../../pages/Student/studentPortalData';
 import {
   IdCardStyles,
   ResponsiveIdCardPair,
   exportIdCardsPdf,
   normalizeStudentCard,
-} from '../../components/common/idCardKit';
+} from '../../../components/common/idCardKit';
 
 const IdCard = ({ session }) => {
   const student = getPortalStudent(session);

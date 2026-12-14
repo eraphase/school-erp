@@ -230,6 +230,70 @@ export const calculatePayrollPeriod = (staff = {}, month, leaveDaysTaken = 0, sh
   };
 };
 
+const normalizeStaffIdentity = (value) =>
+  String(value || '').trim().toUpperCase().replace(/^(TCH|CLK|EMP)-/, '');
+
+export const getStaffPayrollLeaveDays = (staff, role, months, attendanceStaff, leaveRequests) => {
+  const identityValues = [
+    getStaffId(staff),
+    staff.username,
+    staff.staffId,
+    staff.teacherId,
+    staff.empId,
+    staff.employeeId,
+    staff.clerkId,
+    staff.rawProfile?.username,
+    staff.rawProfile?.staffId,
+    staff.rawProfile?.teacherId,
+    staff.rawProfile?.empId,
+    staff.rawProfile?.employeeId,
+    staff.rawProfile?.clerkId,
+  ].map(normalizeStaffIdentity).filter(Boolean);
+  const identities = new Set(identityValues);
+  const leaveByDate = new Map();
+  const selectedMonths = new Set(months);
+
+  (Array.isArray(attendanceStaff) ? attendanceStaff : [])
+    .filter((person) =>
+      (!person.role || String(person.role).toLowerCase() === role) &&
+      identities.has(normalizeStaffIdentity(person.entityId))
+    )
+    .forEach((person) => {
+      (Array.isArray(person.days) ? person.days : []).forEach((day) => {
+        const month = String(day.date || '').slice(0, 7);
+        if (!selectedMonths.has(month)) return;
+        if (day.status === 'absent') leaveByDate.set(day.date, 1);
+        if (day.status === 'half-day') leaveByDate.set(day.date, Math.max(0.5, leaveByDate.get(day.date) || 0));
+      });
+    });
+
+  const approvedStatuses = new Set(['approved_by_admin', 'approved_by_teacher']);
+  (Array.isArray(leaveRequests) ? leaveRequests : [])
+    .filter((request) =>
+      String(request.applicantRole || '').toLowerCase() === role &&
+      approvedStatuses.has(request.status) &&
+      identities.has(normalizeStaffIdentity(request.applicantUsername))
+    )
+    .forEach((request) => {
+      const start = String(request.startDate || '').slice(0, 10);
+      const end = String(request.endDate || request.startDate || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return;
+      const cursor = new Date(`${start}T00:00:00.000Z`);
+      const finalDate = new Date(`${end}T00:00:00.000Z`);
+      while (cursor <= finalDate) {
+        const date = cursor.toISOString().slice(0, 10);
+        if (selectedMonths.has(date.slice(0, 7))) leaveByDate.set(date, 1);
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+    });
+
+  return [...leaveByDate].reduce((totals, [date, days]) => {
+    const month = date.slice(0, 7);
+    totals[month] = (totals[month] || 0) + days;
+    return totals;
+  }, {});
+};
+
 export const getPayrollRecordForMonth = (staff = {}, month) =>
   (Array.isArray(staff.payrollRecords) ? staff.payrollRecords : [])
     .find((record) => record.month === month) || null;

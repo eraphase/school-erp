@@ -8,6 +8,7 @@ import {
   CreditCard,
   Download,
   ReceiptText,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../components/common/api';
@@ -61,12 +62,16 @@ const Fees = ({ session }) => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [record, setRecord] = useState(null);
+  const [feeRecords, setFeeRecords] = useState([]);
+  const [ledgerAdmission, setLedgerAdmission] = useState(admissionNumber);
+  const [selectedPaymentAdmission, setSelectedPaymentAdmission] = useState(admissionNumber);
   const [gateway, setGateway] = useState(null);
   const [gatewayError, setGatewayError] = useState('');
   const [paymentError, setPaymentError] = useState('');
   const [paymentMessage, setPaymentMessage] = useState('');
   const [paymentAmountByClass, setPaymentAmountByClass] = useState({});
+  const [familyPaymentAmount, setFamilyPaymentAmount] = useState('');
+  const [paymentMode, setPaymentMode] = useState('single');
   const [isPaying, setIsPaying] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
 
@@ -80,9 +85,7 @@ const Fees = ({ session }) => {
         const data = await apiFetch('/fees/me');
         if (!alive) return;
         const students = Array.isArray(data?.students) ? data.students : [];
-        const match =
-          students.find((entry) => normalizeAdmission(entry.admissionNumber) === admissionNumber) || null;
-        setRecord(match);
+        setFeeRecords(students);
       } catch (err) {
         if (!alive) return;
         setError(err?.message || 'Unable to load fee details right now.');
@@ -112,21 +115,34 @@ const Fees = ({ session }) => {
     };
   }, []);
 
-  const payClassFee = async (entry) => {
+  useEffect(() => {
+    if (!feeRecords.length) return;
+    const admissions = feeRecords.map((entry) => normalizeAdmission(entry.admissionNumber));
+    if (!admissions.includes(ledgerAdmission)) {
+      setLedgerAdmission(admissions.includes(admissionNumber) ? admissionNumber : admissions[0]);
+    }
+    if (!admissions.includes(selectedPaymentAdmission)) {
+      setSelectedPaymentAdmission(admissions.includes(admissionNumber) ? admissionNumber : admissions[0]);
+    }
+  }, [admissionNumber, feeRecords, ledgerAdmission, selectedPaymentAdmission]);
+
+  const record =
+    feeRecords.find((entry) => normalizeAdmission(entry.admissionNumber) === ledgerAdmission) || null;
+  const selectedPaymentRecord =
+    feeRecords.find((entry) => normalizeAdmission(entry.admissionNumber) === selectedPaymentAdmission) || null;
+  const siblingPaymentTotal = feeRecords.reduce((total, entry) =>
+    total + Math.max(0, Number(entry.totals?.pending) || 0), 0);
+
+  const startCheckout = async (requestBody, description, clearAmount) => {
     setPaymentError('');
     setPaymentMessage('');
-    const amount = Number(paymentAmountByClass[entry.className] ?? entry.pending);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(entry.pending)) {
-      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(entry.pending)} for ${entry.className}.`);
-      return;
-    }
     setIsPaying(true);
     let orderId = '';
     try {
       if (!gateway?.configured) throw new Error('Online fee payments are not configured. Please contact the accounts office.');
       const order = await apiFetch('/payments/razorpay/orders', {
         method: 'POST',
-        body: JSON.stringify({ admissionNumber, className: entry.className, amount }),
+        body: JSON.stringify(requestBody),
       });
       orderId = order.orderId;
       await loadRazorpay();
@@ -135,14 +151,18 @@ const Fees = ({ session }) => {
         amount: order.amount,
         currency: order.currency,
         name: schoolName,
-        description: `School fee · ${order.className}`,
+        description,
         order_id: order.orderId,
         prefill: {
-          name: student.displayName || order.studentName,
+          name: order.studentName || student.displayName,
           email: student.email || '',
           contact: student.guardianPhone || student.phone || '',
         },
-        notes: { admission_number: order.admissionNumber, class_name: order.className },
+        notes: {
+          admission_number: order.admissionNumber,
+          allocation_mode: order.allocationMode,
+          class_name: order.className,
+        },
         method: { upi: true },
         theme: { color: '#4338ca' },
         handler: async (paymentResponse) => {
@@ -152,11 +172,7 @@ const Fees = ({ session }) => {
               body: JSON.stringify(paymentResponse),
             });
             setPaymentMessage(`${verification.message} Receipt: ${verification.receiptNo}.`);
-            setPaymentAmountByClass((current) => {
-              const next = { ...current };
-              delete next[entry.className];
-              return next;
-            });
+            clearAmount();
             setRefreshToken((value) => value + 1);
           } catch (caught) {
             setPaymentError(caught?.message || 'Payment verification failed. Keep the payment ID and contact the accounts office.');
@@ -188,10 +204,42 @@ const Fees = ({ session }) => {
     }
   };
 
+  const payClassFee = async (entry) => {
+    const amount = Number(paymentAmountByClass[`${selectedPaymentAdmission}:${entry.className}`] ?? entry.pending);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(entry.pending)) {
+      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(entry.pending)} for ${entry.className}.`);
+      return;
+    }
+    await startCheckout({
+      allocationMode: 'single',
+      admissionNumber: selectedPaymentAdmission,
+      className: entry.className,
+      amount,
+    }, `School fee · ${selectedPaymentRecord?.name || 'Student'} · ${entry.className}`, () => {
+      setPaymentAmountByClass((current) => {
+        const next = { ...current };
+        delete next[`${selectedPaymentAdmission}:${entry.className}`];
+        return next;
+      });
+    });
+  };
+
+  const paySiblingSplit = async () => {
+    const amount = Number(familyPaymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > siblingPaymentTotal) {
+      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(siblingPaymentTotal)} for linked siblings.`);
+      return;
+    }
+    await startCheckout({
+      allocationMode: 'equal',
+      amount,
+    }, `Equal sibling fee split · ${feeRecords.length} children`, () => setFamilyPaymentAmount(''));
+  };
+
   const totals = record?.totals || emptyTotals;
   const classLedger = Array.isArray(record?.classLedger) ? record.classLedger : [];
   const transport = record?.transport || emptyTransport;
-  const hasRecord = Boolean(record?.hasRecord);
+  const hasAnyRecord = feeRecords.some((entry) => entry.hasRecord);
   const status = record?.status || 'Clear';
   const concession = record?.concession || 0;
 
@@ -216,7 +264,7 @@ const Fees = ({ session }) => {
             <Wallet className="w-5 h-5" /> Fees & Services
           </h2>
           <p className="text-xs font-bold text-slate-500 mt-1">
-            {student.displayName} | {getClassLabel(student)} | {student.admissionNumber}
+            {record?.name || student.displayName} | {record?.className || getClassLabel(student)} | {record?.admissionNumber || student.admissionNumber}
           </p>
         </div>
 
@@ -228,6 +276,36 @@ const Fees = ({ session }) => {
           <Download className="w-4 h-4" /> Print Ledger
         </button>
       </section>
+
+      {feeRecords.length > 1 && (
+        <section className="glass-card rounded-3xl p-5">
+          <h3 className="text-sm font-black flex items-center gap-2"><Users className="h-4 w-4" /> Linked siblings</h3>
+          <p className="mt-1 text-xs font-semibold text-slate-500">Select a child to review their individual ledger and receipts.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {feeRecords.map((sibling) => {
+              const isSelected = normalizeAdmission(sibling.admissionNumber) === ledgerAdmission;
+              return (
+                <button
+                  type="button"
+                  key={sibling.admissionNumber}
+                  onClick={() => setLedgerAdmission(normalizeAdmission(sibling.admissionNumber))}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    isSelected ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-300'
+                  }`}
+                >
+                  <span className="block text-sm font-black">{sibling.name || sibling.admissionNumber}</span>
+                  <span className="mt-1 block text-xs font-semibold text-slate-500">
+                    {sibling.className || 'Class —'} · {sibling.admissionNumber}
+                  </span>
+                  <span className="mt-3 block text-xs font-bold text-amber-700">
+                    Due: {formatCurrency(sibling.totals?.pending || 0)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {loading && (
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -243,7 +321,7 @@ const Fees = ({ session }) => {
         </section>
       )}
 
-      {!loading && !error && !hasRecord && (
+      {!loading && !error && !hasAnyRecord && (
         <section className="glass-card rounded-3xl p-5">
           <h3 className="text-sm font-black flex items-center gap-2">
             <CreditCard className="h-4 w-4" /> Pay school fees online
@@ -254,7 +332,7 @@ const Fees = ({ session }) => {
         </section>
       )}
 
-      {!loading && !error && hasRecord && (
+      {!loading && !error && hasAnyRecord && (
       <>
       {(paymentError || paymentMessage || gatewayError) && (
         <section role={paymentError || gatewayError ? 'alert' : 'status'} className={`rounded-2xl border p-4 text-sm font-semibold ${
@@ -279,12 +357,56 @@ const Fees = ({ session }) => {
           <div className="mb-4">
             <h3 className="text-sm font-black flex items-center gap-2"><CreditCard className="h-4 w-4" />Pay school fees online</h3>
             <p className="mt-1 text-xs font-semibold text-slate-500">
-              Choose your amount, then pay using Razorpay UPI app or QR when available. A receipt is added after the school server confirms payment.
+              Choose a child for a single payment, or split your payment equally across linked siblings with balances. Receipts appear after server verification.
             </p>
           </div>
-          {totals.pending <= 0 ? (
+          {feeRecords.length > 1 && (
+            <div className="mb-4 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMode('single')}
+                className={`rounded-xl border p-3 text-left text-xs font-black ${
+                  paymentMode === 'single' ? 'border-indigo-500 bg-indigo-50 text-indigo-800' : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                Pay one child
+                <span className="mt-1 block text-[10px] font-semibold">Choose a child, class, and amount.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMode('equal')}
+                className={`rounded-xl border p-3 text-left text-xs font-black ${
+                  paymentMode === 'equal' ? 'border-indigo-500 bg-indigo-50 text-indigo-800' : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                Split equally across siblings
+                <span className="mt-1 block text-[10px] font-semibold">Shares are capped at each child’s balance.</span>
+              </button>
+            </div>
+          )}
+          {paymentMode === 'single' && (
+            <label className="mb-4 block max-w-md space-y-1.5 text-xs font-bold text-slate-600">
+              <span>Child whose fees you want to pay</span>
+              <select
+                value={selectedPaymentAdmission}
+                onChange={(event) => setSelectedPaymentAdmission(event.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+              >
+                {feeRecords.map((sibling) => (
+                  <option key={sibling.admissionNumber} value={normalizeAdmission(sibling.admissionNumber)}>
+                    {sibling.name || sibling.admissionNumber} · {sibling.admissionNumber}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {paymentMode === 'single' && (!selectedPaymentRecord || Number(selectedPaymentRecord.totals?.pending || 0) <= 0) ? (
             <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
-              No pending fee balance is available for online payment.
+              This child has no pending fee balance.
+            </p>
+          ) : paymentMode === 'equal' && siblingPaymentTotal <= 0 ? (
+            <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+              No linked sibling has a pending fee balance.
             </p>
           ) : !gateway ? (
             <p className="rounded-xl bg-slate-100 p-3 text-xs font-semibold text-slate-600">
@@ -292,9 +414,37 @@ const Fees = ({ session }) => {
             </p>
           ) : !gateway.configured ? (
             <p className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">Online payment is not configured yet. Please contact the accounts office to pay manually.</p>
+          ) : paymentMode === 'equal' ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-indigo-50 p-3 text-xs font-semibold text-indigo-900">
+                Available sibling balance: {formatCurrency(siblingPaymentTotal)}. The server divides your amount evenly among children with dues, then applies each child’s share to their oldest unpaid class balances.
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <label className="block space-y-1 text-[10px] font-bold text-slate-500">
+                  <span>Total amount (INR)</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    max={siblingPaymentTotal}
+                    step="0.01"
+                    value={familyPaymentAmount}
+                    onChange={(event) => setFamilyPaymentAmount(event.target.value)}
+                    className="w-48 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold text-slate-900"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={isPaying}
+                  onClick={paySiblingSplit}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <CreditCard className="h-4 w-4" />{isPaying ? 'Processing…' : 'Pay sibling fees'}
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="space-y-3">
-              {classLedger.filter((entry) => Number(entry.pending) > 0).map((entry) => (
+              {(selectedPaymentRecord?.classLedger || []).filter((entry) => Number(entry.pending) > 0).map((entry) => (
                 <div key={entry.className} className="flex flex-col gap-3 rounded-2xl border border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-black">{entry.className}</p>
@@ -308,10 +458,10 @@ const Fees = ({ session }) => {
                         min="1"
                         max={entry.pending}
                         step="0.01"
-                        value={paymentAmountByClass[entry.className] ?? entry.pending}
+                        value={paymentAmountByClass[`${selectedPaymentAdmission}:${entry.className}`] ?? entry.pending}
                         onChange={(event) => setPaymentAmountByClass((current) => ({
                           ...current,
-                          [entry.className]: event.target.value,
+                          [`${selectedPaymentAdmission}:${entry.className}`]: event.target.value,
                         }))}
                         className="w-36 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold text-slate-900"
                       />
@@ -327,6 +477,11 @@ const Fees = ({ session }) => {
                   </div>
                 </div>
               ))}
+              {!(selectedPaymentRecord?.classLedger || []).some((entry) => Number(entry.pending) > 0) && (
+                <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+                  No pending fee class is available for this child.
+                </p>
+              )}
             </div>
           )}
         </section>

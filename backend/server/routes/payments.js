@@ -10,6 +10,10 @@ import {
   saveRazorpayCredentials,
   verifyRazorpayCredentials,
 } from '../utils/razorpayConfig.js';
+import {
+  allocateEqualFamilyPayment,
+  allocateSingleChildPayment,
+} from '../utils/feePaymentAllocations.js';
 
 const router = express.Router();
 const STUDENTS_NAMESPACE = 'admin-student-management-students';
@@ -49,7 +53,11 @@ const amountValue = (value) => {
   if (!Number.isFinite(result) || result <= 0 || Math.abs(result * 100 - Math.round(result * 100)) > 1e-7) {
     throw Object.assign(new Error('Payment amount must be greater than zero with at most two decimal places.'), { status: 400 });
   }
-  return Math.round(result * 100);
+  const amountPaise = Math.round(result * 100);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise > 2147483647) {
+    throw Object.assign(new Error('Payment amount exceeds the supported range.'), { status: 400 });
+  }
+  return amountPaise;
 };
 
 const recordAdmission = (record = {}) => normalizeAdmission(
@@ -87,7 +95,7 @@ const getAccountAdmissions = (auth = {}) => new Set(
     .filter(Boolean)
 );
 
-const getStudentRecord = async (client, admissionNumber, { lock = false } = {}) => {
+const getStudentState = async (client, { lock = false } = {}) => {
   const result = await client.query(`
     SELECT id, value FROM public.modulestates
     WHERE namespace = $1
@@ -96,11 +104,44 @@ const getStudentRecord = async (client, admissionNumber, { lock = false } = {}) 
   const state = result.rows[0];
   if (!state?.value) return null;
   state.value = EJSON.parse(JSON.stringify(state.value), { relaxed: false });
-  if (!Array.isArray(state.value)) return null;
+  return Array.isArray(state.value) ? state : null;
+};
+
+const findStudentRecord = (state, admissionNumber) => {
+  if (!Array.isArray(state?.value)) return null;
   const index = state.value.findIndex((record) => recordAdmission(record) === admissionNumber);
   if (index < 0) return null;
   return { state, index, record: state.value[index] };
 };
+
+const getPaymentAllocationDetails = (payment) => {
+  let details = payment?.allocation_details;
+  if (typeof details === 'string') {
+    try {
+      details = JSON.parse(details);
+    } catch {
+      details = null;
+    }
+  }
+  if (Array.isArray(details?.allocations) && details.allocations.length) return details;
+  return {
+    mode: 'single',
+    allocations: [{
+      admissionNumber: normalizeAdmission(payment?.admission_number),
+      studentName: payment?.student_name || 'Student',
+      className: payment?.class_name,
+      amountPaise: Number(payment?.amount_paise),
+    }],
+  };
+};
+
+const getFamilyAccountAdmissions = (auth = {}) => [
+  ...new Set(
+    (Array.isArray(auth.studentProfiles) ? auth.studentProfiles : [])
+      .map((profile) => normalizeAdmission(profile.admissionNumber || profile.id))
+      .filter(Boolean)
+  ),
+];
 
 const razorpayRequest = async (path, method = 'GET', body) => {
   const { keyId, keySecret } = await requireGatewayConfig();
@@ -132,7 +173,12 @@ const getOwnedPayment = async (request, orderId) => {
   `, [orderId]);
   const payment = result.rows[0];
   if (!payment) throw Object.assign(new Error('Payment order was not found.'), { status: 404 });
-  if (!getAccountAdmissions(request.auth).has(normalizeAdmission(payment.admission_number))) {
+  const allowedAdmissions = getAccountAdmissions(request.auth);
+  const allocations = getPaymentAllocationDetails(payment).allocations;
+  if (
+    !allocations.length ||
+    allocations.some((allocation) => !allowedAdmissions.has(normalizeAdmission(allocation.admissionNumber)))
+  ) {
     throw Object.assign(new Error('This fee payment does not belong to your student account.'), { status: 403 });
   }
   return payment;
@@ -180,62 +226,96 @@ router.put('/razorpay/admin-config', requireRole('admin'), requireAdministrator,
 router.post('/razorpay/orders', requireRole('student'), async (request, response) => {
   try {
     const { keyId } = await requireGatewayConfig();
-    const admissionNumber = normalizeAdmission(request.body.admissionNumber);
-    if (!admissionNumber || !getAccountAdmissions(request.auth).has(admissionNumber)) {
-      response.status(403).json({ message: 'Select a student profile linked to your account.' });
-      return;
-    }
-    const className = String(request.body.className || '').trim();
-    if (!className || className.length > 120) {
-      response.status(400).json({ message: 'Select a valid fee class.' });
+    const allocationMode = request.body?.allocationMode || 'single';
+    if (!['single', 'equal'].includes(allocationMode)) {
+      response.status(400).json({ message: 'Choose a single-child payment or an equal sibling split.' });
       return;
     }
     const amountPaise = amountValue(request.body.amount);
+    const accountAdmissions = getFamilyAccountAdmissions(request.auth);
+    const allowedAdmissions = new Set(accountAdmissions);
     const client = await getPostgresPool().connect();
-    let student;
-    let ledgerEntry;
+    let accounts = [];
     try {
-      const found = await getStudentRecord(client, admissionNumber);
-      if (!found) {
-        response.status(404).json({ message: 'Student fee record was not found.' });
+      const state = await getStudentState(client);
+      if (!state) {
+        response.status(404).json({ message: 'Student fee records were not found.' });
         return;
       }
-      student = found.record;
-      ledgerEntry = buildLedger(student).find((entry) => entry.className.toLowerCase() === className.toLowerCase());
+      const targetAdmissions = allocationMode === 'equal'
+        ? accountAdmissions
+        : [normalizeAdmission(request.body.admissionNumber)];
+      if (
+        !targetAdmissions.length ||
+        targetAdmissions.some((admission) => !admission || !allowedAdmissions.has(admission))
+      ) {
+        response.status(403).json({ message: 'Select student profiles linked to your account.' });
+        return;
+      }
+      if (allocationMode === 'single' && (!String(request.body.className || '').trim() || String(request.body.className).trim().length > 120)) {
+        response.status(400).json({ message: 'Select a valid fee class.' });
+        return;
+      }
+      accounts = targetAdmissions.map((admissionNumber) => {
+        const found = findStudentRecord(state, admissionNumber);
+        if (!found && allocationMode === 'single') {
+          throw Object.assign(new Error('A linked student fee record was not found.'), { status: 404 });
+        }
+        const student = found?.record;
+        const profile = request.auth.studentProfiles.find(
+          (entry) => normalizeAdmission(entry.admissionNumber || entry.id) === admissionNumber
+        );
+        return {
+          admissionNumber,
+          studentName: String(unwrapStoredValue(
+            student?.name || student?.displayName || student?.studentName ||
+            profile?.displayName || profile?.name || 'Student'
+          )).slice(0, 180),
+          ledger: student ? buildLedger(student) : [],
+        };
+      });
     } finally {
       client.release();
     }
-    if (!ledgerEntry) {
-      response.status(404).json({ message: 'Fee ledger entry was not found for this class.' });
-      return;
+    const allocations = allocationMode === 'equal'
+      ? allocateEqualFamilyPayment(accounts, amountPaise)
+      : allocateSingleChildPayment(accounts[0], String(request.body.className || '').trim(), amountPaise);
+    const allocatedPaise = allocations.reduce((total, allocation) => total + allocation.amountPaise, 0);
+    if (allocatedPaise !== amountPaise) {
+      throw Object.assign(new Error('The requested payment could not be fully allocated to fee balances.'), { status: 409 });
     }
-    const pendingPaise = Math.round(Math.max(0, ledgerEntry.assigned - ledgerEntry.paid) * 100);
-    if (amountPaise > pendingPaise) {
-      response.status(400).json({ message: 'Payment amount cannot exceed the current class fee balance.' });
-      return;
-    }
+    const primaryAllocation = allocations[0];
+    const primaryAccount = accounts.find((account) => account.admissionNumber === primaryAllocation.admissionNumber);
+    const familyPayment = allocationMode === 'equal';
+    const allocationDetails = { mode: allocationMode, allocations };
+    const studentName = familyPayment
+      ? 'Sibling family fee payment'
+      : primaryAllocation.studentName;
+    const paymentClassName = familyPayment ? 'Sibling family fees' : primaryAllocation.className;
 
     const order = await razorpayRequest('/orders', 'POST', {
       amount: amountPaise,
       currency: 'INR',
       receipt: `MGPS-${randomUUID().replaceAll('-', '').slice(0, 24)}`,
       notes: {
-        admission_number: admissionNumber,
-        class_name: className,
+        admission_number: primaryAllocation.admissionNumber,
+        allocation_mode: allocationMode,
+        class_name: paymentClassName,
       },
     });
     const id = randomUUID();
     await getPostgresPool().query(`
       INSERT INTO public.finance_online_payments
-        (id, razorpay_order_id, admission_number, student_name, class_name, amount_paise, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (id, razorpay_order_id, admission_number, student_name, class_name, amount_paise, allocation_details, created_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
     `, [
       id,
       order.id,
-      admissionNumber,
-      String(unwrapStoredValue(student.name || student.displayName || student.studentName || 'Student')).slice(0, 180),
-      ledgerEntry.className,
+      primaryAllocation.admissionNumber,
+      studentName,
+      paymentClassName,
       amountPaise,
+      JSON.stringify(allocationDetails),
       request.auth.username,
     ]);
     response.status(201).json({
@@ -243,9 +323,16 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
       orderId: order.id,
       amount: amountPaise,
       currency: 'INR',
-      studentName: String(unwrapStoredValue(student.name || student.displayName || student.studentName || 'Student')),
-      admissionNumber,
-      className: ledgerEntry.className,
+      studentName: familyPayment ? studentName : primaryAccount.studentName,
+      admissionNumber: primaryAllocation.admissionNumber,
+      className: paymentClassName,
+      allocationMode,
+      allocations: allocationDetails.allocations.map((allocation) => ({
+        admissionNumber: allocation.admissionNumber,
+        studentName: allocation.studentName,
+        className: allocation.className,
+        amount: allocation.amountPaise / 100,
+      })),
     });
   } catch (error) {
     if (error.status) {
@@ -310,36 +397,73 @@ router.post('/razorpay/verify', requireRole('student'), async (request, response
         response.json({ receiptNo, message: 'This payment was already verified.' });
         return;
       }
-      const found = await getStudentRecord(client, normalizeAdmission(currentPayment.admission_number), { lock: true });
-      if (!found) throw Object.assign(new Error('Student fee ledger no longer exists; contact the school accounts office.'), { status: 409 });
-      const { state, index } = found;
-      const student = { ...found.record };
-      const ledger = buildLedger(student);
-      const entryIndex = ledger.findIndex((entry) => entry.className.toLowerCase() === currentPayment.class_name.toLowerCase());
-      if (entryIndex < 0) throw Object.assign(new Error('Fee ledger entry no longer exists; contact the school accounts office.'), { status: 409 });
-      const entry = ledger[entryIndex];
-      const amount = Number(currentPayment.amount_paise) / 100;
-      receiptNo = `RZP-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
-      entry.paid = Math.round((entry.paid + amount) * 100) / 100;
-      entry.payments.push({
-        id: currentPayment.id,
-        amount,
-        date: new Date().toISOString(),
-        mode: 'Razorpay',
-        receiptNo,
-        gatewayPaymentId: paymentId,
-      });
-      student.feeLedger = ledger;
-      student.paidFees = Math.round((number(student.paidFees ?? student.collectedFees ?? student.feesPaid ?? student.paid) + amount) * 100) / 100;
-      const currentPending = number(student.pendingFees ?? student.feePending ?? student.balanceFees ?? student.unpaidFees ?? student.dueAmount);
-      if (student.pendingFees !== undefined || student.feePending === undefined) {
-        student.pendingFees = Math.round(Math.max(0, currentPending - amount) * 100) / 100;
-      } else {
-        student.feePending = Math.round(Math.max(0, currentPending - amount) * 100) / 100;
+      const currentDetails = getPaymentAllocationDetails(currentPayment);
+      const allowedAdmissions = getAccountAdmissions(request.auth);
+      const expectedAllocationTotal = currentDetails.allocations.reduce(
+        (total, allocation) => total + Number(allocation.amountPaise || 0),
+        0
+      );
+      if (
+        !currentDetails.allocations.length ||
+        currentDetails.allocations.some((allocation) => (
+          !allowedAdmissions.has(normalizeAdmission(allocation.admissionNumber)) ||
+          !Number.isSafeInteger(Number(allocation.amountPaise)) ||
+          Number(allocation.amountPaise) <= 0
+        )) ||
+        expectedAllocationTotal !== Number(currentPayment.amount_paise)
+      ) {
+        throw Object.assign(new Error('The saved fee allocation is invalid or no longer belongs to this account.'), { status: 409 });
       }
-      const nextState = [...state.value];
-      nextState[index] = student;
-      const updatedStudents = nextState;
+      const state = await getStudentState(client, { lock: true });
+      if (!state) throw Object.assign(new Error('Student fee records are unavailable; contact the school accounts office.'), { status: 409 });
+      receiptNo = `RZP-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
+      const paymentDate = new Date().toISOString();
+      currentDetails.allocations.forEach((allocation, allocationIndex) => {
+        const admissionNumber = normalizeAdmission(allocation.admissionNumber);
+        const found = findStudentRecord(state, admissionNumber);
+        if (!found) {
+          throw Object.assign(new Error('A sibling fee ledger no longer exists. Payment was captured; contact the school accounts office.'), { status: 409 });
+        }
+        const student = { ...found.record };
+        const ledger = buildLedger(student);
+        const entryIndex = ledger.findIndex(
+          (entry) => entry.className.toLowerCase() === String(allocation.className || '').toLowerCase()
+        );
+        if (entryIndex < 0) {
+          throw Object.assign(new Error('A fee class no longer exists. Payment was captured; contact the school accounts office.'), { status: 409 });
+        }
+        const entry = ledger[entryIndex];
+        const amountPaise = Number(allocation.amountPaise);
+        const pendingPaise = Math.round(Math.max(0, entry.assigned - entry.paid) * 100);
+        if (amountPaise > pendingPaise) {
+          throw Object.assign(new Error('A sibling balance changed before payment verification. Payment was captured; contact the school accounts office.'), { status: 409 });
+        }
+        const amount = amountPaise / 100;
+        entry.paid = Math.round((entry.paid + amount) * 100) / 100;
+        entry.payments.push({
+          id: `${currentPayment.id}-${allocationIndex + 1}`,
+          amount,
+          date: paymentDate,
+          mode: 'Razorpay',
+          receiptNo,
+          gatewayPaymentId: paymentId,
+          allocationMode: currentDetails.mode,
+        });
+        student.feeLedger = ledger;
+        const totals = ledger.reduce((sum, row) => ({
+          assigned: sum.assigned + row.assigned,
+          paid: sum.paid + row.paid,
+        }), { assigned: 0, paid: 0 });
+        student.paidFees = Math.round(totals.paid * 100) / 100;
+        const pending = Math.round(Math.max(0, totals.assigned - totals.paid) * 100) / 100;
+        if (student.pendingFees !== undefined || student.feePending === undefined) {
+          student.pendingFees = pending;
+        } else {
+          student.feePending = pending;
+        }
+        state.value[found.index] = student;
+      });
+      const nextState = state.value;
       await client.query(
         `UPDATE public.modulestates
          SET value = $2::jsonb,
@@ -420,7 +544,7 @@ router.get('/transactions', requireRole('admin', 'clerk'), async (request, respo
     return;
   }
   const result = await getPostgresPool().query(`
-    SELECT id, admission_number, student_name, class_name, amount_paise,
+    SELECT id, admission_number, student_name, class_name, amount_paise, allocation_details,
            currency, status, receipt_no, razorpay_order_id, razorpay_payment_id,
            created_at, paid_at
     FROM public.finance_online_payments

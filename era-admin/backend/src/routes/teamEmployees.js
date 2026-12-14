@@ -58,6 +58,7 @@ function serializeEmployee(row) {
     profileImageUrl: row.profile_image_url,
     mobileNumber: row.mobile_number,
     alternateMobileNumber: row.alternate_mobile_number,
+    address: row.address,
     departmentId: row.department_id,
     department: row.department_name,
     designation: row.designation,
@@ -533,6 +534,7 @@ router.post('/employees', requirePermission('team_access.employees.create'), asy
   const lastName = cleanText(request.body?.lastName, 100, { required: true });
   const mobileNumber = cleanText(request.body?.mobileNumber, 30) || null;
   const alternateMobileNumber = cleanText(request.body?.alternateMobileNumber, 30) || null;
+  const addressValue = cleanText(request.body?.address, 500);
   const designation = cleanText(request.body?.designation, 120) || null;
   const departmentId = request.body?.departmentId || null;
   const managerId = request.body?.reportingManagerId || null;
@@ -544,6 +546,10 @@ router.post('/employees', requirePermission('team_access.employees.create'), asy
 
   if (!email || !emailPattern.test(email) || !firstName || !lastName) {
     response.status(400).json({ message: 'Enter a valid email address, first name, and last name.' });
+    return;
+  }
+  if (addressValue === null) {
+    response.status(400).json({ message: 'Enter an address no longer than 500 characters.' });
     return;
   }
   if (
@@ -687,9 +693,9 @@ router.post('/employees', requirePermission('team_access.employees.create'), asy
     const created = await client.query(
       `INSERT INTO public.era_admin_employees
          (id, employee_number, email, first_name, last_name, profile_image_url,
-          mobile_number, alternate_mobile_number, department_id, designation,
+          mobile_number, alternate_mobile_number, address, department_id, designation,
           joining_date, reporting_manager_id, account_status, account_expires_at, mfa_required, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'invited', $13, FALSE, $14)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'invited', $14, FALSE, $15)
        RETURNING *`,
       [
         randomUUID(),
@@ -700,6 +706,7 @@ router.post('/employees', requirePermission('team_access.employees.create'), asy
         profileImageUrl,
         mobileNumber,
         alternateMobileNumber,
+        addressValue || null,
         departmentId,
         designation,
         joiningDate,
@@ -822,6 +829,7 @@ router.patch('/employees/:id', requirePermission('team_access.employees.edit'), 
     lastName: ['last_name', 100],
     mobileNumber: ['mobile_number', 30],
     alternateMobileNumber: ['alternate_mobile_number', 30],
+    address: ['address', 500],
     designation: ['designation', 120],
   };
   const updates = [];

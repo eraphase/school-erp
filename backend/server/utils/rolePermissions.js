@@ -3,8 +3,16 @@ import ModuleState from '../models/ModuleState.js';
 export const ROLE_PERMISSIONS_NAMESPACE = 'admin-role-permissions';
 export const DESIGNATIONS_NAMESPACE = 'admin-employee-designations';
 export const PORTAL_ACCESS_NAMESPACE = 'admin-portal-access';
+export const DELEGATABLE_ADMIN_MODULES = new Set([
+  'Academic Calender',
+  'Events',
+  'Meetings',
+  'Notices',
+  'Timetable',
+  'Transportation Desk',
+]);
 
-const staffRoles = new Set(['teacher', 'clerk', 'employee']);
+const permissionManagedRoles = new Set(['teacher', 'clerk', 'employee', 'student']);
 
 const defaultRolePermissions = {
   teacher: [
@@ -24,6 +32,14 @@ const defaultRolePermissions = {
     'Study Certificate', 'Leave Requests', 'Meetings', 'Timetable', 'Notices', 'Profile',
     'My Salary', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
   ],
+  employee: [
+    'Attendance', 'Application', 'Notices', 'Payroll', 'Id Card', 'Academic Calender',
+  ],
+  student: [
+    'Dashboard', 'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment',
+    'Attendance', 'Events', 'Examinations', 'Fees', 'Id Card', 'Leave Requests',
+    'Meetings', 'Notices', 'Profile', 'Vault', 'Certification', 'About Us', 'Settings',
+  ],
 };
 
 const getDefaultRolePermissions = (role) =>
@@ -36,13 +52,28 @@ const lockedEmployeePages = new Set([
   'Gate Pass',
   'Enquiry Form',
   'Integration Settings',
+  'Communication Integrations',
   'Roles Management',
+  'Role Management Instructions',
   'Users Management',
   'Employee Assignment Management',
   'Settings',
   'Payroll Management',
   'Manual Payroll',
   'Payroll Desk',
+  'User Management Desk',
+  'Admin Users',
+  'Clerk Users',
+  'Faculty Users',
+  'Student Users',
+  'Employee Users',
+  'ID Card Desk',
+  'Student ID Cards',
+  'Faculty ID Cards',
+  'Clerk ID Cards',
+  'Employee ID Cards',
+  'Admin ID Cards',
+  'Transport Students',
 ]);
 
 const moduleStatePage = (namespace) => {
@@ -108,7 +139,7 @@ const moduleStatePage = (namespace) => {
     ];
   }
   if (/^admin-finance/.test(namespace)) {
-    return ['Finance Dashboard', 'Manual Finance', 'Finance', 'Student Management', 'Student Assigning', 'Class Management'];
+    return ['Finance Dashboard', 'Manual Finance', 'Ledger', 'Finance', 'Student Management', 'Student Assigning', 'Class Management'];
   }
   if (/^admin-notices/.test(namespace)) return ['Notices', 'AI Assistant'];
   if (/^admin-subjects/.test(namespace)) return ['Subject Management', 'Class Management'];
@@ -125,6 +156,13 @@ const getPermissionPagesForRequest = (request) => {
 
   if (area === 'module-state') {
     return moduleStatePage(decodeURIComponent(segments[0] || ''));
+  }
+
+  if (area === 'transport') {
+    if (request.auth?.role !== 'employee' && ['students', 'assignments'].includes(segments[0])) {
+      return ['Transport Students'];
+    }
+    return ['Transportation Desk'];
   }
 
   const areaPages = {
@@ -148,11 +186,10 @@ const getPermissionPagesForRequest = (request) => {
     'hostel': 'Hostel Dashboard',
     'student-documents': 'Documents Management',
     'teacher-documents': 'Documents Management',
-    'transport': 'Transportation Desk',
     'timetable': 'Timetable',
     'vault': 'Vault',
-    'communication-integrations': 'Integration Settings',
-    'gmail': 'Integration Settings',
+    'communication-integrations': 'Communication Integrations',
+    'gmail': 'Communication Integrations',
   };
 
   if (area === 'stock') {
@@ -213,18 +250,19 @@ const getPermissionPagesForRequest = (request) => {
 
   if (area === 'payments') {
     if (segments[0] === 'transactions') {
-      return ['Payment Transactions', 'Online Fee Payments'];
+      return ['Transaction History', 'Payment Transactions', 'Online Fee Payments'];
     }
-    return ['Finance Dashboard', 'Online Fee Payments', 'Payment Transactions'];
+    return ['Integration Settings', 'Finance Dashboard', 'Online Fee Payments', 'Transaction History', 'Payment Transactions'];
   }
 
   if (area === 'fees') {
-    if (segments[0] === 'student') return ['Manual Finance', 'Finance Dashboard'];
-    return ['Finance Dashboard', 'Manual Finance'];
+    if (segments[0] === 'student') return ['Manual Finance', 'Finance Dashboard', 'Ledger'];
+    return ['Finance Dashboard', 'Manual Finance', 'Ledger'];
   }
 
   if (area === 'examinations') {
     const subPath = segments.join('/');
+    if (/^green-sheets/.test(subPath)) return ['Green Sheet'];
     if (/^board-/.test(subPath)) return [];
     if (subPath === 'state' || !subPath) {
       return [
@@ -262,6 +300,8 @@ export const getEffectivePermission = (permissions = {}, page) => {
   const legacyPermissionByPage = {
     'Finance Dashboard': 'Finance',
     'Manual Finance': 'Finance',
+    Ledger: 'Finance',
+    'Communication Integrations': 'Integration Settings',
     'Manual Payroll': 'Payroll',
   };
   const parentByPage = {
@@ -269,6 +309,7 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Enquiry Form': 'Reception Desk',
     'Class Management': 'Class Desk',
     'Class Preferences': 'Class Desk',
+    'Subject Management': 'Class Desk',
     'Section Management': 'Class Desk',
     'Stream Management': 'Class Desk',
     'Stock Dashboard': 'Stock Management',
@@ -294,16 +335,38 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Hostel Ledger': 'Hostel Management',
     'Finance Dashboard': 'Finance Desk',
     'Manual Finance': 'Finance Desk',
+    Ledger: 'Finance Desk',
+    'Integration Settings': 'Finance Desk',
+    'Transaction History': 'Finance Desk',
+    'Online Finance Desk': 'Finance Desk',
     'Online Fee Payments': 'Finance Desk',
     'Payment Transactions': 'Finance Desk',
     'Finance': 'Finance Desk',
     'Payroll Management': 'Payroll Desk',
     Payroll: 'Payroll Desk',
+    'Faculty Payroll': 'Payroll Desk',
+    'Clerk Payroll': 'Payroll Desk',
+    'Employee Payroll': 'Payroll Desk',
+    'Faculty Payroll Management': 'Payroll Desk',
+    'Clerk Payroll Management': 'Payroll Desk',
+    'Employee Payroll Management': 'Payroll Desk',
+    'Admin Users': 'User Management Desk',
+    'Clerk Users': 'User Management Desk',
+    'Faculty Users': 'User Management Desk',
+    'Student Users': 'User Management Desk',
+    'Employee Users': 'User Management Desk',
+    'Student ID Cards': 'ID Card Desk',
+    'Faculty ID Cards': 'ID Card Desk',
+    'Clerk ID Cards': 'ID Card Desk',
+    'Employee ID Cards': 'ID Card Desk',
+    'Admin ID Cards': 'ID Card Desk',
+    'Payroll Dashboard': 'Payroll Desk',
     'Manual Payroll': 'Payroll Desk',
     'Clerk Management': 'Clerk Desk',
     'Exam Creation': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
+    'Green Sheet': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',
     'Teacher Assignment': 'Faculty Desk',
     'Employee Management': 'Employee Desk',
@@ -339,11 +402,20 @@ const normalizePermissionMap = (value) => Object.fromEntries(
   Object.entries(isPermissionMap(value) ? value : {})
     .filter(([, access]) => ['admin', 'read', 'none'].includes(access))
 );
+const normalizeDelegatedModules = (value, { keepNone = false } = {}) => Object.fromEntries(
+  Object.entries(isPermissionMap(value) ? value : {})
+    .filter(([page, access]) => (
+      DELEGATABLE_ADMIN_MODULES.has(page) &&
+      ['admin', 'read', ...(keepNone ? ['none'] : [])].includes(access)
+    ))
+);
 
 export const resolvePortalPermissionContext = (auth = {}, legacyState = {}, portalState = {}) => {
   const legacyByDesignation = isPermissionMap(legacyState) ? legacyState : {};
   const roles = isPermissionMap(portalState?.roles) ? portalState.roles : {};
   const users = isPermissionMap(portalState?.users) ? portalState.users : {};
+  const delegatedRoles = isPermissionMap(portalState?.delegatedRoles) ? portalState.delegatedRoles : {};
+  const delegatedUsers = isPermissionMap(portalState?.delegatedUsers) ? portalState.delegatedUsers : {};
   const roleConfigured = Boolean(isPermissionMap(roles[auth.role]));
   const rolePermissions = normalizePermissionMap(
     roleConfigured ? roles[auth.role] : getDefaultRolePermissions(auth.role)
@@ -357,6 +429,11 @@ export const resolvePortalPermissionContext = (auth = {}, legacyState = {}, port
     ? users[username]
     : {};
   const individualPermissions = normalizePermissionMap(userRecord.permissions);
+  const roleDelegatedModules = normalizeDelegatedModules(delegatedRoles[auth.role]);
+  const userDelegatedModules = isPermissionMap(delegatedUsers[username]) &&
+    delegatedUsers[username].role === auth.role
+    ? normalizeDelegatedModules(delegatedUsers[username].modules, { keepNone: true })
+    : {};
 
   return {
     role: auth.role,
@@ -364,6 +441,10 @@ export const resolvePortalPermissionContext = (auth = {}, legacyState = {}, port
     roleConfigured,
     designationConfigured: Object.keys(designationPermissions).length > 0,
     individualPermissions,
+    delegatedModules: {
+      ...roleDelegatedModules,
+      ...userDelegatedModules,
+    },
     permissions: {
       ...rolePermissions,
       ...designationPermissions,
@@ -386,6 +467,13 @@ export const getPortalPermissionForPage = (auth, page, context) => {
   if (auth?.role === 'admin') return 'admin';
   if (!page) return 'none';
   if (auth?.role === 'employee' && lockedEmployeePages.has(page)) return 'none';
+  if (
+    DELEGATABLE_ADMIN_MODULES.has(page) &&
+    ['teacher', 'clerk'].includes(auth?.role) &&
+    ['admin', 'read'].includes(context.delegatedModules?.[page])
+  ) {
+    return context.delegatedModules[page];
+  }
   let access;
   if (hasOwn(context.permissions, page)) {
     access = getEffectivePermission(context.permissions, page);
@@ -395,6 +483,14 @@ export const getPortalPermissionForPage = (auth, page, context) => {
   }
   return ['admin', 'read', 'none'].includes(access) ? access : 'none';
 };
+
+export const hasDelegatedAdminRoleAccess = (request) =>
+  ['teacher', 'clerk'].includes(request.auth?.role) &&
+  ['admin', 'read'].includes(request.delegatedAdminModuleAccess) &&
+  (
+    request.delegatedAdminModuleAccess === 'admin' ||
+    ['GET', 'HEAD'].includes(request.method)
+  );
 
 const respondForPermission = (request, response, page, access) => {
   if (access === 'none') {
@@ -415,7 +511,7 @@ const respondForPermission = (request, response, page, access) => {
 };
 
 export const requirePortalPermission = (page) => async (request, response, next) => {
-  if (!staffRoles.has(request.auth?.role)) {
+  if (!permissionManagedRoles.has(request.auth?.role)) {
     next();
     return;
   }
@@ -431,7 +527,7 @@ export const requirePortalPermission = (page) => async (request, response, next)
 };
 
 export const enforceDesignationPermissions = async (request, response, next) => {
-  if (!staffRoles.has(request.auth?.role)) {
+  if (!permissionManagedRoles.has(request.auth?.role)) {
     next();
     return;
   }
@@ -444,9 +540,18 @@ export const enforceDesignationPermissions = async (request, response, next) => 
     }
 
     const page = getPermissionPageForRequest(request);
+    if (request.auth?.role === 'student' && !page) {
+      next();
+      return;
+    }
     const context = await getPortalPermissionContext(request.auth);
     const access = getPortalPermissionForPage(request.auth, page, context);
     if (!respondForPermission(request, response, page, access)) return;
+    request.delegatedAdminModuleAccess = DELEGATABLE_ADMIN_MODULES.has(page) &&
+      ['teacher', 'clerk'].includes(request.auth?.role)
+      ? context.delegatedModules?.[page] || 'none'
+      : 'none';
+    request.delegatedAdminModulePage = request.delegatedAdminModuleAccess !== 'none' ? page : '';
     next();
   } catch (error) {
     next(error);

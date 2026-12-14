@@ -32,6 +32,7 @@ import {
   verifyPassword,
 } from '../utils/identity.js';
 import {
+  DELEGATABLE_ADMIN_MODULES,
   DESIGNATIONS_NAMESPACE,
   PORTAL_ACCESS_NAMESPACE,
   ROLE_PERMISSIONS_NAMESPACE,
@@ -44,9 +45,11 @@ const schoolCodePattern = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
 const normalizeSchoolCode = (value) => String(value || '').trim().toUpperCase();
 
 const ROLE_PERMISSION_KEYS = new Set([
-  'Dashboard', 'AI Assistant', 'Academic Calender', 'Application', 'Assignment', 'Attendance',
+  'Dashboard', 'AI Assistant', 'Academic Calender', 'Application', 'Student Applications',
+  'Faculty Applications', 'Clerk Applications', 'Employee Applications', 'Assignment', 'Attendance',
   'AI Feature', 'AI Management', 'AI Calling Agent',
-  'Admin Management', 'Roles Management', 'Class Desk', 'Class Management', 'Complaint Board', 'Class Preferences',
+  'Admin Management', 'Roles Management', 'Role Management Instructions', 'Roles & Management',
+  'Class Desk', 'Class Management', 'Complaint Board', 'Class Preferences',
   'Section Management', 'Stream Management',
   'Stock Management', 'Stock Dashboard', 'Stock Item Register', 'Stock Categories',
   'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger',
@@ -55,24 +58,34 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Hostel Management', 'Hostel Dashboard', 'Hostel Register', 'Room Management',
   'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger',
   'Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Manual Payroll',
-  'Payroll Desk', 'Payroll Management',
-  'Online Fee Payments', 'Payment Transactions',
+  'Online Finance Desk', 'Ledger', 'Transaction History',
+  'Payroll Desk', 'Payroll Management', 'Faculty Payroll', 'Clerk Payroll', 'Employee Payroll',
+  'Faculty Payroll Management', 'Clerk Payroll Management', 'Employee Payroll Management',
+  'Online Fee Payments', 'Payment Transactions', 'Integration Settings',
   'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk', 'Examinations',
   'Gate Pass', 'Enquiry Form',
-  'Exam Creation',
+  'Exam Creation', 'Green Sheet',
   'Report Card Management', 'Marks Management', 'Finance', 'Payroll', 'Timetable',
   'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
   'Employee Management', 'Employee Assignment Management', 'Id Card',
   'Transfer Certificate', 'Study Certificate', 'Leave Requests', 'Meetings', 'Notices',
   'Profile', 'Student Desk', 'Student Management', 'Student Assigning', 'Sibling Assigning',
-  'Users Management', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
-  'Reception Desk', 'Integration Settings', 'Transport Management', 'Transportation Desk', 'Transport Students',
+  'Users Management', 'User Management Desk', 'Admin Users', 'Clerk Users', 'Faculty Users',
+  'Student Users', 'Employee Users', 'Vault', 'Subject Management', 'Certification', 'About Us', 'Settings',
+  'Reception Desk', 'Integration Settings', 'Communication Integrations', 'Transport Management', 'Transportation Desk', 'Transport Students',
   'Modules Store', 'My Class', 'My Salary', 'Fees',
 ]);
 const ADMIN_ONLY_PERMISSION_KEYS = new Set([
-  'Admin Management', 'Roles Management', 'Users Management',
-  'Employee Assignment Management', 'Payroll Desk', 'Payroll Management', 'Settings',
+  'Admin Management', 'Roles Management', 'Role Management Instructions', 'Roles & Management',
+  'Users Management', 'User Management Desk', 'Admin Users', 'Clerk Users', 'Faculty Users',
+  'Student Users', 'Employee Users',
+  'Employee Assignment Management', 'Payroll Desk', 'Payroll Management', 'Faculty Payroll Management',
+  'Clerk Payroll Management', 'Employee Payroll Management', 'Faculty Payroll', 'Clerk Payroll',
+  'Employee Payroll', 'Payroll', 'Manual Payroll', 'Settings',
 ]);
+const STUDENT_ADMIN_ONLY_PERMISSION_KEYS = new Set(
+  [...ADMIN_ONLY_PERMISSION_KEYS].filter((page) => page !== 'Settings')
+);
 const EMPLOYEE_LOCKED_PERMISSION_KEYS = new Set([
   ...ADMIN_ONLY_PERMISSION_KEYS,
   'Complaint Board',
@@ -80,7 +93,9 @@ const EMPLOYEE_LOCKED_PERMISSION_KEYS = new Set([
   'Gate Pass',
   'Enquiry Form',
   'Integration Settings',
+  'Communication Integrations',
   'Manual Payroll',
+  'Transport Students',
 ]);
 
 // Rate limits: block credential-stuffing on /login and OTP abuse on password reset.
@@ -1451,24 +1466,32 @@ router.get('/role-access', ensurePostgres, requireAuth, async (request, response
     defaultAccess: access.defaultAccess,
     permissions: access.permissions,
     individualPermissions: access.individualPermissions,
+    delegatedModules: access.delegatedModules,
   });
 });
 
-router.get('/role-permissions', ensurePostgres, requireAuth, requireRole('admin'), async (_request, response) => {
-  const [designationState, permissionState, portalAccessState, staffUsers] = await Promise.all([
+router.get('/role-permissions', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
+  const [designationState, permissionState, portalAccessState, staffUsers, membership] = await Promise.all([
     ModuleState.findOne({ namespace: DESIGNATIONS_NAMESPACE }).lean(),
     ModuleState.findOne({ namespace: ROLE_PERMISSIONS_NAMESPACE }).lean(),
     ModuleState.findOne({ namespace: PORTAL_ACCESS_NAMESPACE }).lean(),
-    User.find({ role: { $in: ['teacher', 'clerk', 'employee'] } })
+    User.find({ role: { $in: ['teacher', 'clerk', 'employee', 'student'] } })
       .select('username role displayName isActive profile.employeeProfile.designation')
       .sort({ role: 1, displayName: 1, username: 1 })
       .lean(),
+    getSchoolMembershipAccess(
+      request.auth.schoolId,
+      request.currentAcademicSessionId,
+      request.auth.role
+    ),
   ]);
   const portalAccess = portalAccessState?.value && typeof portalAccessState.value === 'object'
     ? portalAccessState.value
     : {};
   response.json({
     designations: Array.isArray(designationState?.value) ? designationState.value : [],
+    allowedEmployeeDesignations: membership.allowedEmployeeDesignations,
+    employeeRoleLimit: membership.employeeRoleLimit,
     permissions: permissionState?.value && typeof permissionState.value === 'object'
       ? permissionState.value
       : {},
@@ -1477,6 +1500,12 @@ router.get('/role-permissions', ensurePostgres, requireAuth, requireRole('admin'
       : {},
     individualPermissions: portalAccess.users && typeof portalAccess.users === 'object'
       ? portalAccess.users
+      : {},
+    delegatedRoleModules: portalAccess.delegatedRoles && typeof portalAccess.delegatedRoles === 'object'
+      ? portalAccess.delegatedRoles
+      : {},
+    delegatedUserModules: portalAccess.delegatedUsers && typeof portalAccess.delegatedUsers === 'object'
+      ? portalAccess.delegatedUsers
       : {},
     staffUsers: staffUsers.map((user) => ({
       username: user.username,
@@ -1498,6 +1527,18 @@ router.put('/role-permissions/:designation', ensurePostgres, requireAuth, requir
 
   if (!designation || !designations.includes(designation)) {
     response.status(404).json({ message: 'This employee designation does not exist.' });
+    return;
+  }
+  const membership = await getSchoolMembershipAccess(
+    request.auth.schoolId,
+    request.currentAcademicSessionId,
+    request.auth.role
+  );
+  if (Array.isArray(membership.allowedEmployeeDesignations) &&
+    !membership.allowedEmployeeDesignations.includes(designation)) {
+    response.status(403).json({
+      message: 'This designation is not allowed by the school’s current subscription.',
+    });
     return;
   }
 
@@ -1543,8 +1584,8 @@ router.put('/role-permissions/:designation', ensurePostgres, requireAuth, requir
 
 router.put('/role-permissions/roles/:role', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
   const role = String(request.params.role || '').trim().toLowerCase();
-  if (!['teacher', 'clerk', 'employee'].includes(role)) {
-    response.status(404).json({ message: 'This staff role does not support portal access settings.' });
+  if (!['teacher', 'clerk', 'employee', 'student'].includes(role)) {
+    response.status(404).json({ message: 'This role does not support portal access settings.' });
     return;
   }
 
@@ -1565,12 +1606,33 @@ router.put('/role-permissions/roles/:role', ensurePostgres, requireAuth, require
     return;
   }
 
+  const submittedDelegatedModules = request.body?.delegatedModules;
+  if (submittedDelegatedModules !== undefined) {
+    if (!submittedDelegatedModules || typeof submittedDelegatedModules !== 'object' || Array.isArray(submittedDelegatedModules)) {
+      response.status(400).json({ message: 'A delegated modules object is required.' });
+      return;
+    }
+    const invalidDelegated = Object.entries(submittedDelegatedModules).find(
+      ([page, access]) => !DELEGATABLE_ADMIN_MODULES.has(page) || !['none', 'read', 'admin'].includes(access)
+    );
+    if (invalidDelegated) {
+      response.status(400).json({ message: `Invalid delegated module access for ${invalidDelegated[0]}.` });
+      return;
+    }
+    if (!['teacher', 'clerk'].includes(role) && Object.values(submittedDelegatedModules).some((access) => access !== 'none')) {
+      response.status(400).json({ message: 'Delegated admin modules are available only to Teacher and Clerk portals.' });
+      return;
+    }
+  }
+
   const normalizedPermissions = Object.fromEntries(
     [...ROLE_PERMISSION_KEYS].map((key) => [
       key,
       role === 'employee' && EMPLOYEE_LOCKED_PERMISSION_KEYS.has(key)
         ? 'none'
-        : submitted[key] || 'none',
+        : role === 'student' && STUDENT_ADMIN_ONLY_PERMISSION_KEYS.has(key)
+          ? 'none'
+          : submitted[key] || 'none',
     ])
   );
   const currentRecord = await ModuleState.findOne({ namespace: PORTAL_ACCESS_NAMESPACE }).lean();
@@ -1580,9 +1642,21 @@ router.put('/role-permissions/roles/:role', ensurePostgres, requireAuth, require
   const currentRoles = currentValue.roles && typeof currentValue.roles === 'object'
     ? currentValue.roles
     : {};
+  const currentDelegatedRoles = currentValue.delegatedRoles && typeof currentValue.delegatedRoles === 'object'
+    ? { ...currentValue.delegatedRoles }
+    : {};
+  if (submittedDelegatedModules !== undefined) {
+    const normalizedDelegatedModules = Object.fromEntries(
+      Object.entries(submittedDelegatedModules)
+        .filter(([, access]) => ['read', 'admin'].includes(access))
+    );
+    if (Object.keys(normalizedDelegatedModules).length) currentDelegatedRoles[role] = normalizedDelegatedModules;
+    else delete currentDelegatedRoles[role];
+  }
   const nextValue = {
     ...currentValue,
     roles: { ...currentRoles, [role]: normalizedPermissions },
+    delegatedRoles: currentDelegatedRoles,
   };
   await ModuleState.findOneAndUpdate(
     { namespace: PORTAL_ACCESS_NAMESPACE },
@@ -1590,19 +1664,24 @@ router.put('/role-permissions/roles/:role', ensurePostgres, requireAuth, require
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
-  response.json({ role, permissions: normalizedPermissions, message: `${role} portal permissions saved.` });
+  response.json({
+    role,
+    permissions: normalizedPermissions,
+    delegatedModules: currentDelegatedRoles[role] || {},
+    message: `${role} portal permissions saved.`,
+  });
 });
 
 router.put('/role-permissions/users/:username', ensurePostgres, requireAuth, requireRole('admin'), async (request, response) => {
   const username = String(request.params.username || '').trim().toUpperCase();
   if (!/^[A-Z0-9._-]{1,60}$/.test(username)) {
-    response.status(400).json({ message: 'A valid staff username is required.' });
+    response.status(400).json({ message: 'A valid portal username is required.' });
     return;
   }
 
   const user = await User.findOne({
     username,
-    role: { $in: ['teacher', 'clerk', 'employee'] },
+    role: { $in: ['teacher', 'clerk', 'employee', 'student'] },
   }).select('username role').lean();
   if (!user) {
     response.status(404).json({ message: 'This staff account does not exist.' });
@@ -1626,10 +1705,33 @@ router.put('/role-permissions/users/:username', ensurePostgres, requireAuth, req
     return;
   }
 
-  if (user.role === 'employee' && Object.entries(submitted).some(
-    ([page, access]) => EMPLOYEE_LOCKED_PERMISSION_KEYS.has(page) && access !== 'none'
+  const submittedDelegatedModules = request.body?.delegatedModules;
+  if (submittedDelegatedModules !== undefined) {
+    if (!submittedDelegatedModules || typeof submittedDelegatedModules !== 'object' || Array.isArray(submittedDelegatedModules)) {
+      response.status(400).json({ message: 'A delegated modules object is required.' });
+      return;
+    }
+    const invalidDelegated = Object.entries(submittedDelegatedModules).find(
+      ([page, access]) => !DELEGATABLE_ADMIN_MODULES.has(page) || !['none', 'read', 'admin'].includes(access)
+    );
+    if (invalidDelegated) {
+      response.status(400).json({ message: `Invalid delegated module access for ${invalidDelegated[0]}.` });
+      return;
+    }
+    if (!['teacher', 'clerk'].includes(user.role) && Object.values(submittedDelegatedModules).some((access) => access !== 'none')) {
+      response.status(400).json({ message: 'Delegated admin modules are available only to Teacher and Clerk portals.' });
+      return;
+    }
+  }
+
+  if (['employee', 'student'].includes(user.role) && Object.entries(submitted).some(
+    ([page, access]) => (
+      user.role === 'employee'
+        ? EMPLOYEE_LOCKED_PERMISSION_KEYS.has(page)
+        : STUDENT_ADMIN_ONLY_PERMISSION_KEYS.has(page)
+    ) && access !== 'none'
   )) {
-    response.status(400).json({ message: 'This employee-only portal cannot be granted administrative pages.' });
+    response.status(400).json({ message: 'This portal cannot be granted administrative pages.' });
     return;
   }
 
@@ -1647,7 +1749,25 @@ router.put('/role-permissions/users/:username', ensurePostgres, requireAuth, req
         ? [[username, { role: user.role, permissions: submitted }]]
         : [])
   );
-  const nextValue = { ...currentValue, users: updatedUsers };
+  const currentDelegatedUsers = currentValue.delegatedUsers && typeof currentValue.delegatedUsers === 'object'
+    ? { ...currentValue.delegatedUsers }
+    : {};
+  if (submittedDelegatedModules !== undefined) {
+    const normalizedDelegatedModules = Object.fromEntries(
+      Object.entries(submittedDelegatedModules)
+        .filter(([, access]) => ['none', 'read', 'admin'].includes(access))
+    );
+    if (Object.keys(normalizedDelegatedModules).length) {
+      currentDelegatedUsers[username] = { role: user.role, modules: normalizedDelegatedModules };
+    } else {
+      delete currentDelegatedUsers[username];
+    }
+  }
+  const nextValue = {
+    ...currentValue,
+    users: updatedUsers,
+    delegatedUsers: currentDelegatedUsers,
+  };
   await ModuleState.findOneAndUpdate(
     { namespace: PORTAL_ACCESS_NAMESPACE },
     { value: nextValue },
@@ -1658,6 +1778,7 @@ router.put('/role-permissions/users/:username', ensurePostgres, requireAuth, req
     username,
     role: user.role,
     permissions: Object.keys(submitted).length ? submitted : {},
+    delegatedModules: currentDelegatedUsers[username]?.modules || {},
     message: `Individual access saved for ${username}.`,
   });
 });
@@ -1706,6 +1827,22 @@ router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin
   if (!user) {
     response.status(404).json({ message: 'User not found.' });
     return;
+  }
+
+  if (user.role === 'employee' && request.body.designation !== undefined) {
+    const membership = await getSchoolMembershipAccess(
+      request.auth.schoolId,
+      request.currentAcademicSessionId,
+      request.auth.role
+    );
+    const designation = String(request.body.designation || '').trim();
+    if (Array.isArray(membership.allowedEmployeeDesignations) &&
+      (!designation || !membership.allowedEmployeeDesignations.includes(designation))) {
+      response.status(403).json({
+        message: 'This employee designation is not allowed by the school’s current subscription.',
+      });
+      return;
+    }
   }
 
   const nextPassword = String(request.body.password || request.body.initialPassword || '');

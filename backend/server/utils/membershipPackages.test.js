@@ -4,6 +4,8 @@ import {
   moduleForApiPath,
   moduleForStateNamespace,
   getRoleSubscriptionEntitlements,
+  getAllowedEmployeeDesignations,
+  getEmployeeRoleLimit,
   getRoleSidebarPages,
   MEMBERSHIP_PACKAGES,
   pageForApiPath,
@@ -77,6 +79,24 @@ test('role page locks remove only selected pages from allowed navigation', () =>
   assert.ok(entitlements.allowedPageIds.includes('Class Management'));
   assert.ok(!entitlements.allowedPageIds.includes('Complaint Board'));
   assert.deepEqual(entitlements.lockedPageIds, ['Complaint Board']);
+});
+
+test('planned modules expose only their configured pages to each role', () => {
+  const module = {
+    id: 'attendance',
+    page_ids: ['Attendance', 'Leave Requests'],
+    role_page_ids: {
+      admin: ['Attendance'],
+      teacher: ['Leave Requests'],
+    },
+  };
+  const admin = pagesForRoleSubscription({ moduleIds: ['attendance'], catalogRows: [module], role: 'admin' });
+  const teacher = pagesForRoleSubscription({ moduleIds: ['attendance'], catalogRows: [module], role: 'teacher' });
+
+  assert.ok(admin.allowedPageIds.includes('Attendance'));
+  assert.ok(!admin.allowedPageIds.includes('Leave Requests'));
+  assert.ok(teacher.allowedPageIds.includes('Leave Requests'));
+  assert.ok(!teacher.allowedPageIds.includes('Attendance'));
 });
 
 test('AI Assistant access requires its package module', () => {
@@ -157,4 +177,34 @@ test('role page locks are returned alongside role module grants', () => {
     moduleIds: ['examination'],
     lockedPageIds: ['Marks Management'],
   });
+});
+
+test('employee designation entitlements distinguish explicit allowlists from legacy plans', () => {
+  assert.deepEqual(getAllowedEmployeeDesignations({
+    entitlements: {
+      allowedRoles: ['admin', 'employee'],
+      allowedEmployeeDesignations: ['Accountant', 'Office Assistant', 'Accountant'],
+    },
+  }), ['Accountant', 'Office Assistant']);
+  assert.equal(getAllowedEmployeeDesignations({
+    entitlements: { allowedRoles: ['admin', 'employee'] },
+  }), null);
+  assert.deepEqual(getAllowedEmployeeDesignations({
+    entitlements: { allowedRoles: ['admin', 'clerk'] },
+  }), []);
+});
+
+test('employee role limits respect subscription entitlements and legacy allowlists', () => {
+  assert.equal(getEmployeeRoleLimit({
+    entitlements: { allowedRoles: ['admin', 'employee'], employeeRoleLimit: 4 },
+  }), 4);
+  assert.equal(getEmployeeRoleLimit({
+    entitlements: { allowedRoles: ['admin', 'employee'] },
+  }), null);
+  assert.equal(getEmployeeRoleLimit({
+    entitlements: { allowedRoles: ['admin', 'employee'], allowedEmployeeDesignations: ['Office', 'Accountant'] },
+  }), 2);
+  assert.equal(getEmployeeRoleLimit({
+    entitlements: { allowedRoles: ['admin', 'clerk'], employeeRoleLimit: 4 },
+  }), 0);
 });

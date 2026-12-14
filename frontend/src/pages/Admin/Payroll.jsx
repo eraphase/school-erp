@@ -26,6 +26,7 @@ import {
   calculatePayrollYear,
   generatePayrollPeriod,
   getPayrollRecordForMonth,
+  getStaffPayrollLeaveDays,
   monthRange,
   getStaffName,
   getStaffId,
@@ -60,70 +61,6 @@ const getPeriodBounds = (periodType, month, year) => {
   return { from: first, to: last };
 };
 
-const normalizeStaffIdentity = (value) =>
-  String(value || '').trim().toUpperCase().replace(/^(TCH|CLK|EMP)-/, '');
-
-const getStaffPayrollLeaveDays = (staff, role, months, attendanceStaff, leaveRequests) => {
-  const identityValues = [
-    getStaffId(staff),
-    staff.username,
-    staff.staffId,
-    staff.teacherId,
-    staff.empId,
-    staff.employeeId,
-    staff.clerkId,
-    staff.rawProfile?.username,
-    staff.rawProfile?.staffId,
-    staff.rawProfile?.teacherId,
-    staff.rawProfile?.empId,
-    staff.rawProfile?.employeeId,
-    staff.rawProfile?.clerkId,
-  ].map(normalizeStaffIdentity).filter(Boolean);
-  const identities = new Set(identityValues);
-  const leaveByDate = new Map();
-  const selectedMonths = new Set(months);
-
-  (Array.isArray(attendanceStaff) ? attendanceStaff : [])
-    .filter((person) =>
-      (!person.role || String(person.role).toLowerCase() === role) &&
-      identities.has(normalizeStaffIdentity(person.entityId))
-    )
-    .forEach((person) => {
-      (Array.isArray(person.days) ? person.days : []).forEach((day) => {
-        const month = String(day.date || '').slice(0, 7);
-        if (!selectedMonths.has(month)) return;
-        if (day.status === 'absent') leaveByDate.set(day.date, 1);
-        if (day.status === 'half-day') leaveByDate.set(day.date, Math.max(0.5, leaveByDate.get(day.date) || 0));
-      });
-    });
-
-  const approvedStatuses = new Set(['approved_by_admin', 'approved_by_teacher']);
-  (Array.isArray(leaveRequests) ? leaveRequests : [])
-    .filter((request) =>
-      String(request.applicantRole || '').toLowerCase() === role &&
-      approvedStatuses.has(request.status) &&
-      identities.has(normalizeStaffIdentity(request.applicantUsername))
-    )
-    .forEach((request) => {
-      const start = String(request.startDate || '').slice(0, 10);
-      const end = String(request.endDate || request.startDate || '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) return;
-      const cursor = new Date(`${start}T00:00:00.000Z`);
-      const finalDate = new Date(`${end}T00:00:00.000Z`);
-      while (cursor <= finalDate) {
-        const date = cursor.toISOString().slice(0, 10);
-        if (selectedMonths.has(date.slice(0, 7))) leaveByDate.set(date, 1);
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
-      }
-    });
-
-  return [...leaveByDate].reduce((totals, [date, days]) => {
-    const month = date.slice(0, 7);
-    totals[month] = (totals[month] || 0) + days;
-    return totals;
-  }, {});
-};
-
 const StatusBadge = ({ status }) => {
   const styles =
     status === 'Paid'
@@ -136,21 +73,24 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const Payroll = ({ setActivePage }) => {
+const Payroll = ({ setActivePage, initialTab }) => {
   const access = usePayrollAccess();
   const [activeTab, setActiveTab] = useState('teachers');
-  const availableTabs = [
+  const accessibleTabs = [
     ...(access.canManageTeachers ? ['teachers'] : []),
     'clerks',
     ...(access.canManageEmployees ? ['employees'] : []),
   ];
+  const requestedTab = initialTab || activeTab;
+  const availableTabs = initialTab ? [initialTab] : accessibleTabs;
+
   useEffect(() => {
-    if (access.isLoading) return;
+    if (access.isLoading || initialTab) return;
     if (activeTab === 'teachers' && !access.canManageTeachers) setActiveTab('clerks');
     if (activeTab === 'employees' && !access.canManageEmployees) {
       setActiveTab(access.canManageTeachers ? 'teachers' : 'clerks');
     }
-  }, [access.isLoading, activeTab, access.canManageTeachers, access.canManageEmployees]);
+  }, [access.isLoading, activeTab, access.canManageTeachers, access.canManageEmployees, initialTab]);
 
   if (access.isLoading) {
     return <div className="glass-card rounded-2xl p-10 text-center text-sm font-semibold text-slate-500">Checking payroll access…</div>;
@@ -163,7 +103,16 @@ const Payroll = ({ setActivePage }) => {
       </div>
     );
   }
-  const selectedTab = availableTabs.includes(activeTab) ? activeTab : availableTabs[0];
+  if (initialTab && !accessibleTabs.includes(initialTab)) {
+    const roleLabel = initialTab === 'teachers' ? 'Faculty' : 'Employee';
+    return (
+      <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">
+        {roleLabel} payroll is not included in the school’s current package.
+        <button type="button" onClick={access.reload} className="ml-3 underline">Check access again</button>
+      </div>
+    );
+  }
+  const selectedTab = availableTabs.includes(requestedTab) ? requestedTab : accessibleTabs[0];
   return (
     <PayrollWorkspace
       key={selectedTab}
@@ -172,11 +121,12 @@ const Payroll = ({ setActivePage }) => {
       availableTabs={availableTabs}
       access={access}
       setActivePage={setActivePage}
+      initialTab={initialTab}
     />
   );
 };
 
-const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setActivePage }) => {
+const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setActivePage, initialTab }) => {
   const namespace = NAMESPACE_BY_TAB[activeTab];
   const [list, , listState] = useModuleState(namespace, []);
   const [sharedRuleHistory, , sharedRuleState] = useModuleState('admin-payroll-rules', []);
@@ -547,11 +497,21 @@ const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setA
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setActivePage?.('Payroll Management')} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-            Manage salary & leave rules
+          <button
+            type="button"
+            onClick={() => setActivePage?.(
+              activeTab === 'teachers'
+                ? 'Faculty Payroll Management'
+                : activeTab === 'clerks'
+                  ? 'Clerk Payroll Management'
+                  : 'Employee Payroll Management'
+            )}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            Manage {activeTab === 'teachers' ? 'faculty' : activeTab === 'clerks' ? 'clerk' : 'employee'} payroll
           </button>
           <div className="flex items-center gap-2 glass-card p-1.5 rounded-2xl">
-          {availableTabs.map((tab) => (
+          {availableTabs.length > 1 && availableTabs.map((tab) => (
             <button
               key={tab}
               type="button"
@@ -565,7 +525,7 @@ const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setA
                 activeTab === tab ? 'bg-neutral-900 text-white' : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-600'
               }`}
             >
-              {tab === 'teachers' ? 'Teachers' : tab === 'clerks' ? 'Clerks' : 'Employees'}
+              {tab === 'teachers' ? 'Faculty' : tab === 'clerks' ? 'Clerks' : 'Employees'}
             </button>
           ))}
           </div>
@@ -626,16 +586,16 @@ const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setA
           Attendance and approved leave records could not be loaded: {periodData.error}
         </p>
       )}
-      {!access.canManageTeachers && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">Teacher payroll requires a package with Faculty Desk.</p>
+      {!initialTab && !access.canManageTeachers && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">Faculty payroll requires a package with Faculty Desk.</p>
       )}
-      {!access.canManageEmployees && (
+      {!initialTab && !access.canManageEmployees && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">Employee payroll requires the Ultimate package with Employee Desk.</p>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {[
-          { id: 'staff', title: 'Total Staff', value: summary.count, icon: Users, note: `${activeTab === 'teachers' ? 'Teaching' : activeTab === 'clerks' ? 'Clerical' : 'Employee'} staff on record` },
+          { id: 'staff', title: `Total ${activeTab === 'teachers' ? 'Faculty' : activeTab === 'clerks' ? 'Clerks' : 'Employees'}`, value: summary.count, icon: Users, note: `${activeTab === 'teachers' ? 'Faculty' : activeTab === 'clerks' ? 'Clerical' : 'Employee'} staff on record` },
           { id: 'gross', title: 'Gross salary', value: formatCurrency(summary.gross), icon: Wallet, note: periodType === 'month' ? selectedMonth : selectedYear },
           { id: 'deduction', title: 'Leave deductions', value: formatCurrency(summary.deduction), icon: Banknote, note: 'Beyond paid-leave allowance' },
           { id: 'net', title: 'Net payable', value: formatCurrency(summary.net), icon: DollarSign, note: `${formatCurrency(summary.paid)} paid · ${formatCurrency(summary.pending)} pending` },
@@ -787,7 +747,7 @@ const PayrollWorkspace = ({ activeTab, setActiveTab, availableTabs, access, setA
         })}
         {!listState.isLoading && !staffList.length && (
           <div className="glass-card rounded-2xl p-10 text-center text-[10px] font-black uppercase tracking-widest text-neutral-400">
-            No {activeTab === 'teachers' ? 'teacher' : activeTab === 'clerks' ? 'clerk' : 'employee'} records found.
+            No {activeTab === 'teachers' ? 'faculty' : activeTab === 'clerks' ? 'clerk' : 'employee'} records found.
           </div>
         )}
       </div>

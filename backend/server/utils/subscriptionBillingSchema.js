@@ -64,7 +64,10 @@ export async function ensureSubscriptionBillingSchema() {
       allowed_roles TEXT[] NOT NULL,
       role_modules JSONB NOT NULL,
       role_locked_pages JSONB NOT NULL DEFAULT '{}'::jsonb,
+      allowed_employee_designations TEXT[],
+      employee_role_limit INTEGER,
       module_ids TEXT[] NOT NULL DEFAULT '{}',
+      is_default BOOLEAN NOT NULL DEFAULT FALSE,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
       created_by TEXT NOT NULL,
       updated_by TEXT NOT NULL,
@@ -77,6 +80,38 @@ export async function ensureSubscriptionBillingSchema() {
     );
     ALTER TABLE public.era_subscription_templates
       ADD COLUMN IF NOT EXISTS role_locked_pages JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE public.era_subscription_templates
+      ADD COLUMN IF NOT EXISTS allowed_employee_designations TEXT[];
+    ALTER TABLE public.era_subscription_templates
+      ADD COLUMN IF NOT EXISTS employee_role_limit INTEGER;
+    ALTER TABLE public.era_subscription_templates
+      ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE;
+    UPDATE public.era_subscription_templates
+      SET is_default = FALSE
+      WHERE is_default = TRUE
+        AND id <> (
+          SELECT id
+          FROM public.era_subscription_templates
+          WHERE is_default = TRUE AND status = 'active'
+          ORDER BY created_at, id
+          LIMIT 1
+        );
+    UPDATE public.era_subscription_templates
+      SET is_default = TRUE
+      WHERE id = (
+        SELECT id
+        FROM public.era_subscription_templates
+        WHERE status = 'active'
+        ORDER BY created_at, id
+        LIMIT 1
+      )
+        AND NOT EXISTS (
+          SELECT 1 FROM public.era_subscription_templates
+          WHERE is_default = TRUE AND status = 'active'
+        );
+    CREATE UNIQUE INDEX IF NOT EXISTS era_subscription_templates_single_default_idx
+      ON public.era_subscription_templates (is_default)
+      WHERE is_default = TRUE AND status = 'active';
     CREATE UNIQUE INDEX IF NOT EXISTS era_subscription_templates_name_ci_idx
       ON public.era_subscription_templates (lower(template_name));
     CREATE INDEX IF NOT EXISTS era_subscription_templates_status_idx

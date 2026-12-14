@@ -6,6 +6,13 @@ import { requireRole } from '../middleware/auth.js';
 const router = express.Router();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const requireTransportRole = requireRole('admin', 'clerk', 'employee');
+const requireTransportManager = (request, response, next) => {
+  if (request.auth?.role === 'employee') {
+    response.status(403).json({ message: 'Drivers have read-only access to assigned transport data.' });
+    return;
+  }
+  requireRole('admin', 'clerk')(request, response, next);
+};
 
 const ensurePostgres = (_request, response, next) => {
   if (!isPostgresConnected()) return response.status(503).json({ message: 'PostgreSQL is not connected.' });
@@ -58,8 +65,22 @@ const withTransaction = async (operation) => {
 
 router.use(ensurePostgres, requireTransportRole);
 
-router.get('/summary', async (_request, response) => {
+router.get('/summary', async (request, response) => {
   const pool = getPostgresPool();
+  if (request.auth.role === 'employee') {
+    const result = await pool.query(`
+      SELECT count(DISTINCT v.id)::int AS active_vehicles,
+             count(DISTINCT r.id)::int AS active_routes,
+             count(DISTINCT a.id)::int AS assigned_students
+      FROM public.transport_vehicles v
+      LEFT JOIN public.transport_routes r ON r.vehicle_id = v.id AND r.is_active = TRUE
+      LEFT JOIN public.transport_assignments a ON a.route_id = r.id AND a.released_at IS NULL
+      WHERE v.driver_username = $1 AND v.is_active = TRUE
+    `, [request.auth.username]);
+    response.json(result.rows[0]);
+    return;
+  }
+
   const [vehicles, routes, assignments] = await Promise.all([
     pool.query(`SELECT count(*)::int AS active_vehicles FROM public.transport_vehicles WHERE is_active = TRUE`),
     pool.query(`SELECT count(*)::int AS active_routes FROM public.transport_routes WHERE is_active = TRUE`),
@@ -72,8 +93,33 @@ router.get('/summary', async (_request, response) => {
   });
 });
 
+router.get('/drivers', requireTransportManager, async (_request, response) => {
+  const result = await getPostgresPool().query(`
+    SELECT username, display_name
+    FROM public.users
+    WHERE role = 'employee' AND is_active = TRUE
+    ORDER BY lower(display_name), username
+  `);
+  response.json({ drivers: result.rows });
+});
+
 router.get('/vehicles', async (request, response) => {
   const search = text(request.query.search, 'Search', { max: 120 });
+  if (request.auth.role === 'employee') {
+    const result = await getPostgresPool().query(`
+      SELECT v.id, v.vehicle_number, v.vehicle_name, v.vehicle_type, v.capacity,
+             count(r.id) FILTER (WHERE r.is_active = TRUE)::int AS route_count
+      FROM public.transport_vehicles v
+      LEFT JOIN public.transport_routes r ON r.vehicle_id = v.id
+      WHERE v.driver_username = $1 AND v.is_active = TRUE
+        AND ($2 = '' OR v.vehicle_number ILIKE '%' || $2 || '%' OR v.vehicle_name ILIKE '%' || $2 || '%')
+      GROUP BY v.id
+      ORDER BY lower(v.vehicle_number)
+    `, [request.auth.username, search]);
+    response.json({ vehicles: result.rows });
+    return;
+  }
+
   const result = await getPostgresPool().query(`
     SELECT v.*, count(r.id) FILTER (WHERE r.is_active = TRUE)::int AS route_count
     FROM public.transport_vehicles v
@@ -85,8 +131,16 @@ router.get('/vehicles', async (request, response) => {
   response.json({ vehicles: result.rows });
 });
 
-router.post('/vehicles', async (request, response) => {
+router.post('/vehicles', requireTransportManager, async (request, response) => {
   try {
+    const driverUsername = text(request.body.driverUsername, 'Driver account', { max: 80 }).toUpper();
+    if (driverUsername) {
+      const driver = await getPostgresPool().query(
+        `SELECT username FROM public.users WHERE username=$1 AND role='employee' AND is_active=TRUE`,
+        [driverUsername]
+      );
+      if (!driver.rowCount) throw Object.assign(new Error('Select an active employee account for the driver.'), { status: 400 });
+    }
     const payload = {
       vehicleNumber: text(request.body.vehicleNumber, 'Vehicle number', { required: true, max: 40 }).toUpper(),
       vehicleName: text(request.body.vehicleName, 'Vehicle name', { max: 120 }),
@@ -98,20 +152,28 @@ router.post('/vehicles', async (request, response) => {
     const id = randomUUID();
     await getPostgresPool().query(`
       INSERT INTO public.transport_vehicles
-        (id, vehicle_number, vehicle_name, vehicle_type, capacity, driver_name, driver_phone, created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-    `, [id, payload.vehicleNumber, payload.vehicleName, payload.vehicleType, payload.capacity, payload.driverName, payload.driverPhone, request.auth.username]);
+        (id, vehicle_number, vehicle_name, vehicle_type, capacity, driver_name, driver_phone, driver_username, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    `, [id, payload.vehicleNumber, payload.vehicleName, payload.vehicleType, payload.capacity, payload.driverName, payload.driverPhone, driverUsername, request.auth.username]);
     response.status(201).json({ id, message: 'Transport added.' });
   } catch (error) { sendError(response, error, 'A vehicle with this number already exists.'); }
 });
 
-router.patch('/vehicles/:id', async (request, response) => {
+router.patch('/vehicles/:id', requireTransportManager, async (request, response) => {
   try {
     const id = uuid(request.params.id, 'Vehicle');
+    const driverUsername = text(request.body.driverUsername, 'Driver account', { max: 80 }).toUpper();
+    if (driverUsername) {
+      const driver = await getPostgresPool().query(
+        `SELECT username FROM public.users WHERE username=$1 AND role='employee' AND is_active=TRUE`,
+        [driverUsername]
+      );
+      if (!driver.rowCount) throw Object.assign(new Error('Select an active employee account for the driver.'), { status: 400 });
+    }
     await getPostgresPool().query(`
       UPDATE public.transport_vehicles
       SET vehicle_number=$2, vehicle_name=$3, vehicle_type=$4, capacity=$5,
-          driver_name=$6, driver_phone=$7, is_active=$8, updated_at=now()
+          driver_name=$6, driver_phone=$7, driver_username=$8, is_active=$9, updated_at=now()
       WHERE id=$1
       RETURNING id
     `, [
@@ -122,16 +184,57 @@ router.patch('/vehicles/:id', async (request, response) => {
       integer(request.body.capacity, 'Capacity'),
       text(request.body.driverName, 'Driver name', { max: 120 }),
       text(request.body.driverPhone, 'Driver phone', { max: 40 }),
+      driverUsername,
       request.body.isActive !== false,
     ]);
     response.json({ message: 'Transport updated.' });
   } catch (error) { sendError(response, error, 'A vehicle with this number already exists.'); }
 });
 
+router.patch('/vehicles/:id/driver', requireTransportManager, async (request, response) => {
+  try {
+    const id = uuid(request.params.id, 'Vehicle');
+    const driverUsername = text(request.body.driverUsername, 'Driver account', { max: 80 }).toUpperCase();
+    if (driverUsername) {
+      const driver = await getPostgresPool().query(
+        `SELECT username FROM public.users WHERE username=$1 AND role='employee' AND is_active=TRUE`,
+        [driverUsername]
+      );
+      if (!driver.rowCount) throw Object.assign(new Error('Select an active employee account for the driver.'), { status: 400 });
+    }
+
+    const result = await getPostgresPool().query(`
+      UPDATE public.transport_vehicles
+      SET driver_username=$2, updated_at=now()
+      WHERE id=$1
+      RETURNING id
+    `, [id, driverUsername]);
+    if (!result.rowCount) throw Object.assign(new Error('Vehicle not found.'), { status: 404 });
+    response.json({ message: 'Vehicle driver assignment updated.' });
+  } catch (error) { sendError(response, error); }
+});
+
 router.get('/routes', async (request, response) => {
   const search = text(request.query.search, 'Search', { max: 120 });
+  if (request.auth.role === 'employee') {
+    const result = await getPostgresPool().query(`
+      SELECT r.id, r.name, r.route_code, r.start_point, r.end_point, r.pickup_points,
+             v.vehicle_number, v.vehicle_name,
+             count(a.id) FILTER (WHERE a.released_at IS NULL)::int AS assigned_students
+      FROM public.transport_routes r
+      JOIN public.transport_vehicles v ON v.id = r.vehicle_id
+      LEFT JOIN public.transport_assignments a ON a.route_id = r.id
+      WHERE v.driver_username = $1 AND v.is_active = TRUE AND r.is_active = TRUE
+        AND ($2 = '' OR r.name ILIKE '%' || $2 || '%' OR r.route_code ILIKE '%' || $2 || '%')
+      GROUP BY r.id, v.id
+      ORDER BY lower(r.name)
+    `, [request.auth.username, search]);
+    response.json({ routes: result.rows });
+    return;
+  }
+
   const result = await getPostgresPool().query(`
-    SELECT r.*, v.vehicle_number, v.vehicle_name, v.capacity, v.driver_name, v.driver_phone,
+    SELECT r.*, v.vehicle_number, v.vehicle_name, v.capacity, v.driver_name, v.driver_phone, v.driver_username,
            count(a.id) FILTER (WHERE a.released_at IS NULL)::int AS assigned_students
     FROM public.transport_routes r
     LEFT JOIN public.transport_vehicles v ON v.id = r.vehicle_id
@@ -143,7 +246,7 @@ router.get('/routes', async (request, response) => {
   response.json({ routes: result.rows });
 });
 
-router.post('/routes', async (request, response) => {
+router.post('/routes', requireTransportManager, async (request, response) => {
   try {
     const vehicleId = request.body.vehicleId ? uuid(request.body.vehicleId, 'Vehicle') : null;
     const payload = {
@@ -167,6 +270,25 @@ router.post('/routes', async (request, response) => {
 
 router.get('/students', async (request, response) => {
   const search = text(request.query.search, 'Search', { max: 120 });
+  if (request.auth.role === 'employee') {
+    const result = await getPostgresPool().query(`
+      SELECT u.username, u.display_name AS student_name,
+             a.pickup_point, r.id AS route_id, r.name AS route_name, r.route_code,
+             v.vehicle_number, v.vehicle_name
+      FROM public.transport_assignments a
+      JOIN public.users u ON u.username = a.student_username AND u.role = 'student' AND u.is_active = TRUE
+      JOIN public.transport_routes r ON r.id = a.route_id AND r.is_active = TRUE
+      JOIN public.transport_vehicles v ON v.id = r.vehicle_id AND v.is_active = TRUE
+      WHERE a.released_at IS NULL AND v.driver_username = $1
+        AND ($2 = '' OR u.username ILIKE '%' || $2 || '%' OR u.display_name ILIKE '%' || $2 || '%'
+             OR r.name ILIKE '%' || $2 || '%')
+      ORDER BY lower(u.display_name), u.username
+      LIMIT 1000
+    `, [request.auth.username, search]);
+    response.json({ students: result.rows });
+    return;
+  }
+
   const result = await getPostgresPool().query(`
     SELECT u.username, u.display_name AS student_name,
            a.id AS assignment_id, a.pickup_point, a.assigned_at, a.notes,
@@ -185,7 +307,7 @@ router.get('/students', async (request, response) => {
   response.json({ students: result.rows });
 });
 
-router.post('/assignments', async (request, response) => {
+router.post('/assignments', requireTransportManager, async (request, response) => {
   try {
     const studentUsername = text(request.body.studentUsername, 'Student', { required: true, max: 80 }).toUpper();
     const routeId = uuid(request.body.routeId, 'Route');
@@ -206,7 +328,7 @@ router.post('/assignments', async (request, response) => {
   } catch (error) { sendError(response, error, 'This student already has an active transport assignment.'); }
 });
 
-router.post('/assignments/release', async (request, response) => {
+router.post('/assignments/release', requireTransportManager, async (request, response) => {
   try {
     const assignmentId = uuid(request.body.assignmentId, 'Assignment');
     const result = await getPostgresPool().query(`

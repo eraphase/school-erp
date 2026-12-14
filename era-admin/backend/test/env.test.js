@@ -63,6 +63,26 @@ test('production sessions require strong secrets and an HTTPS frontend origin', 
   assert.throws(getConfig, /at least 32 bytes/);
 });
 
+test('production allows the School ERP admin API over its private Compose network only', (t) => {
+  withEnvironment(t, {
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://admin.example.com',
+    JWT_SECRET: 'j'.repeat(32),
+    OTP_HASH_SECRET: 'o'.repeat(32),
+    GMAIL_SMTP_USER: 'admin@example.com',
+    GMAIL_SMTP_APP_PASSWORD: 'app-password',
+    SCHOOL_ERP_ADMIN_API_URL: 'http://erp-phase-backend:5001/api/era-phase-administrator',
+  });
+
+  assert.equal(
+    getConfig().schoolErpAdminApiUrl,
+    'http://erp-phase-backend:5001/api/era-phase-administrator',
+  );
+
+  process.env.SCHOOL_ERP_ADMIN_API_URL = 'http://erp.example.com/api/era-phase-administrator';
+  assert.throws(getConfig, /must use HTTPS in production/);
+});
+
 test('Resend email config does not require SMTP credentials', (t) => {
   withEnvironment(t, {
     NODE_ENV: 'production',

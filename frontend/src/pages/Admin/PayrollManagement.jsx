@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BriefcaseBusiness, GraduationCap, Pencil, Search, Users, X } from 'lucide-react';
+import { BriefcaseBusiness, GraduationCap, LockKeyhole, Pencil, Search, Users, X } from 'lucide-react';
 import { saveModuleState, useModuleState } from '../../components/common/moduleState';
 import { AUTH_STORAGE_KEY } from '../../components/common/auth';
 import { usePayrollAccess } from '../../components/common/usePayrollAccess';
@@ -17,8 +17,8 @@ import {
 
 const STAFF_GROUPS = {
   teachers: {
-    label: 'Teachers',
-    role: 'Teacher',
+    label: 'Faculty',
+    role: 'Faculty',
     namespace: 'admin-teacher-management-list',
     icon: GraduationCap,
   },
@@ -203,7 +203,7 @@ const PayrollRulesList = ({ group, sharedRule, sharedRuleLoading, canEditSharedR
   );
 };
 
-const PayrollManagement = () => {
+const PayrollManagement = ({ initialGroup }) => {
   const access = usePayrollAccess();
   const [activeGroup, setActiveGroup] = useState('teachers');
   const [sharedRuleHistory, , sharedRuleState] = useModuleState('admin-payroll-rules', []);
@@ -286,13 +286,14 @@ const PayrollManagement = () => {
   };
 
   useEffect(() => {
+    if (initialGroup) return;
     if (!access.isLoading && !access.canManageTeachers && activeGroup === 'teachers') {
       setActiveGroup('clerks');
     }
     if (!access.isLoading && !access.canManageEmployees && activeGroup === 'employees') {
       setActiveGroup(access.canManageTeachers ? 'teachers' : 'clerks');
     }
-  }, [access.canManageEmployees, access.canManageTeachers, access.isLoading, activeGroup]);
+  }, [access.canManageEmployees, access.canManageTeachers, access.isLoading, activeGroup, initialGroup]);
 
   const availableGroups = [
     ...(access.canManageTeachers ? ['teachers'] : []),
@@ -311,26 +312,48 @@ const PayrollManagement = () => {
     );
   }
 
-  const selectedGroup = availableGroups.includes(activeGroup) ? activeGroup : availableGroups[0];
+  const accessByGroup = {
+    teachers: access.canManageTeachers,
+    clerks: access.canManageClerks,
+    employees: access.canManageEmployees,
+  };
+  const selectedGroup = initialGroup || (availableGroups.includes(activeGroup) ? activeGroup : availableGroups[0]);
+  if (initialGroup && !accessByGroup[initialGroup]) {
+    const config = STAFF_GROUPS[initialGroup];
+    return (
+      <div className="mx-auto max-w-3xl space-y-5 p-6">
+        <section className="glass-card rounded-3xl border border-amber-200 p-8 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+            <LockKeyhole className="h-7 w-7" />
+          </span>
+          <h1 className="mt-4 text-xl font-black text-slate-900">{config.label} Payroll Management is locked</h1>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">
+            This page stays available so its access status is clear. Enable the {config.role} module/package to manage salaries and payroll rules here.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 p-4 text-slate-900 md:p-6">
       <header className="glass-card rounded-3xl p-6">
-        <h1 className="flex items-center gap-2 text-xl font-black"><BriefcaseBusiness className="h-5 w-5 text-indigo-600" />Payroll Management</h1>
-        <p className="mt-2 text-sm text-slate-600">Set salary for each staff member and manage one shared monthly leave allowance and deduction rule for everyone.</p>
+        <h1 className="flex items-center gap-2 text-xl font-black"><BriefcaseBusiness className="h-5 w-5 text-indigo-600" />{initialGroup ? `${STAFF_GROUPS[initialGroup].label} Payroll Management` : 'Payroll Management'}</h1>
+        <p className="mt-2 text-sm text-slate-600">Set salary for each staff member and manage the shared monthly leave allowance and deduction rule.</p>
       </header>
-      <nav aria-label="Payroll staff sections" className="flex flex-wrap gap-2">
+      {!initialGroup && <nav aria-label="Payroll staff sections" className="flex flex-wrap gap-2">
         {availableGroups.map((group) => (
           <button key={group} type="button" onClick={() => setActiveGroup(group)} className={`rounded-xl px-4 py-2.5 text-xs font-bold ${selectedGroup === group ? 'bg-indigo-600 text-white' : 'glass-card text-slate-700'}`}>
             {STAFF_GROUPS[group].label}
           </button>
         ))}
-      </nav>
-      {!access.canManageTeachers && (
+      </nav>}
+      {!initialGroup && !access.canManageTeachers && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-          Teacher payroll requires a package with Faculty Desk.
+          Faculty payroll requires a package with Faculty Desk.
         </p>
       )}
-      {!access.canManageEmployees && (
+      {!initialGroup && !access.canManageEmployees && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
           Employee payroll requires the Ultimate package with Employee Desk.
         </p>
@@ -357,7 +380,7 @@ const PayrollManagement = () => {
             <header className="mb-5 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-black text-slate-900">Shared payroll rule</h2>
-                <p className="mt-1 text-xs text-slate-500">Applies to teachers, clerks, and employees from the selected month.</p>
+                <p className="mt-1 text-xs text-slate-500">Applies to faculty, clerks, and employees from the selected month.</p>
               </div>
               <button type="button" onClick={() => setEditingSharedRule(false)} aria-label="Close shared payroll rule" className="rounded-lg p-2 hover:bg-slate-100">
                 <X className="h-5 w-5" />

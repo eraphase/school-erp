@@ -39,6 +39,7 @@ const teamPageByPath = new Map(
 
 const subscriptionPageSegments = {
   subscriptions: [],
+  module_planning: ['modules'],
   school_handle: ['schools'],
   management: ['management'],
 };

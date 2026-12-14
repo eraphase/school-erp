@@ -57,7 +57,7 @@ export const getDemoIdentity = (session) => {
   if (role === 'teacher') {
     return {
       isSiblingAccount: false,
-      members: [{ id: username || 'teacher', name: session?.displayName || username || 'Teacher', className: 'Academic Staff' }],
+      members: [{ id: username || 'teacher', name: session?.displayName || username || 'Faculty', className: 'Faculty' }],
     };
   }
 

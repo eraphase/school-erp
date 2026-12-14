@@ -79,6 +79,19 @@ const queryPath = (base, request, keys) => {
 
 router.get('/modules', requirePermission('plans_products.plans.view'),
   proxy({ permission: 'plans_products.plans.view', path: '/modules' }));
+router.post('/modules', requirePermission('plans_products.plans.create'),
+  proxy({ method: 'POST', path: '/modules', body: (request) => request.body }));
+router.patch('/modules/:id', requirePermission('plans_products.plans.edit'),
+  proxy({
+    method: 'PATCH',
+    path: (request) => `/modules/${encodeURIComponent(request.params.id)}`,
+    body: (request) => request.body,
+  }));
+router.delete('/modules/:id', requirePermission('plans_products.plans.archive'),
+  proxy({
+    method: 'DELETE',
+    path: (request) => `/modules/${encodeURIComponent(request.params.id)}`,
+  }));
 router.get('/pages', requirePermission('plans_products.plans.view'),
   proxy({
     permission: 'plans_products.plans.view',
@@ -88,6 +101,19 @@ router.get('/templates', requirePermission('plans_products.plans.view'),
   proxy({ permission: 'plans_products.plans.view', path: '/templates' }));
 router.post('/templates', requirePermission('plans_products.plans.create'),
   proxy({ permission: 'plans_products.plans.create', method: 'POST', path: '/templates', body: (request) => request.body }));
+router.patch('/templates/:id', requirePermission('plans_products.plans.edit'),
+  proxy({
+    permission: 'plans_products.plans.edit',
+    method: 'PATCH',
+    path: (request) => `/templates/${encodeURIComponent(request.params.id)}`,
+    body: (request) => request.body,
+  }));
+router.delete('/templates/:id', requirePermission('plans_products.plans.archive'),
+  proxy({
+    permission: 'plans_products.plans.archive',
+    method: 'DELETE',
+    path: (request) => `/templates/${encodeURIComponent(request.params.id)}`,
+  }));
 router.get('/schools', requirePermission('subscription_billing.subscriptions.view'),
   proxy({
     permission: 'subscription_billing.subscriptions.view',

@@ -20,6 +20,9 @@ const STUDENTS_NAMESPACE = 'admin-student-management-students';
 const TEACHERS_NAMESPACE = 'admin-teacher-management-list';
 const CLERKS_NAMESPACE = 'admin-clerk-management-list';
 const DEFAULT_ATTENDANCE_TIMEZONE = 'Asia/Kolkata';
+const MIN_GEOFENCE_RADIUS_METERS = 10;
+const MAX_GEOFENCE_RADIUS_METERS = 200;
+const GEOFENCE_RADIUS_STEP_METERS = 5;
 const eventName = 'era-phase-erp-attendance:updated';
 
 const ensurePostgres = (_request, response, next) => {
@@ -51,6 +54,12 @@ const toNumber = (value) => {
   return Number.isFinite(number) ? number : null;
 };
 const normalizeBssid = (value = '') => upper(value).replace(/-/g, ':');
+const normalizeGeofenceRadius = (value) => {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return 100;
+  const steppedValue = Math.round(numericValue / GEOFENCE_RADIUS_STEP_METERS) * GEOFENCE_RADIUS_STEP_METERS;
+  return Math.min(MAX_GEOFENCE_RADIUS_METERS, Math.max(MIN_GEOFENCE_RADIUS_METERS, steppedValue));
+};
 
 const haversineDistanceMeters = (pointA = {}, pointB = {}) => {
   const lat1 = toNumber(pointA.latitude);
@@ -168,7 +177,7 @@ const validateAttendanceExecution = async (request, response, next) => {
       { latitude, longitude },
       { latitude: setting.geofenceLatitude, longitude: setting.geofenceLongitude }
     );
-    const allowed = Number(setting.geofenceRadiusMeters || 50);
+    const allowed = normalizeGeofenceRadius(setting.geofenceRadiusMeters);
     if (distance > allowed) {
       const label = action === 'clock-out' ? 'clock out' : 'clock in';
       // Best-effort alert to admins that a staff member tried to clock in/out
@@ -386,7 +395,7 @@ router.put('/settings', requireRole('admin'), async (request, response) => {
       schoolAddress: clean(request.body.schoolAddress),
       geofenceLatitude: toNumber(request.body.geofenceLatitude),
       geofenceLongitude: toNumber(request.body.geofenceLongitude),
-      geofenceRadiusMeters: Math.max(25, Number(request.body.geofenceRadiusMeters) || 100),
+      geofenceRadiusMeters: normalizeGeofenceRadius(request.body.geofenceRadiusMeters),
       authorizedWifiBssid: normalizeBssid(request.body.authorizedWifiBssid),
       enforceReceptionQr: request.body.enforceReceptionQr === true,
       updatedBy: request.auth.username,

@@ -9,11 +9,14 @@ import {
   RefreshCw,
   TrendingUp,
   UnlockKeyhole,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { AUTH_STORAGE_KEY } from '../../components/common/auth';
 import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
+import { useMasterData } from '../../components/common/masterData';
+import { ensureFeeLedger, formatCurrency, ledgerTotals } from '../../components/common/financeData';
 
 const money = (paise) => new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -46,6 +49,7 @@ const Metric = ({ title, value, detail, icon }) => {
 };
 
 const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
+  const masterData = useMasterData();
   const isAdmin = useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || '{}').role === 'admin';
@@ -66,9 +70,20 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const title = view === 'transactions' ? 'Payment Transactions'
-    : view === 'online' ? 'Online Fee Payments'
+  const title = view === 'transactions' ? 'Transaction History'
+    : view === 'online' ? 'Integration Settings'
       : 'Finance Dashboard';
+  const feeSnapshot = useMemo(() => masterData.raw.students.reduce(
+    (totals, student) => {
+      const studentTotals = ledgerTotals(ensureFeeLedger(student));
+      totals.assigned += studentTotals.assigned;
+      totals.collected += studentTotals.paid;
+      totals.pending += studentTotals.pending;
+      totals.studentsWithBalance += studentTotals.pending > 0 ? 1 : 0;
+      return totals;
+    },
+    { assigned: 0, collected: 0, pending: 0, studentsWithBalance: 0 }
+  ), [masterData.raw.students]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -168,6 +183,26 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             <Metric title="Awaiting payment" value={summary?.pending_transactions ?? (loading ? '…' : '0')} detail="Orders not yet verified" icon={AlertCircle} />
             <Metric title="Failed transactions" value={summary?.failed_transactions ?? (loading ? '…' : '0')} detail="No fee ledger entry created" icon={Banknote} />
           </div>
+          <section className="space-y-3">
+            <div>
+              <h2 className="font-bold text-slate-900">School fee ledger snapshot</h2>
+              <p className="mt-1 text-xs text-slate-500">Current totals from student fee records, including siblings.</p>
+            </div>
+            {masterData.errors.length > 0 && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
+                Fee totals could not be fully loaded: {masterData.errors.join(' ')}
+              </p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Metric title="Fees assigned" value={masterData.isLoading ? '…' : formatCurrency(feeSnapshot.assigned)} detail="Across student fee ledgers" icon={Wallet} />
+              <Metric title="Fees collected" value={masterData.isLoading ? '…' : formatCurrency(feeSnapshot.collected)} detail="Recorded fee payments" icon={TrendingUp} />
+              <Metric title="Outstanding fees" value={masterData.isLoading ? '…' : formatCurrency(feeSnapshot.pending)} detail="Family and sibling balances included" icon={AlertCircle} />
+              <Metric title="Students with dues" value={masterData.isLoading ? '…' : feeSnapshot.studentsWithBalance} detail="Students with a positive balance" icon={Users} />
+            </div>
+            <Button className="bg-slate-800 hover:bg-slate-900" onClick={() => go('Ledger')}>
+              Open read-only family ledger <ArrowRight className="h-4 w-4" />
+            </Button>
+          </section>
           <section className="grid gap-4">
             <article className="glass-card rounded-3xl p-6">
               <div className="flex items-center gap-3">
@@ -182,9 +217,9 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             <p className="mt-1 text-sm text-slate-600">
               {gateway?.configured
                 ? 'Student fee payments are verified server-side before ledgers change.'
-                : 'Add Razorpay credentials in Online Fee Payments settings to enable student checkout.'}
+                : 'Add Razorpay credentials in Integration Settings to enable student checkout.'}
             </p>
-            <Button className="mt-4" onClick={() => go('Online Fee Payments')}>View online fee payments <ArrowRight className="h-4 w-4" /></Button>
+            <Button className="mt-4" onClick={() => go('Integration Settings')}>Open integration settings <ArrowRight className="h-4 w-4" /></Button>
           </section>
         </>
       )}
@@ -202,7 +237,7 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
             <Metric title="Paid transactions" value={summary?.paid_transactions ?? (loading ? '…' : '0')} detail="Fee ledger reconciled" icon={TrendingUp} />
             <Metric title="Pending orders" value={summary?.pending_transactions ?? (loading ? '…' : '0')} detail="Not yet captured and verified" icon={AlertCircle} />
           </div>
-          <Button className="mt-5 bg-slate-800 hover:bg-slate-900" onClick={() => go('Payment Transactions')}>
+          <Button className="mt-5 bg-slate-800 hover:bg-slate-900" onClick={() => go('Transaction History')}>
             View transactions <ExternalLink className="h-4 w-4" />
           </Button>
         </section>
@@ -302,7 +337,7 @@ const FinancePayrollWorkspace = ({ view = 'dashboard', setActivePage }) => {
                 <option value="FAILED">Failed</option>
               </select>
             </label>
-            <Button className="bg-slate-800 hover:bg-slate-900" onClick={() => go('Online Fee Payments')}>
+            <Button className="bg-slate-800 hover:bg-slate-900" onClick={() => go('Integration Settings')}>
               <CreditCard className="h-4 w-4" />Payment settings
             </Button>
           </div>

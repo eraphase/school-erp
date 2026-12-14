@@ -3,6 +3,7 @@ import ModuleState from '../models/ModuleState.js';
 import { isPostgresConnected } from '../db.js';
 import { emitRealtimeEvent } from '../realtime.js';
 import { IDENTITY_SOURCE_NAMESPACES, syncIdentityUsersFromState } from '../utils/identity.js';
+import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 
 const router = express.Router();
 
@@ -68,7 +69,12 @@ const ensurePostgres = (_request, response, next) => {
 const requireModuleStateWriteAccess = (request, response, next) => {
   if (
     ['admin', 'clerk'].includes(request.auth?.role) ||
-    (request.auth?.role === 'employee' && request.portalPermission === 'admin')
+    (request.auth?.role === 'employee' && request.portalPermission === 'admin') ||
+    (
+      ['teacher', 'clerk'].includes(request.auth?.role) &&
+      request.delegatedAdminModulePage === 'Notices' &&
+      request.delegatedAdminModuleAccess === 'admin'
+    )
   ) {
     next();
     return;
@@ -212,12 +218,100 @@ router.put('/:namespace', ensurePostgres, requireModuleStateWriteAccess, async (
     return;
   }
 
+  if (request.params.namespace === 'admin-employee-designations') {
+    const submitted = request.body?.value;
+    const normalizedNames = Array.isArray(submitted)
+      ? submitted.map((name) => typeof name === 'string' ? name.trim() : '')
+      : [];
+    if (
+      !Array.isArray(submitted) ||
+      normalizedNames.some((name) => name.length < 2 || name.length > 60) ||
+      new Set(normalizedNames.map((name) => name.toLowerCase())).size !== normalizedNames.length
+    ) {
+      response.status(400).json({
+        message: 'Each employee role name must be 2 to 60 characters, with no duplicates.',
+      });
+      return;
+    }
+    request.body.value = normalizedNames;
+  }
+
   const existingRecord = request.params.namespace === 'admin-employee-designations'
     ? await ModuleState.findOne({ namespace: request.params.namespace }).lean()
     : null;
   const existingEmployees = request.params.namespace === 'admin-employee-management-list'
     ? await ModuleState.findOne({ namespace: request.params.namespace }).lean()
     : null;
+  if (
+    ['admin-employee-designations', 'admin-employee-management-list'].includes(request.params.namespace) &&
+    request.auth?.schoolId
+  ) {
+    const membership = await getSchoolMembershipAccess(
+      request.auth.schoolId,
+      request.currentAcademicSessionId,
+      request.auth.role
+    );
+    if (membership.required) {
+      const allowedDesignations = membership.allowedEmployeeDesignations;
+      const employeeRoleLimit = membership.employeeRoleLimit;
+      if (Array.isArray(allowedDesignations) &&
+        request.params.namespace === 'admin-employee-designations') {
+        const submitted = request.body.value;
+        if (!Array.isArray(submitted)) {
+          response.status(400).json({ message: 'Employee designations must be saved as a list.' });
+          return;
+        }
+        const invalid = Array.isArray(submitted)
+          ? submitted.find((name) =>
+            typeof name !== 'string' ||
+            !allowedDesignations.includes(name.trim()))
+          : 'invalid';
+        if (invalid) {
+          response.status(403).json({
+            message: 'This designation is not allowed by the school’s current subscription.',
+          });
+          return;
+        }
+      }
+      if (
+        Number.isInteger(employeeRoleLimit) &&
+        request.params.namespace === 'admin-employee-designations'
+      ) {
+        const submitted = request.body.value;
+        const currentDesignations = Array.isArray(existingRecord?.value)
+          ? existingRecord.value
+          : [];
+        const currentDesignationNames = new Set(currentDesignations
+          .filter((name) => typeof name === 'string')
+          .map((name) => name.trim().toLowerCase()));
+        const addsDesignation = Array.isArray(submitted) &&
+          submitted.some((name) => !currentDesignationNames.has(name.trim().toLowerCase()));
+        if (
+          !Array.isArray(submitted) ||
+          (submitted.length > employeeRoleLimit && addsDesignation)
+        ) {
+          response.status(403).json({
+            message: `Your subscription allows up to ${employeeRoleLimit} employee roles.`,
+          });
+          return;
+        }
+      }
+      if (Array.isArray(allowedDesignations) &&
+        request.params.namespace === 'admin-employee-management-list') {
+        const submitted = request.body.value;
+        if (Array.isArray(submitted) && submitted.some((employee) =>
+          typeof employee?.designation === 'string' &&
+          employee.designation.trim() &&
+          !allowedDesignations.includes(employee.designation.trim())
+        )) {
+          response.status(403).json({
+            message: 'One or more employee designations are not allowed by the school’s current subscription.',
+          });
+          return;
+        }
+      }
+    }
+  }
   if (
     request.params.namespace === 'admin-employee-management-list' &&
     !Array.isArray(request.body?.value)

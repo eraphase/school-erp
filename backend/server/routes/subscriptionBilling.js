@@ -30,6 +30,30 @@ const cleanText = (value, max = 500) =>
 const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const normalizeRolePageIds = (value) => {
+  if (!isPlainObject(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.some(([role, pages]) => (
+    !SUBSCRIPTION_ROLES.includes(role) ||
+    !Array.isArray(pages) ||
+    pages.length > 200 ||
+    pages.some((page) => typeof page !== 'string' || !getRoleSidebarPages(role).includes(cleanText(page, 120)))
+  ))) return null;
+  const normalized = Object.fromEntries(entries.map(([role, pages]) => [
+    role,
+    [...new Set(pages.map((page) => cleanText(page, 120)).filter(Boolean))],
+  ]));
+  return Object.values(normalized).some((pages) => pages.length) ? normalized : null;
+};
+
+const serializeBillingModule = (row) => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  pageIds: row.page_ids || [],
+  rolePageIds: row.role_page_ids || {},
+});
+
 const parsePrices = (value) => {
   if (!isPlainObject(value)) return null;
   const keys = Object.keys(value);
@@ -137,7 +161,10 @@ const serializeSubscriptionTemplate = (row) => ({
   allowedRoles: row.allowed_roles || [],
   roleModules: row.role_modules || {},
   roleLockedPages: row.role_locked_pages || {},
+  allowedEmployeeDesignations: row.allowed_employee_designations ?? null,
+  employeeRoleLimit: row.employee_role_limit == null ? null : Number(row.employee_role_limit),
   moduleIds: row.module_ids || [],
+  isDefault: row.is_default === true,
   status: row.status,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -225,12 +252,144 @@ const insertPlanVersion = async (client, {
 router.get('/modules', async (_request, response, next) => {
   try {
     const result = await getControlPostgresPool().query(`
-      SELECT id, name, description, page_ids
+      SELECT id, name, description, page_ids, role_page_ids
       FROM public.era_modules
       WHERE is_active = TRUE
       ORDER BY name
     `);
-    response.json({ modules: result.rows });
+    response.json({ modules: result.rows.map(serializeBillingModule) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/modules', async (request, response, next) => {
+  const name = cleanText(request.body?.name, 100);
+  const description = cleanText(request.body?.description, 1000);
+  const rolePageIds = normalizeRolePageIds(request.body?.rolePageIds);
+  const pageIds = [...new Set(Object.values(rolePageIds || {}).flat())];
+  const id = name.toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  if (!rolePageIds || !name || !pageIds.length || pageIds.length > 200 || !id || id === 'default') {
+    response.status(400).json({ message: 'Enter a module name and select valid pages for at least one role.' });
+    return;
+  }
+  try {
+    const result = await getControlPostgresPool().query(`
+      INSERT INTO public.era_modules
+        (id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active)
+      VALUES ($1, $2, $3, $4, $5::jsonb, 0, 0, TRUE, TRUE)
+      RETURNING id, name, description, page_ids, role_page_ids
+    `, [id, name, description, pageIds, JSON.stringify(rolePageIds)]);
+    response.status(201).json({ module: serializeBillingModule(result.rows[0]) });
+  } catch (error) {
+    if (error.code === '23505') {
+      response.status(409).json({ message: 'A module with this name already exists.' });
+      return;
+    }
+    next(error);
+  }
+});
+
+router.patch('/modules/:id', async (request, response, next) => {
+  const { id } = request.params;
+  const name = request.body?.name === undefined ? undefined : cleanText(request.body.name, 100);
+  const description = request.body?.description === undefined
+    ? undefined
+    : cleanText(request.body.description, 1000);
+  const rolePageIds = normalizeRolePageIds(request.body?.rolePageIds);
+  if (
+    !id || id.length > 80 || id === 'default' ||
+    (name !== undefined && name.length < 2) ||
+    (request.body?.description !== undefined && typeof request.body.description !== 'string') ||
+    !rolePageIds
+  ) {
+    response.status(400).json({ message: 'Enter a valid module name and select pages for at least one role.' });
+    return;
+  }
+  const pageIds = [...new Set(Object.values(rolePageIds).flat())];
+  if (!pageIds.length || pageIds.length > 200) {
+    response.status(400).json({ message: 'A module must include at least one valid portal page.' });
+    return;
+  }
+  try {
+    const pool = getControlPostgresPool();
+    const current = await pool.query(
+      'SELECT id FROM public.era_modules WHERE id = $1 AND is_active = TRUE',
+      [id]
+    );
+    if (!current.rowCount) {
+      response.status(404).json({ message: 'Active module not found.' });
+      return;
+    }
+    if (name !== undefined) {
+      const duplicate = await pool.query(
+        'SELECT 1 FROM public.era_modules WHERE lower(name) = lower($1) AND id <> $2',
+        [name, id]
+      );
+      if (duplicate.rowCount) {
+        response.status(409).json({ message: 'A module with this name already exists.' });
+        return;
+      }
+    }
+    const result = await pool.query(`
+      UPDATE public.era_modules
+      SET name = COALESCE($2, name),
+          description = COALESCE($3, description),
+          page_ids = $4,
+          role_page_ids = $5::jsonb,
+          is_configured = TRUE,
+          updated_at = now()
+      WHERE id = $1
+      RETURNING id, name, description, page_ids, role_page_ids
+    `, [id, name || null, description === undefined ? null : description, pageIds, JSON.stringify(rolePageIds)]);
+    response.json({ module: serializeBillingModule(result.rows[0]) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/modules/:id', async (request, response, next) => {
+  const { id } = request.params;
+  if (!id || id.length > 80 || id === 'default') {
+    response.status(400).json({ message: 'The Default module cannot be archived.' });
+    return;
+  }
+  try {
+    const pool = getControlPostgresPool();
+    const templateUse = await pool.query(`
+      SELECT 1 FROM public.era_subscription_templates
+      WHERE status = 'active' AND $1 = ANY(module_ids)
+      LIMIT 1
+    `, [id]);
+    if (templateUse.rowCount) {
+      response.status(409).json({ message: 'This module is included in an active subscription template and cannot be archived.' });
+      return;
+    }
+    const schoolUse = await pool.query(`
+      SELECT 1 FROM public.era_schools
+      WHERE $1 = ANY(assigned_module_ids) OR $1 = ANY(module_ids)
+      LIMIT 1
+    `, [id]);
+    if (schoolUse.rowCount) {
+      response.status(409).json({ message: 'This module is assigned to a school and cannot be archived.' });
+      return;
+    }
+    const archived = await pool.query(`
+      UPDATE public.era_modules
+      SET is_active = FALSE, updated_at = now()
+      WHERE id = $1 AND is_active = TRUE
+      RETURNING id
+    `, [id]);
+    if (!archived.rowCount) {
+      response.status(404).json({ message: 'Active module not found.' });
+      return;
+    }
+    response.json({ archived: true });
   } catch (error) {
     next(error);
   }
@@ -257,6 +416,8 @@ router.get('/templates', async (_request, response, next) => {
   try {
     const result = await getControlPostgresPool().query(`
       SELECT id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids,
+             is_default,
+             allowed_employee_designations, employee_role_limit,
              status, created_at, updated_at
       FROM public.era_subscription_templates
       WHERE status = 'active'
@@ -268,11 +429,15 @@ router.get('/templates', async (_request, response, next) => {
   }
 });
 
-router.post('/templates', async (request, response, next) => {
+const saveSubscriptionTemplate = async (request, response, next) => {
+  const isUpdate = request.method === 'PATCH';
+  const templateId = String(request.params.id || '');
   const name = cleanText(request.body?.name, 120);
   const requestedRoles = request.body?.allowedRoles;
   const requestedRoleModules = request.body?.roleModules;
   const requestedRoleLockedPages = request.body?.roleLockedPages;
+  const requestedDefault = request.body?.isDefault;
+  const requestedEmployeeRoleLimit = request.body?.employeeRoleLimit;
   const hasPageLocks = requestedRoleLockedPages !== undefined;
   const validRoleSelection = Array.isArray(requestedRoles) &&
     requestedRoles.includes('admin') &&
@@ -294,16 +459,51 @@ router.post('/templates', async (request, response, next) => {
     Array.isArray(requestedRoles) &&
     isPlainObject(requestedRoleModules) &&
     Object.keys(requestedRoleModules).length === requestedRoles.length &&
-    requestedRoles.every((role) => Array.isArray(requestedRoleModules[role])) &&
+    requestedRoles.every((role) => Array.isArray(requestedRoleModules[role]) &&
+      requestedRoleModules[role].every((id) => typeof id === 'string' && id.length <= 100)) &&
     Object.keys(requestedRoleModules).every((role) => requestedRoles.includes(role))
   );
-  if (
-    name.length < 2 ||
-    !validRoleSelection ||
-    !validRoleLockedPages ||
-    !validLegacyModules
-  ) {
-    response.status(400).json({ message: 'Provide a name, required admin role, and valid role settings. Page locks are optional.' });
+  const validDefaultSelection = requestedDefault === undefined || typeof requestedDefault === 'boolean';
+  const employeeRoleSelected = Array.isArray(requestedRoles) && requestedRoles.includes('employee');
+  const employeeRoleLimit = requestedEmployeeRoleLimit === undefined || requestedEmployeeRoleLimit === null
+    ? null
+    : requestedEmployeeRoleLimit;
+  const validEmployeeRoleLimit = employeeRoleSelected
+    ? typeof employeeRoleLimit === 'number' &&
+      Number.isInteger(employeeRoleLimit) &&
+      employeeRoleLimit >= 1 &&
+      employeeRoleLimit <= 50
+    : employeeRoleLimit === null;
+  if (isUpdate && !uuidPattern.test(templateId)) {
+    response.status(400).json({ message: 'Provide a valid subscription template reference.' });
+    return;
+  }
+  if (name.length < 2) {
+    response.status(400).json({ message: 'Provide a subscription name with at least 2 characters.' });
+    return;
+  }
+  if (!validRoleSelection) {
+    response.status(400).json({ message: 'Select the required admin role and only valid, unique roles.' });
+    return;
+  }
+  if (!validRoleLockedPages) {
+    response.status(400).json({ message: 'One or more page locks are invalid. Page locks are optional; leave them empty to keep all pages available.' });
+    return;
+  }
+  if (!validLegacyModules) {
+    response.status(400).json({ message: 'Provide module selections for each selected role.' });
+    return;
+  }
+  if (!validDefaultSelection) {
+    response.status(400).json({ message: 'Choose whether this subscription is the default subscription.' });
+    return;
+  }
+  if (!validEmployeeRoleLimit) {
+    response.status(400).json({
+      message: employeeRoleSelected
+        ? 'Set a maximum of 1 to 50 employee roles when the employee role is selected.'
+        : 'An employee role limit can only be set when the employee role is selected.',
+    });
     return;
   }
 
@@ -335,9 +535,43 @@ router.post('/templates', async (request, response, next) => {
   const client = await getControlPostgresPool().connect();
   try {
     await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('era-subscription-default-template'))");
+    const existingTemplate = isUpdate
+      ? await client.query(`
+        SELECT is_default FROM public.era_subscription_templates
+        WHERE id = $1 AND status = 'active' FOR UPDATE
+      `, [templateId])
+      : { rowCount: 0, rows: [] };
+    if (isUpdate && !existingTemplate.rowCount) {
+      await client.query('ROLLBACK');
+      response.status(404).json({ message: 'Active subscription template not found.' });
+      return;
+    }
+    const currentDefault = await client.query(`
+      SELECT id FROM public.era_subscription_templates
+      WHERE is_default = TRUE AND status = 'active'
+      LIMIT 1
+    `);
+    const isDefault = currentDefault.rowCount === 0
+      ? true
+      : requestedDefault === undefined
+        ? isUpdate && existingTemplate.rows[0].is_default
+        : requestedDefault;
+    if (isUpdate && existingTemplate.rows[0].is_default && !isDefault) {
+      await client.query('ROLLBACK');
+      response.status(409).json({ message: 'A default subscription must stay selected. Choose another subscription as default to replace it.' });
+      return;
+    }
+    if (isDefault) {
+      await client.query(`
+        UPDATE public.era_subscription_templates
+        SET is_default = FALSE, updated_by = $1, updated_at = now()
+        WHERE is_default = TRUE AND status = 'active' AND id <> $2
+      `, [request.superAdminActor, isUpdate ? templateId : '']);
+    }
     if (hasPageLocks) {
       const moduleCatalog = await client.query(`
-        SELECT id, page_ids
+        SELECT id, page_ids, role_page_ids
         FROM public.era_modules
         WHERE is_active = TRUE
       `);
@@ -346,11 +580,36 @@ router.post('/templates', async (request, response, next) => {
         const lockedPages = new Set(roleLockedPages[role]);
         const unlockedPages = [...rolePages].filter((page) => !lockedPages.has(page));
         const enabledModuleIds = moduleCatalog.rows
-          .filter((module) => module.id !== 'default' &&
-            (module.page_ids || []).some((page) => unlockedPages.includes(page)))
+          .filter((module) => module.id !== 'default' && (
+            Array.isArray(module.role_page_ids?.[role])
+              ? module.role_page_ids[role].some((page) => unlockedPages.includes(page))
+              : (module.page_ids || []).some((page) => unlockedPages.includes(page))
+          ))
           .map((module) => module.id);
         return [role, [...new Set(enabledModuleIds)]];
       }));
+    }
+    const moduleCatalog = await client.query(`
+      SELECT id, page_ids, role_page_ids FROM public.era_modules
+      WHERE is_active = TRUE
+    `);
+    const moduleById = new Map(moduleCatalog.rows.map((module) => [module.id, module]));
+    const invalidRoleModule = allowedRoles.some((role) =>
+      roleModules[role].some((moduleId) => {
+        if (moduleId === 'default') return false;
+        const module = moduleById.get(moduleId);
+        if (!module) return true;
+        const rolePages = module.role_page_ids?.[role];
+        const allowedPages = Array.isArray(rolePages)
+          ? rolePages
+          : (module.page_ids || []).filter((page) => getRoleSidebarPages(role).includes(page));
+        return allowedPages.length === 0;
+      })
+    );
+    if (invalidRoleModule) {
+      await client.query('ROLLBACK');
+      response.status(400).json({ message: 'Each selected module must have pages configured for that role in Module Planning.' });
+      return;
     }
     const derivedModuleIds = [...new Set(Object.values(roleModules).flat())];
     if (!(await validateModuleIds(client, derivedModuleIds))) {
@@ -358,24 +617,67 @@ router.post('/templates', async (request, response, next) => {
       response.status(400).json({ message: 'One or more selected modules do not exist.' });
       return;
     }
-    const result = await client.query(`
-      INSERT INTO public.era_subscription_templates (
-        id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids,
-        created_by, updated_by
-      ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$7)
-      RETURNING id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids,
-                status, created_at, updated_at
-    `, [
-      randomUUID(),
-      name,
-      allowedRoles,
-      JSON.stringify(roleModules),
-      JSON.stringify(roleLockedPages),
-      derivedModuleIds,
-      request.superAdminActor,
-    ]);
+    const result = isUpdate
+      ? await client.query(`
+        UPDATE public.era_subscription_templates
+        SET template_name = $2, allowed_roles = $3, role_modules = $4::jsonb,
+            role_locked_pages = $5::jsonb, module_ids = $6,
+            employee_role_limit = $7, allowed_employee_designations = NULL,
+            is_default = $8, updated_by = $9, updated_at = now()
+        WHERE id = $1 AND status = 'active'
+        RETURNING id, template_name, allowed_roles, role_modules, role_locked_pages,
+                  module_ids, is_default, allowed_employee_designations, employee_role_limit,
+                  status, created_at, updated_at
+      `, [
+        templateId,
+        name,
+        allowedRoles,
+        JSON.stringify(roleModules),
+        JSON.stringify(roleLockedPages),
+        derivedModuleIds,
+        employeeRoleSelected ? employeeRoleLimit : null,
+        isDefault,
+        request.superAdminActor,
+      ])
+      : await client.query(`
+        INSERT INTO public.era_subscription_templates (
+          id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids,
+          employee_role_limit, is_default, created_by, updated_by
+        ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8,$9,$9)
+        RETURNING id, template_name, allowed_roles, role_modules, role_locked_pages,
+                  module_ids, is_default, allowed_employee_designations, employee_role_limit,
+                  status, created_at, updated_at
+      `, [
+        randomUUID(),
+        name,
+        allowedRoles,
+        JSON.stringify(roleModules),
+        JSON.stringify(roleLockedPages),
+        derivedModuleIds,
+        employeeRoleSelected ? employeeRoleLimit : null,
+        isDefault,
+        request.superAdminActor,
+      ]);
+    if (isUpdate && !result.rowCount) {
+      await client.query('ROLLBACK');
+      response.status(404).json({ message: 'Active subscription template not found.' });
+      return;
+    }
+    if (isUpdate) {
+      const planCode = `TEMPLATE_${templateId.replaceAll('-', '').slice(0, 30).toUpperCase()}`;
+      await client.query(`
+        UPDATE public.era_billing_plans
+        SET plan_name = $2, description = $3, updated_by = $4, updated_at = now()
+        WHERE plan_code = $1 AND category = 'subscription_template'
+      `, [
+        planCode,
+        `${name} [Template]`,
+        `Entitlements from subscription template ${name}.`,
+        request.superAdminActor,
+      ]);
+    }
     await client.query('COMMIT');
-    response.status(201).json({ template: serializeSubscriptionTemplate(result.rows[0]) });
+    response.status(isUpdate ? 200 : 201).json({ template: serializeSubscriptionTemplate(result.rows[0]) });
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch { /* transaction may already be closed */ }
     if (error.code === '23505') {
@@ -385,6 +687,40 @@ router.post('/templates', async (request, response, next) => {
     next(error);
   } finally {
     client.release();
+  }
+};
+
+router.post('/templates', saveSubscriptionTemplate);
+router.patch('/templates/:id', saveSubscriptionTemplate);
+
+router.delete('/templates/:id', async (request, response, next) => {
+  const templateId = String(request.params.id || '');
+  if (!uuidPattern.test(templateId)) {
+    response.status(400).json({ message: 'Provide a valid subscription template reference.' });
+    return;
+  }
+  try {
+    const result = await getControlPostgresPool().query(`
+      UPDATE public.era_subscription_templates
+      SET status = 'archived', updated_by = $2, updated_at = now()
+      WHERE id = $1 AND status = 'active' AND is_default = FALSE
+      RETURNING id
+    `, [templateId, request.superAdminActor]);
+    if (!result.rowCount) {
+      const current = await getControlPostgresPool().query(
+        'SELECT is_default FROM public.era_subscription_templates WHERE id = $1 AND status = $2',
+        [templateId, 'active']
+      );
+      if (current.rows[0]?.is_default) {
+        response.status(409).json({ message: 'The default subscription cannot be deleted. Set another subscription as default first.' });
+        return;
+      }
+      response.status(404).json({ message: 'Active subscription template not found.' });
+      return;
+    }
+    response.json({ archived: true });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -711,7 +1047,8 @@ router.post('/subscriptions', async (request, response, next) => {
     }
     if (templateId) {
       const templateResult = await client.query(`
-        SELECT id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids
+        SELECT id, template_name, allowed_roles, role_modules, role_locked_pages, module_ids,
+               allowed_employee_designations, employee_role_limit
         FROM public.era_subscription_templates
         WHERE id = $1 AND status = 'active'
         FOR SHARE
@@ -770,6 +1107,12 @@ router.post('/subscriptions', async (request, response, next) => {
           allowedRoles: template.allowed_roles || [],
           roleModules: template.role_modules || {},
           roleLockedPages: template.role_locked_pages || {},
+          ...(template.employee_role_limit != null
+            ? { employeeRoleLimit: Number(template.employee_role_limit) }
+            : {}),
+          ...(template.allowed_employee_designations
+            ? { allowedEmployeeDesignations: template.allowed_employee_designations }
+            : {}),
         },
         featureEntitlements: {},
         changeReason: `Assigned subscription template ${template.template_name}.`,

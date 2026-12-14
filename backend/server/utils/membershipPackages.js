@@ -122,14 +122,19 @@ export const MEMBERSHIP_PACKAGES = [
 export const getMembershipPackage = (packageId) =>
   MEMBERSHIP_PACKAGES.find((item) => item.id === packageId) || null;
 
-export const pagesForModules = (moduleIds, catalogRows = []) => {
+export const pagesForModules = (moduleIds, catalogRows = [], role = '') => {
   const selected = new Set(moduleIds);
   return [...new Set([
     ...CORE_PAGE_IDS,
     ...(selected.has('ai-assistant') ? ['AI Calling Agent'] : []),
     ...catalogRows
       .filter((module) => selected.has(module.id))
-      .flatMap((module) => module.page_ids || []),
+      .flatMap((module) => {
+        const rolePages = module.role_page_ids?.[role];
+        return role && Array.isArray(rolePages)
+          ? rolePages
+          : module.page_ids || [];
+      }),
   ])];
 };
 
@@ -137,10 +142,11 @@ export const pagesForRoleSubscription = ({
   moduleIds = [],
   lockedPageIds = [],
   catalogRows = [],
+  role = '',
 } = {}) => {
   const lockedPages = new Set(lockedPageIds);
   return {
-    allowedPageIds: pagesForModules(moduleIds, catalogRows)
+    allowedPageIds: pagesForModules(moduleIds, catalogRows, role)
       .filter((pageId) => !lockedPages.has(pageId)),
     lockedPageIds: [...lockedPages],
   };
@@ -198,6 +204,63 @@ export const getRoleSubscriptionEntitlements = ({
       ? [...new Set(entitlementSource.roleLockedPages[role])]
       : [],
   };
+};
+
+export const getAllowedEmployeeDesignations = ({
+  entitlements = {},
+  planSnapshot = {},
+  allowedRoles = [],
+} = {}) => {
+  const planEntitlements = planSnapshot?.entitlements || {};
+  const entitlementSource = entitlements?.allowedRoles ||
+    entitlements?.allowedEmployeeDesignations ||
+    entitlements?.roleModules ||
+    entitlements?.roleLockedPages
+    ? entitlements
+    : planEntitlements?.allowedRoles ||
+      planEntitlements?.allowedEmployeeDesignations ||
+      planEntitlements?.roleModules ||
+      planEntitlements?.roleLockedPages
+      ? planEntitlements
+      : entitlements;
+  if (Array.isArray(entitlementSource?.allowedEmployeeDesignations)) {
+    return [...new Set(entitlementSource.allowedEmployeeDesignations
+      .filter((name) => typeof name === 'string')
+      .map((name) => name.trim())
+      .filter((name) => name.length >= 2 && name.length <= 60))];
+  }
+  const effectiveAllowedRoles = allowedRoles.length
+    ? allowedRoles
+    : (Array.isArray(entitlementSource?.allowedRoles) ? entitlementSource.allowedRoles : []);
+  return effectiveAllowedRoles.includes('employee') ? null : [];
+};
+
+export const getEmployeeRoleLimit = ({
+  entitlements = {},
+  planSnapshot = {},
+  allowedRoles = [],
+} = {}) => {
+  const planEntitlements = planSnapshot?.entitlements || {};
+  const hasEmployeeConfiguration = (value) => value &&
+    (Array.isArray(value.allowedRoles) ||
+      Number.isInteger(value.employeeRoleLimit) ||
+      Array.isArray(value.allowedEmployeeDesignations));
+  const entitlementSource = hasEmployeeConfiguration(entitlements)
+    ? entitlements
+    : hasEmployeeConfiguration(planEntitlements)
+      ? planEntitlements
+      : entitlements;
+  const effectiveAllowedRoles = allowedRoles.length
+    ? allowedRoles
+    : (Array.isArray(entitlementSource?.allowedRoles) ? entitlementSource.allowedRoles : []);
+  if (!effectiveAllowedRoles.includes('employee')) return 0;
+  if (Number.isInteger(entitlementSource?.employeeRoleLimit) && entitlementSource.employeeRoleLimit >= 0) {
+    return entitlementSource.employeeRoleLimit;
+  }
+  if (Array.isArray(entitlementSource?.allowedEmployeeDesignations)) {
+    return new Set(entitlementSource.allowedEmployeeDesignations).size;
+  }
+  return null;
 };
 
 export const moduleForApiPath = (path, role = '') => {

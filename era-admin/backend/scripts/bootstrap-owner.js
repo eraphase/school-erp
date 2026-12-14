@@ -5,7 +5,10 @@ import { getMigrationDatabaseConfig } from '../src/config/env.js';
 const email = String(process.argv[2] || '').trim().toLowerCase();
 const firstName = String(process.argv[3] || '').trim();
 const lastName = String(process.argv[4] || '').trim();
+const mobileNumber = String(process.argv[5] || '').trim() || null;
+const address = String(process.argv[6] || '').trim() || null;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const mobileNumberPattern = /^[+0-9().\-\s]{6,30}$/;
 const { Pool } = pg;
 let migrationPool;
 
@@ -15,9 +18,11 @@ if (
   firstName.length < 1 ||
   firstName.length > 100 ||
   lastName.length < 1 ||
-  lastName.length > 100
+  lastName.length > 100 ||
+  (mobileNumber && !mobileNumberPattern.test(mobileNumber)) ||
+  (address && address.length > 500)
 ) {
-  console.error('Usage: npm run admin:bootstrap-owner -- admin@example.com FirstName LastName');
+  console.error('Usage: npm run admin:bootstrap-owner -- admin@example.com FirstName LastName [mobileNumber] [address]');
   process.exitCode = 1;
 } else {
   try {
@@ -57,17 +62,20 @@ if (
       const employeeNumber = `ERA-${String(sequence.rows[0].value).padStart(6, '0')}`;
       const employee = await client.query(
         `INSERT INTO public.era_admin_employees
-           (id, employee_number, email, first_name, last_name, account_status, employment_status)
-         VALUES ($1, $2, $3, $4, $5, 'active', 'active')
+           (id, employee_number, email, first_name, last_name, mobile_number, address,
+            account_status, employment_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 'active')
          ON CONFLICT (email) DO UPDATE
          SET first_name = EXCLUDED.first_name,
              last_name = EXCLUDED.last_name,
+             mobile_number = COALESCE(EXCLUDED.mobile_number, era_admin_employees.mobile_number),
+             address = COALESCE(EXCLUDED.address, era_admin_employees.address),
              account_status = 'active',
              employment_status = 'active',
              deactivated_at = NULL,
              updated_at = now()
          RETURNING id, employee_number`,
-        [randomUUID(), employeeNumber, email, firstName, lastName],
+        [randomUUID(), employeeNumber, email, firstName, lastName, mobileNumber, address],
       );
       const platformOwner = await client.query(
         `SELECT id FROM public.era_admin_roles WHERE role_key = 'platform-owner' AND is_active = TRUE`,

@@ -1,12 +1,12 @@
 import React from 'react';
 import { Download, IdCard as IdCardIcon } from 'lucide-react';
-import { getTeacherClassSections, getTeacherProfile } from './teacherPortalData';
+import { getTeacherClassSections, getTeacherProfile } from '../../../pages/Teacher/teacherPortalData';
 import {
   IdCardStyles,
   ResponsiveIdCardPair,
   exportIdCardsPdf,
   normalizeStaffCard,
-} from '../../components/common/idCardKit';
+} from '../../../components/common/idCardKit';
 
 const IdCard = ({ session }) => {
   const profile = getTeacherProfile(session);

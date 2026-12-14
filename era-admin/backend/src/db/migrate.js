@@ -62,6 +62,7 @@ const teamAccessSchema = `
     profile_image_url TEXT,
     mobile_number TEXT,
     alternate_mobile_number TEXT,
+    address TEXT,
     department_id UUID REFERENCES public.era_admin_departments(id) ON DELETE SET NULL,
     designation TEXT,
     joining_date DATE,
@@ -423,6 +424,9 @@ const teamAccessSchema = `
     ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ADD COLUMN IF NOT EXISTS ip_address TEXT,
     ADD COLUMN IF NOT EXISTS user_agent TEXT;
+
+  ALTER TABLE public.era_admin_employees
+    ADD COLUMN IF NOT EXISTS address TEXT;
 
   CREATE TABLE IF NOT EXISTS public.era_admin_schema_migrations (
     version TEXT PRIMARY KEY,

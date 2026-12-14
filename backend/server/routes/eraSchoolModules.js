@@ -28,7 +28,7 @@ router.get('/modules', async (request, response, next) => {
 
     const [moduleResult, offerResult, subscriptionResult] = await Promise.all([
       getPostgresPool().query(`
-        SELECT id, name, description, page_ids, monthly_price, yearly_price
+        SELECT id, name, description, page_ids, role_page_ids, monthly_price, yearly_price
         FROM public.era_modules
         WHERE is_active = TRUE
         ORDER BY name
@@ -84,6 +84,7 @@ router.get('/modules', async (request, response, next) => {
       moduleIds: [...assigned],
       lockedPageIds: school.subscription_required ? roleEntitlements.lockedPageIds || [] : [],
       catalogRows: moduleResult.rows,
+      role: request.auth.role,
     });
     const subscriptionLockedPageIds = pageEntitlements.lockedPageIds;
     const allowedPageIds = pageEntitlements.allowedPageIds;

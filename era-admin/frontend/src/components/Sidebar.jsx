@@ -56,7 +56,10 @@ const teamNavigation = [
 const subscriptionNavigation = [
   {
     label: 'Subscriptions',
-    links: [{ label: 'Subscription creation', page: 'subscriptions', permissions: ['plans_products.plans.view', 'plans_products.plans.create'] }],
+    links: [
+      { label: 'Subscription creation', page: 'subscriptions', permissions: ['plans_products.plans.view', 'plans_products.plans.create'] },
+      { label: 'Module planning', page: 'module_planning', permissions: ['plans_products.plans.view'] },
+    ],
   },
   {
     label: 'Schools',

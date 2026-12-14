@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronDown, Lock, Menu, X } from 'lucide-react';
+import { ChevronDown, Lock, Menu, ShieldCheck, X } from 'lucide-react';
 import Logo from '../../assets/logo.png';
 import { adminMenuItems } from './adminMenuItems';
 import { roleMenuItems } from './portalMenuItems';
@@ -16,6 +16,7 @@ const Sidebar = ({
   onPageChange,
   role = 'admin',
   rolePermissions = {},
+  delegatedModules = {},
   session,
   lockedPageIds = [],
 }) => {
@@ -33,7 +34,10 @@ const Sidebar = ({
     'Reception Desk': false,
     'Faculty Desk': false,
     'Student Desk': false,
-    'Examination Desk': false
+    'Examination Desk': false,
+    'Payroll Desk': false,
+    'Payroll Management': false,
+    Payroll: false,
   });
 
   // Keep responsive window breaks synchronised
@@ -52,14 +56,34 @@ const Sidebar = ({
     }));
   };
   const lockedPages = new Set(lockedPageIds);
+  const getLeafPages = (item) =>
+    item.hasSub ? item.subItems.flatMap(getLeafPages) : [item.name];
 
   const getPortalPageAccess = (pageName) => {
     const parentByPage = {
+      'Student Applications': 'Application',
+      'Faculty Applications': 'Application',
+      'Clerk Applications': 'Application',
+      'Employee Applications': 'Application',
+      'Faculty Payroll': 'Payroll Desk',
+      'Clerk Payroll': 'Payroll Desk',
+      'Employee Payroll': 'Payroll Desk',
+      'Faculty Payroll Management': 'Payroll Desk',
+      'Clerk Payroll Management': 'Payroll Desk',
+      'Employee Payroll Management': 'Payroll Desk',
+      'Roles Management': 'Roles & Management',
+      'Role Management Instructions': 'Roles & Management',
+      'Admin Users': 'User Management Desk',
+      'Clerk Users': 'User Management Desk',
+      'Faculty Users': 'User Management Desk',
+      'Student Users': 'User Management Desk',
+      'Employee Users': 'User Management Desk',
       'Gate Pass': 'Reception Desk',
       'Enquiry Form': 'Reception Desk',
       'Class Management': 'Class Desk',
       'Complaint Board': 'Class Desk',
       'Class Preferences': 'Class Desk',
+      'Subject Management': 'Class Desk',
       'Section Management': 'Class Desk',
       'Stream Management': 'Class Desk',
       'Stock Dashboard': 'Stock Management',
@@ -87,15 +111,21 @@ const Sidebar = ({
       'Transport Students': 'Transport Management',
       'Finance Dashboard': 'Finance Desk',
       'Manual Finance': 'Finance Desk',
+      'Online Finance Desk': 'Finance Desk',
       'Online Fee Payments': 'Finance Desk',
       'Payment Transactions': 'Finance Desk',
+      'Transaction History': 'Finance Desk',
+      Ledger: 'Finance Desk',
+      'Integration Settings': 'Finance Desk',
       'Payroll Management': 'Payroll Desk',
       Payroll: 'Payroll Desk',
       'Manual Payroll': 'Payroll Desk',
+      'Users Management': 'User Management Desk',
       'Clerk Management': 'Clerk Desk',
       'Exam Creation': 'Examination Desk',
       'Report Card Management': 'Examination Desk',
       'Marks Management': 'Examination Desk',
+      'Green Sheet': 'Examination Desk',
       'Teacher Management': 'Faculty Desk',
       'Teacher Assignment': 'Faculty Desk',
       'Employee Management': 'Employee Desk',
@@ -111,6 +141,8 @@ const Sidebar = ({
     const legacyPageByName = {
       'Finance Dashboard': 'Finance',
       'Manual Finance': 'Finance',
+      Ledger: 'Finance',
+      'Communication Integrations': 'Integration Settings',
       'Manual Payroll': 'Payroll',
       'Payroll Management': 'Payroll',
     };
@@ -122,6 +154,7 @@ const Sidebar = ({
   const protectedEmployeePages = new Set([
     'Admin Management',
     'Roles Management',
+    'Role Management Instructions',
     'Users Management',
     'Employee Assignment Management',
     'Complaint Board',
@@ -129,16 +162,29 @@ const Sidebar = ({
     'Enquiry Form',
     'Reception Desk',
     'Integration Settings',
+    'Communication Integrations',
     'Settings',
     'Payroll Management',
+    'Faculty Payroll Management',
+    'Clerk Payroll Management',
+    'Employee Payroll Management',
+    'Faculty Payroll',
+    'Clerk Payroll',
+    'Employee Payroll',
     'Manual Payroll',
+    'Payroll',
+    'Payroll Desk',
+    'Transport Students',
+    'User Management Desk',
+    'Admin Users',
+    'Clerk Users',
+    'Faculty Users',
+    'Student Users',
+    'Employee Users',
   ]);
   const filterStaffMenu = (items) => items.flatMap((item) => {
     if (item.hasSub) {
-      const subItems = item.subItems.filter((subItem) =>
-        !(role === 'employee' && protectedEmployeePages.has(subItem.name)) &&
-        (getPortalPageAccess(subItem.name) !== 'none' || lockedPages.has(subItem.name))
-      );
+      const subItems = filterStaffMenu(item.subItems);
       return subItems.length ? [{ ...item, subItems }] : [];
     }
     return !(role === 'employee' && protectedEmployeePages.has(item.name)) &&
@@ -148,9 +194,33 @@ const Sidebar = ({
   });
 
   const roleMenu = roleMenuItems[role] || adminMenuItems;
-  const menuItems = ['teacher', 'clerk', 'employee'].includes(role)
+  const filteredRoleMenu = ['teacher', 'clerk', 'employee', 'student'].includes(role)
     ? filterStaffMenu(role === 'employee' ? adminMenuItems : roleMenu)
     : roleMenu;
+  const rolePages = new Set(roleMenu.flatMap(getLeafPages));
+  const findAdminPage = (items, pageName) => {
+    for (const item of items) {
+      if (item.name === pageName && !item.hasSub) return item;
+      const childMatch = item.subItems ? findAdminPage(item.subItems, pageName) : null;
+      if (childMatch) return childMatch;
+    }
+    return null;
+  };
+  const delegatedMenuItems = ['teacher', 'clerk'].includes(role)
+    ? Object.entries(delegatedModules)
+        .filter(([pageName, access]) => (
+          ['admin', 'read'].includes(access) &&
+          !rolePages.has(pageName)
+        ))
+        .map(([pageName]) => findAdminPage(adminMenuItems, pageName))
+        .filter(Boolean)
+    : [];
+  const menuItems = delegatedMenuItems.length
+    ? [
+        ...filteredRoleMenu,
+        { name: 'Delegated Admin', icon: ShieldCheck, hasSub: true, subItems: delegatedMenuItems },
+      ]
+    : filteredRoleMenu;
   const utilityMenuItems = ['Settings', 'Profile']
     .map((name) => menuItems.find((item) => item.name === name))
     .filter(Boolean);
@@ -158,12 +228,11 @@ const Sidebar = ({
   const quickLinks = navigationItems.slice(0, 4);
   const profilePhoto = session?.activeStudent?.photoDataUrl || session?.photoDataUrl || '';
   const isLocked = (item) => lockedPages.has(item.name) ||
-    (item.hasSub && item.subItems.length > 0 && item.subItems.every((subItem) => lockedPages.has(subItem.name)));
+    (item.hasSub && getLeafPages(item).length > 0 && getLeafPages(item).every((page) => lockedPages.has(page)));
 
-  const isGroupActive = (item) => {
-    if (!item.hasSub) return currentActive === item.name;
-    return item.subItems.some(sub => sub.name === currentActive);
-  };
+  const isGroupActive = (item) =>
+    item.name === currentActive ||
+    (item.hasSub && item.subItems.some(isGroupActive));
 
   const handleItemClick = (item) => {
     if (item.hasSub) {
@@ -177,7 +246,7 @@ const Sidebar = ({
 
   const renderNavButton = (item, isSubChild = false) => {
     const IconComponent = item.icon;
-    const isActive = isSubChild ? currentActive === item.name : isGroupActive(item);
+    const isActive = isGroupActive(item);
     const isDropdownOpen = openSubMenus[item.name] || isActive;
     const locked = isLocked(item);
 

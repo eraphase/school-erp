@@ -46,6 +46,17 @@ const TAB_DEFS = {
 };
 
 const ATTENDANCE_TIMEZONE = 'Asia/Kolkata';
+const MIN_GEOFENCE_RADIUS_METERS = 10;
+const MAX_GEOFENCE_RADIUS_METERS = 200;
+const GEOFENCE_RADIUS_STEP_METERS = 5;
+const normalizeGeofenceRadius = (value) => {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return 100;
+  const steppedValue = Math.round(numericValue / GEOFENCE_RADIUS_STEP_METERS) * GEOFENCE_RADIUS_STEP_METERS;
+  return Math.min(MAX_GEOFENCE_RADIUS_METERS, Math.max(MIN_GEOFENCE_RADIUS_METERS, steppedValue));
+};
+
+const GOOGLE_MAP_ZOOM = 19;
 const toLocalKey = (date, timezone = ATTENDANCE_TIMEZONE) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone || ATTENDANCE_TIMEZONE,
@@ -78,10 +89,12 @@ const formatClockTime = (iso, timezone = ATTENDANCE_TIMEZONE) => {
   });
 };
 
-const AttendanceControl = ({ role = 'admin' }) => {
+const AttendanceControl = ({ role = 'admin', view = '' }) => {
   const isAdmin = role === 'admin';
-  const tabs = role === 'student' ? [] : TAB_DEFS[role] || TAB_DEFS.admin;
-  const [activeTab, setActiveTab] = useState(tabs[0]?.key || '');
+  const tabs = role === 'admin' || role === 'student' ? [] : TAB_DEFS[role] || [];
+  const [activeTab, setActiveTab] = useState(
+    role === 'admin' ? (view || 'students') : (tabs[0]?.key || '')
+  );
   const masterData = useMasterData();
   const [selectedClass, setSelectedClass] = useState('');
   const [attendanceDate, setAttendanceDate] = useState(todayKey());
@@ -102,6 +115,10 @@ const AttendanceControl = ({ role = 'admin' }) => {
     authorizedWifiBssid: '',
     enforceReceptionQr: false,
   });
+
+  useEffect(() => {
+    if (role === 'admin') setActiveTab(view || 'students');
+  }, [role, view]);
 
   const { overview, isLoading, error, reload } = useAttendanceOverview({
     date: attendanceDate,
@@ -128,7 +145,7 @@ const AttendanceControl = ({ role = 'admin' }) => {
       ...overview.settings,
       geofenceLatitude: overview.settings.geofenceLatitude ?? '',
       geofenceLongitude: overview.settings.geofenceLongitude ?? '',
-      geofenceRadiusMeters: overview.settings.geofenceRadiusMeters || 100,
+      geofenceRadiusMeters: normalizeGeofenceRadius(overview.settings.geofenceRadiusMeters),
       authorizedWifiBssid: overview.settings.authorizedWifiBssid || '',
       enforceReceptionQr: overview.settings.enforceReceptionQr === true,
     }));
@@ -166,10 +183,29 @@ const AttendanceControl = ({ role = 'admin' }) => {
     [draftStatus, roster]
   );
 
-  const mapSrc =
-    settingsDraft.geofenceLatitude && settingsDraft.geofenceLongitude
-      ? `https://maps.google.com/maps?q=${settingsDraft.geofenceLatitude},${settingsDraft.geofenceLongitude}&z=16&output=embed`
-      : `https://maps.google.com/maps?q=${encodeURIComponent(settingsDraft.schoolAddress || 'school')}&z=15&output=embed`;
+  const geofenceLatitude = Number(settingsDraft.geofenceLatitude);
+  const geofenceLongitude = Number(settingsDraft.geofenceLongitude);
+  const geofencePosition =
+    Number.isFinite(geofenceLatitude) &&
+    Number.isFinite(geofenceLongitude) &&
+    settingsDraft.geofenceLatitude !== '' &&
+    settingsDraft.geofenceLongitude !== ''
+      ? [geofenceLatitude, geofenceLongitude]
+      : null;
+  const googleMapQuery = geofencePosition
+    ? `${geofenceLatitude},${geofenceLongitude}`
+    : settingsDraft.schoolAddress.trim() || 'school';
+  const googleMapSrc = `https://maps.google.com/maps?q=${encodeURIComponent(googleMapQuery)}&z=${GOOGLE_MAP_ZOOM}&output=embed`;
+  const googleMapsLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(googleMapQuery)}`;
+  const geofenceCircleDiameter = geofencePosition
+    ? Math.max(
+        12,
+        (2 * normalizeGeofenceRadius(settingsDraft.geofenceRadiusMeters) *
+          156543.03392 *
+          Math.cos((geofenceLatitude * Math.PI) / 180)) /
+          2 ** GOOGLE_MAP_ZOOM
+      )
+    : 0;
 
   const setStudentStatus = (student, status) => {
     setDraftStatus((current) => ({ ...current, [student.entityId]: status }));
@@ -212,7 +248,7 @@ const AttendanceControl = ({ role = 'admin' }) => {
         schoolAddress: settingsDraft.schoolAddress,
         geofenceLatitude: settingsDraft.geofenceLatitude,
         geofenceLongitude: settingsDraft.geofenceLongitude,
-        geofenceRadiusMeters: settingsDraft.geofenceRadiusMeters,
+        geofenceRadiusMeters: normalizeGeofenceRadius(settingsDraft.geofenceRadiusMeters),
         authorizedWifiBssid: settingsDraft.authorizedWifiBssid,
         enforceReceptionQr: settingsDraft.enforceReceptionQr,
       });
@@ -413,7 +449,35 @@ const AttendanceControl = ({ role = 'admin' }) => {
               <Search className="w-4 h-4" /> Search
             </button>
           </div>
-          <iframe title="School geofence map" src={mapSrc} className="h-72 w-full rounded-2xl border border-white/70 bg-white/50" loading="lazy" />
+          <div className="relative h-72 w-full overflow-hidden rounded-2xl border border-white/70 bg-slate-100">
+            <iframe
+              title="Google Maps school geofence"
+              src={googleMapSrc}
+              className="pointer-events-none h-full w-full"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+            {geofencePosition && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div
+                  className="attendance-geofence-circle"
+                  style={{
+                    width: `${geofenceCircleDiameter}px`,
+                    height: `${geofenceCircleDiameter}px`,
+                  }}
+                  aria-label={`Geofence radius ${normalizeGeofenceRadius(settingsDraft.geofenceRadiusMeters)} meters`}
+                />
+              </div>
+            )}
+            <a
+              href={googleMapsLink}
+              target="_blank"
+              rel="noreferrer"
+              className="absolute bottom-3 right-3 rounded-lg bg-white px-3 py-2 text-[10px] font-black text-indigo-700 shadow-md"
+            >
+              Open in Google Maps
+            </a>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
             <Field label="Latitude" value={settingsDraft.geofenceLatitude} onChange={(value) => setSettingsDraft((draft) => ({ ...draft, geofenceLatitude: value }))} />
             <Field label="Longitude" value={settingsDraft.geofenceLongitude} onChange={(value) => setSettingsDraft((draft) => ({ ...draft, geofenceLongitude: value }))} />
@@ -421,11 +485,14 @@ const AttendanceControl = ({ role = 'admin' }) => {
               Radius: {settingsDraft.geofenceRadiusMeters}m
               <input
                 type="range"
-                min="50"
-                max="200"
-                step="50"
+                min={MIN_GEOFENCE_RADIUS_METERS}
+                max={MAX_GEOFENCE_RADIUS_METERS}
+                step={GEOFENCE_RADIUS_STEP_METERS}
                 value={settingsDraft.geofenceRadiusMeters}
-                onChange={(event) => setSettingsDraft((draft) => ({ ...draft, geofenceRadiusMeters: Number(event.target.value) }))}
+                onChange={(event) => setSettingsDraft((draft) => ({
+                  ...draft,
+                  geofenceRadiusMeters: normalizeGeofenceRadius(event.target.value),
+                }))}
                 className="mt-3 w-full"
               />
             </label>

@@ -44,9 +44,7 @@ const roleLabels = {
   clerk: 'Clerk',
 };
 
-const tabs = ['All', 'Teacher', 'Clerk', 'Student'];
-
-const LeaveRequests = ({ session }) => {
+const LeaveRequests = ({ session, applicantRole = '' }) => {
   const statusTone = {
     [LEAVE_STATUS.pendingAdmin]: 'bg-amber-50 text-amber-700 border-amber-200',
     [LEAVE_STATUS.pendingClassTeacher]: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -57,7 +55,6 @@ const LeaveRequests = ({ session }) => {
     [LEAVE_STATUS.rejectedByTeacher]: 'bg-red-50 text-red-700 border-red-200',
   };
   const [, setRequestVersion] = useState(0);
-  const [activeTab, setActiveTab] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const leaveRequests = getLeaveRequestsForSession(session);
 
@@ -86,8 +83,9 @@ const LeaveRequests = ({ session }) => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
 
     return leaveRequests.filter((request) => {
-      const requestRole = roleLabels[request.applicantRole] || request.applicantRole;
-      const matchesTab = activeTab === 'All' || requestRole === activeTab;
+      const matchesRole =
+        !applicantRole ||
+        request.applicantRole === applicantRole;
       const searchBlob = [
         request.id,
         request.title,
@@ -100,9 +98,9 @@ const LeaveRequests = ({ session }) => {
         .toLowerCase();
       const matchesSearch = !normalizedSearch || searchBlob.includes(normalizedSearch);
 
-      return matchesTab && matchesSearch;
+      return matchesRole && matchesSearch;
     });
-  }, [activeTab, leaveRequests, searchTerm]);
+  }, [applicantRole, leaveRequests, searchTerm]);
 
   const handleAdminAction = async (requestId, action) => {
     await adminActionLeaveRequest({
@@ -173,20 +171,6 @@ const LeaveRequests = ({ session }) => {
             />
           </div>
 
-          <div className="bg-white/50 p-1 rounded-xl border border-slate-200/70 flex gap-0.5 text-[11px] font-black">
-            {tabs.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  activeTab === tab ? 'bg-white text-black shadow-xs' : 'text-slate-500 hover:text-black'
-                }`}
-              >
-                {tab === 'All' ? 'All' : `${tab}s`}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 

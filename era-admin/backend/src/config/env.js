@@ -141,11 +141,17 @@ export function getConfig() {
   } catch {
     throw new Error('SCHOOL_ERP_ADMIN_API_URL must be a valid HTTP(S) URL.');
   }
+  const isPrivateSchoolBackend =
+    parsedSchoolErpAdminApiUrl.protocol === 'http:' &&
+    parsedSchoolErpAdminApiUrl.hostname === 'erp-phase-backend' &&
+    parsedSchoolErpAdminApiUrl.port === '5001';
   if (
     !['http:', 'https:'].includes(parsedSchoolErpAdminApiUrl.protocol) ||
     parsedSchoolErpAdminApiUrl.username ||
     parsedSchoolErpAdminApiUrl.password ||
-    (nodeEnv === 'production' && parsedSchoolErpAdminApiUrl.protocol !== 'https:')
+    (nodeEnv === 'production' &&
+      parsedSchoolErpAdminApiUrl.protocol !== 'https:' &&
+      !isPrivateSchoolBackend)
   ) {
     throw new Error('SCHOOL_ERP_ADMIN_API_URL must use HTTPS in production and cannot contain credentials.');
   }

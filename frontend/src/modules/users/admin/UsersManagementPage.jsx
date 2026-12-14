@@ -15,14 +15,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../../components/common/api';
-import { MASTER_NAMESPACES } from '../../components/common/masterData';
+import { apiFetch } from '../../../components/common/api';
+import { MASTER_NAMESPACES } from '../../../components/common/masterData';
 
 const roleLabels = {
   admin: 'Admin',
   clerk: 'Clerk',
   student: 'Student',
-  teacher: 'Teacher',
+  teacher: 'Faculty',
   employee: 'Employee',
 };
 
@@ -33,6 +33,7 @@ const identitySyncNamespaces = [
   MASTER_NAMESPACES.students,
   MASTER_NAMESPACES.teachers,
   'admin-clerk-management-list',
+  'admin-employee-management-list',
 ];
 
 const getEmailForUser = (user = {}) =>
@@ -44,12 +45,12 @@ const getEmailForUser = (user = {}) =>
 const getInitialPassword = (user = {}) =>
   user.initialPassword || 'Password not available';
 
-const UsersManagement = ({ session }) => {
+const UsersManagementPage = ({ session, fixedRole = '' }) => {
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [activeRole, setActiveRole] = useState('all');
+  const [selectedRole, setSelectedRole] = useState('all');
   const [visiblePasswords, setVisiblePasswords] = useState({});
   const [otpPrompts, setOtpPrompts] = useState({});
   const [revealedPasswords, setRevealedPasswords] = useState({});
@@ -57,6 +58,17 @@ const UsersManagement = ({ session }) => {
   const [sendingCredentialGroup, setSendingCredentialGroup] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [editingUser, setEditingUser] = useState(null);
+  const activeRole = fixedRole || selectedRole;
+  const credentialTargets = fixedRole
+    ? ['teacher', 'employee', 'student'].includes(fixedRole)
+      ? [{ role: fixedRole, label: `Send Credentials to ${roleLabels[fixedRole]} (All)` }]
+      : []
+    : [
+        { role: 'all', label: 'Send Credentials to All' },
+        { role: 'teacher', label: 'Send Credentials to Faculty' },
+        { role: 'employee', label: 'Send Credentials to Employees' },
+        { role: 'student', label: 'Send Credentials to Students' },
+      ];
 
   const loadUsers = async () => {
     setIsLoading(true);
@@ -78,7 +90,7 @@ const UsersManagement = ({ session }) => {
 
     apiFetch('/auth/users')
       .then((payload) => {
-        if (isMounted) setUsers(payload);
+        if (isMounted) setUsers(Array.isArray(payload) ? payload : []);
       })
       .catch((loadError) => {
         if (isMounted) setError(loadError.message);
@@ -276,21 +288,20 @@ const UsersManagement = ({ session }) => {
         <div>
           <div className="flex items-center gap-2 text-slate-900">
             <Lock className="w-5 h-5" />
-            <h1 className="text-xl font-black">Users Management</h1>
+            <h1 className="text-xl font-black">
+              {fixedRole ? `${roleLabels[fixedRole]} Users` : 'Users Management'}
+            </h1>
           </div>
           <p className="text-xs font-semibold text-slate-500 mt-1">
-            Login identities for admin, clerk, teacher, and student portals.
+            {fixedRole
+              ? `Login identities for the ${roleLabels[fixedRole]} portal.`
+              : 'Login identities for admin, clerk, faculty, student, and employee portals.'}
           </p>
         </div>
 
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-2">
-            {[
-              { role: 'all', label: 'Send Credentials to All' },
-              { role: 'teacher', label: 'Send Credentials to Teachers (All)' },
-              { role: 'employee', label: 'Send Credentials to Employees' },
-              { role: 'student', label: 'Send Credentials to Students' },
-            ].map(({ role, label }) => (
+            {credentialTargets.map(({ role, label }) => (
               <button
                 key={role}
                 type="button"
@@ -315,12 +326,13 @@ const UsersManagement = ({ session }) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {!fixedRole && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {['all', ...roleOrder].map((role) => (
           <button
             type="button"
             key={role}
-            onClick={() => setActiveRole(role)}
+            onClick={() => setSelectedRole(role)}
             className={`px-4 py-3 rounded-lg text-left transition ${
               activeRole === role
                 ? 'btn-primary'
@@ -335,7 +347,8 @@ const UsersManagement = ({ session }) => {
             </p>
           </button>
         ))}
-      </div>
+        </div>
+      )}
 
       <div className="glass-card rounded-3xl overflow-hidden">
         <div className="p-4 border-b border-slate-100/80 flex flex-col md:flex-row md:items-center gap-3">
@@ -488,7 +501,9 @@ const UsersManagement = ({ session }) => {
               ) : (
                 <tr>
                   <td colSpan="6" className="px-4 py-10 text-center text-sm font-bold text-slate-500">
-                    No users found. Add students, teachers, or clerks to sync identities.
+                    {fixedRole
+                      ? `No ${roleLabels[fixedRole].toLowerCase()} accounts found.`
+                      : 'No user accounts found.'}
                   </td>
                 </tr>
               )}
@@ -660,4 +675,4 @@ const UserFormModal = ({
   </div>
 );
 
-export default UsersManagement;
+export default UsersManagementPage;

@@ -3,7 +3,7 @@ import { BusFront, Plus, RefreshCw, Search, Truck, UserCheck, Users } from 'luci
 import { apiFetch } from '../../services/api';
 import { TableLoadingSkeleton } from '../../components/common/LoadingSkeleton';
 
-const EMPTY_VEHICLE = { vehicleNumber: '', vehicleName: '', vehicleType: 'BUS', capacity: '40', driverName: '', driverPhone: '' };
+const EMPTY_VEHICLE = { vehicleNumber: '', vehicleName: '', vehicleType: 'BUS', capacity: '40', driverName: '', driverPhone: '', driverUsername: '' };
 const EMPTY_ROUTE = { name: '', routeCode: '', vehicleId: '', startPoint: '', endPoint: '', pickupPoints: '', distanceKm: '', monthlyFee: '' };
 
 const Field = ({ label, value, onChange, type = 'text', required = false, ...props }) => (
@@ -36,8 +36,11 @@ const TransportWorkspace = ({ view = 'management' }) => {
   const [vehicles, setVehicles] = useState([]);
   const [routes, setRoutes] = useState([]);
   const [students, setStudents] = useState([]);
+  const [drivers, setDrivers] = useState([]);
   const [summary, setSummary] = useState(null);
   const [vehicleForm, setVehicleForm] = useState(EMPTY_VEHICLE);
+  const [selectedVehicleId, setSelectedVehicleId] = useState('');
+  const [selectedDriverUsername, setSelectedDriverUsername] = useState('');
   const [routeForm, setRouteForm] = useState(EMPTY_ROUTE);
   const [assignmentForm, setAssignmentForm] = useState({ studentUsername: '', routeId: '', pickupPoint: '', notes: '' });
   const [search, setSearch] = useState('');
@@ -60,14 +63,16 @@ const TransportWorkspace = ({ view = 'management' }) => {
         setStudents(studentData.students);
         setRoutes(routeData.routes);
       } else {
-        const [vehicleData, routeData, summaryData] = await Promise.all([
+        const [vehicleData, routeData, summaryData, driverData] = await Promise.all([
           apiFetch(`/transport/vehicles?search=${encodeURIComponent(search)}`),
           apiFetch(`/transport/routes?search=${encodeURIComponent(search)}`),
           apiFetch('/transport/summary'),
+          apiFetch('/transport/drivers'),
         ]);
         setVehicles(vehicleData.vehicles);
         setRoutes(routeData.routes);
         setSummary(summaryData);
+        setDrivers(driverData.drivers || []);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The request failed.');
@@ -98,6 +103,20 @@ const TransportWorkspace = ({ view = 'management' }) => {
       await apiFetch('/transport/vehicles', { method: 'POST', body: JSON.stringify(vehicleForm) });
       setVehicleForm(EMPTY_VEHICLE);
     }, 'Vehicle added successfully.');
+  };
+  const assignDriver = (event) => {
+    event.preventDefault();
+    const vehicle = vehicles.find((item) => item.id === selectedVehicleId);
+    if (!vehicle) {
+      setError('Select a vehicle before assigning an employee account.');
+      return;
+    }
+    submit(async () => {
+      await apiFetch(`/transport/vehicles/${encodeURIComponent(vehicle.id)}/driver`, {
+        method: 'PATCH',
+        body: JSON.stringify({ driverUsername: selectedDriverUsername }),
+      });
+    }, 'Vehicle driver assignment updated.');
   };
   const saveRoute = (event) => {
     event.preventDefault();
@@ -198,6 +217,10 @@ const TransportWorkspace = ({ view = 'management' }) => {
                 <Field label="Vehicle Name" value={vehicleForm.vehicleName} onChange={(value) => setVehicleForm((c) => ({ ...c, vehicleName: value }))} />
                 <SelectField label="Type" value={vehicleForm.vehicleType} onChange={(value) => setVehicleForm((c) => ({ ...c, vehicleType: value }))}><option>BUS</option><option>VAN</option><option>CAR</option></SelectField>
                 <Field label="Capacity" type="number" value={vehicleForm.capacity} onChange={(value) => setVehicleForm((c) => ({ ...c, capacity: value }))} />
+                <SelectField label="Assigned Employee Account" value={vehicleForm.driverUsername} onChange={(value) => setVehicleForm((c) => ({ ...c, driverUsername: value }))}>
+                  <option value="">No account assigned</option>
+                  {drivers.map((driver) => <option key={driver.username} value={driver.username}>{driver.display_name || driver.username} ({driver.username})</option>)}
+                </SelectField>
                 <Field label="Driver Name" value={vehicleForm.driverName} onChange={(value) => setVehicleForm((c) => ({ ...c, driverName: value }))} />
                 <Field label="Driver Phone" value={vehicleForm.driverPhone} onChange={(value) => setVehicleForm((c) => ({ ...c, driverPhone: value }))} />
                 <button type="submit" disabled={saving} className="sm:col-span-2 rounded-xl bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">Add Vehicle</button>
@@ -218,6 +241,31 @@ const TransportWorkspace = ({ view = 'management' }) => {
               </form>
             </section>
           </div>
+          <section className="glass-card mt-6 rounded-3xl p-5">
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-bold"><UserCheck className="h-4 w-4 text-indigo-600" />Assign Driver to Existing Vehicle</h2>
+            <p className="mb-4 text-xs text-slate-500">Drivers see only routes and students assigned to their vehicle.</p>
+            <form onSubmit={assignDriver} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+              <SelectField
+                label="Vehicle"
+                value={selectedVehicleId}
+                onChange={(vehicleId) => {
+                  setSelectedVehicleId(vehicleId);
+                  setSelectedDriverUsername(vehicles.find((vehicle) => vehicle.id === vehicleId)?.driver_username || '');
+                }}
+                required
+              >
+                <option value="">Select vehicle</option>
+                {vehicles.map((vehicle) => (
+                  <option key={vehicle.id} value={vehicle.id}>{vehicle.vehicle_number} {vehicle.vehicle_name ? `- ${vehicle.vehicle_name}` : ''}</option>
+                ))}
+              </SelectField>
+              <SelectField label="Employee Account" value={selectedDriverUsername} onChange={setSelectedDriverUsername}>
+                <option value="">No account assigned</option>
+                {drivers.map((driver) => <option key={driver.username} value={driver.username}>{driver.display_name || driver.username} ({driver.username})</option>)}
+              </SelectField>
+              <button type="submit" disabled={saving || loading || !selectedVehicleId} className="rounded-xl bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">Save Assignment</button>
+            </form>
+          </section>
           <section className="glass-card mt-6 overflow-hidden rounded-3xl">
             <div className="border-b border-slate-200/70 p-5"><h2 className="text-sm font-bold">Transport Vehicles & Routes</h2></div>
             {loading ? <TableLoadingSkeleton label="Loading transport routes" columns={6} className="overflow-hidden" /> :
@@ -226,7 +274,7 @@ const TransportWorkspace = ({ view = 'management' }) => {
                 <tbody className="divide-y divide-slate-200/70">{routes.map((route) => <tr key={route.id}>
                   <td className="px-4 py-3"><b>{route.name}</b><br/><span className="text-xs text-slate-500">{route.route_code || '—'}</span></td>
                   <td className="px-4 py-3">{route.vehicle_number || '—'}<br/><span className="text-xs text-slate-500">{route.vehicle_name}</span></td>
-                  <td className="px-4 py-3">{route.driver_name || '—'}<br/><span className="text-xs text-slate-500">{route.driver_phone}</span></td>
+                  <td className="px-4 py-3">{route.driver_name || '—'}<br/><span className="text-xs text-slate-500">{route.driver_username || 'No employee account assigned'}</span><br/><span className="text-xs text-slate-500">{route.driver_phone}</span></td>
                   <td className="px-4 py-3">{route.pickup_points || '—'}</td><td className="px-4 py-3">₹{Number(route.monthly_fee || 0).toLocaleString('en-IN')}</td><td className="px-4 py-3">{route.assigned_students}</td>
                 </tr>)}</tbody>
               </table></div>}

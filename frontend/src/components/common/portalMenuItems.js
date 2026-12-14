@@ -58,6 +58,7 @@ export const clerkMenuItems = [
       { name: 'Class Preferences', icon: GitCommit },
       { name: 'Section Management', icon: Layers },
       { name: 'Stream Management', icon: BookOpen },
+      { name: 'Subject Management', icon: BookOpen },
     ],
   },
   {
@@ -110,7 +111,6 @@ export const clerkMenuItems = [
   { name: 'Profile', icon: User },
   { name: 'My Salary', icon: Wallet },
   { name: 'Vault', icon: Lock },
-  { name: 'Subject Management', icon: BookOpen },
   { name: 'Certification', icon: Award },
   { name: 'About Us', icon: Info },
   { name: 'Settings', icon: Settings },
@@ -170,6 +170,7 @@ export const teacherMenuItems = [
 
 export const employeeMenuItems = [
   { name: 'Attendance', icon: CheckSquare },
+  { name: 'Application', icon: FileText },
   { name: 'Notices', icon: Bell },
   { name: 'Payroll', icon: Wallet },
   { name: 'Id Card', icon: IdCard },
@@ -187,4 +188,6 @@ export const roleMenuItems = {
 export const rolePermissionMenuItems = {
   teacher: teacherMenuItems,
   clerk: clerkMenuItems,
+  student: studentMenuItems,
+  employee: employeeMenuItems,
 };

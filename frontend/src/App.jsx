@@ -61,7 +61,14 @@ const adminPageNames = new Set(adminMenuItems.flatMap((item) => [
 const protectedEmployeePages = new Set([
   'Admin Management',
   'Roles Management',
+  'Role Management Instructions',
   'Users Management',
+  'User Management Desk',
+  'Admin Users',
+  'Clerk Users',
+  'Faculty Users',
+  'Student Users',
+  'Employee Users',
   'Employee Assignment Management',
   'Complaint Board',
   'Reception Desk',
@@ -70,8 +77,23 @@ const protectedEmployeePages = new Set([
   'Integration Settings',
   'Settings',
   'Payroll Management',
+  'Faculty Payroll Management',
+  'Clerk Payroll Management',
+  'Employee Payroll Management',
+  'Payroll Dashboard',
+  'Faculty Payroll',
+  'Clerk Payroll',
+  'Employee Payroll',
   'Manual Payroll',
+  'Payroll',
   'Payroll Desk',
+  'ID Card Desk',
+  'Student ID Cards',
+  'Faculty ID Cards',
+  'Clerk ID Cards',
+  'Employee ID Cards',
+  'Admin ID Cards',
+  'Transport Students',
 ]);
 
 const slugify = (pageName) =>
@@ -89,8 +111,38 @@ const buildPageRoutes = (pages) =>
 
 const getPortalPageAccess = (roleAccess, pageName) => {
   const parentByPage = {
+    'Student Applications': 'Application',
+    'Faculty Applications': 'Application',
+    'Clerk Applications': 'Application',
+    'Employee Applications': 'Application',
+    'Student Leave Requests': 'Leave Requests',
+    'Teacher Leave Requests': 'Leave Requests',
+    'Clerk Leave Requests': 'Leave Requests',
+    'Student Attendance': 'Attendance',
+    'Staff Attendance': 'Attendance',
+    'Attendance Management': 'Attendance',
+    'Faculty Payroll': 'Payroll Desk',
+    'Clerk Payroll': 'Payroll Desk',
+    'Employee Payroll': 'Payroll Desk',
+    'Faculty Payroll Management': 'Payroll Desk',
+    'Clerk Payroll Management': 'Payroll Desk',
+    'Employee Payroll Management': 'Payroll Desk',
+    'Payroll Dashboard': 'Payroll Desk',
+    'Admin Users': 'User Management Desk',
+    'Clerk Users': 'User Management Desk',
+    'Faculty Users': 'User Management Desk',
+    'Student Users': 'User Management Desk',
+    'Employee Users': 'User Management Desk',
+    'Role Management Instructions': 'Roles & Management',
+    'Roles Management': 'Roles & Management',
+    'Student ID Cards': 'ID Card Desk',
+    'Faculty ID Cards': 'ID Card Desk',
+    'Clerk ID Cards': 'ID Card Desk',
+    'Employee ID Cards': 'ID Card Desk',
+    'Admin ID Cards': 'ID Card Desk',
     'Class Management': 'Class Desk',
     'Class Preferences': 'Class Desk',
+    'Subject Management': 'Class Desk',
     'Section Management': 'Class Desk',
     'Stream Management': 'Class Desk',
     'Stock Dashboard': 'Stock Management',
@@ -118,8 +170,12 @@ const getPortalPageAccess = (roleAccess, pageName) => {
     'Transport Students': 'Transport Management',
     'Finance Dashboard': 'Finance Desk',
     'Manual Finance': 'Finance Desk',
+    'Online Finance Desk': 'Finance Desk',
     'Online Fee Payments': 'Finance Desk',
     'Payment Transactions': 'Finance Desk',
+    'Transaction History': 'Finance Desk',
+    Ledger: 'Finance Desk',
+    'Integration Settings': 'Finance Desk',
     'Payroll Management': 'Payroll Desk',
     Payroll: 'Payroll Desk',
     'Manual Payroll': 'Payroll Desk',
@@ -128,6 +184,7 @@ const getPortalPageAccess = (roleAccess, pageName) => {
     'Exam Creation': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
+    'Green Sheet': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',
     'Teacher Assignment': 'Faculty Desk',
     'Employee Management': 'Employee Desk',
@@ -142,10 +199,14 @@ const getPortalPageAccess = (roleAccess, pageName) => {
   const legacyPageByName = {
     'Finance Dashboard': 'Finance',
     'Manual Finance': 'Finance',
+    Ledger: 'Finance',
+    'Communication Integrations': 'Integration Settings',
     'Manual Payroll': 'Payroll',
     'Payroll Management': 'Payroll',
   };
   const permissions = roleAccess.permissions || {};
+  const delegatedAccess = roleAccess.delegatedModules?.[pageName];
+  if (['admin', 'read'].includes(delegatedAccess)) return delegatedAccess;
   const parent = parentByPage[pageName];
   const legacy = legacyPageByName[pageName];
   return permissions[pageName]
@@ -291,10 +352,46 @@ function CreateAccountRoute({ session, onLoginSuccess }) {
   return <CreateAccount onLoginSuccess={onLoginSuccess} />;
 }
 
+class PortalPageErrorBoundary extends React.Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    console.error(`[portal-page:${this.props.pageName}]`, error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <section role="alert" className="glass-card mx-auto mt-8 max-w-xl rounded-2xl border border-rose-200 p-6">
+          <h1 className="text-sm font-black text-rose-800">
+            {this.props.pageName} could not be opened.
+          </h1>
+          <p className="mt-2 text-xs font-semibold text-slate-600">
+            This page encountered an unexpected error. Reload the page and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white"
+          >
+            Reload page
+          </button>
+        </section>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
 function PortalShell({ role, session, onLogout, onStudentChange }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const isStaffRole = ['teacher', 'clerk', 'employee'].includes(role);
+  const isStaffRole = ['teacher', 'clerk', 'employee', 'student'].includes(role);
   const [moduleAccess, setModuleAccess] = useState({
     status: 'loading',
     lockedPageIds: [],
@@ -305,16 +402,32 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
   const [roleAccess, setRoleAccess] = useState({
     status: isStaffRole ? 'loading' : 'loaded',
     permissions: {},
+    delegatedModules: {},
     defaultAccess: 'none',
     error: '',
   });
   const [roleAccessRetry, setRoleAccessRetry] = useState(0);
   const { pages: rolePages, defaultPage } = portalRoutes[role];
-  const pages = useMemo(() => role === 'admin' && IS_DESKTOP_BUILD
-    ? Object.fromEntries(
-        Object.entries(rolePages).filter(([pageName]) => !ADMIN_DESKTOP_HIDDEN_PAGES.has(pageName))
-      )
-    : rolePages, [role, rolePages]);
+  const pages = useMemo(() => {
+    const delegatedPages = ['teacher', 'clerk'].includes(role)
+      ? Object.fromEntries(
+          Object.entries(roleAccess.delegatedModules || {})
+            .filter(([pageName, access]) => (
+              ['admin', 'read'].includes(access) &&
+              adminPageNames.has(pageName) &&
+              !(IS_DESKTOP_BUILD && ADMIN_DESKTOP_HIDDEN_PAGES.has(pageName)) &&
+              typeof portalRoutes.admin.pages[pageName] === 'function'
+            ))
+            .map(([pageName]) => [pageName, portalRoutes.admin.pages[pageName]])
+        )
+      : {};
+    const availablePages = { ...rolePages, ...delegatedPages };
+    return role === 'admin' && IS_DESKTOP_BUILD
+      ? Object.fromEntries(
+          Object.entries(availablePages).filter(([pageName]) => !ADMIN_DESKTOP_HIDDEN_PAGES.has(pageName))
+        )
+      : availablePages;
+  }, [role, roleAccess.delegatedModules, rolePages]);
   const Layout = portalLayouts[role];
   const pageRoutes = useMemo(() => buildPageRoutes(pages), [pages]);
   const currentPath = location.pathname.split('/').filter(Boolean)[1];
@@ -328,6 +441,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     'Manual Payroll',
     'Id Card',
     'Academic Calender',
+    'Transportation Desk',
   ]);
   useEffect(() => {
     let active = true;
@@ -391,6 +505,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     setRoleAccess({
       status: 'loading',
       permissions: {},
+      delegatedModules: {},
       defaultAccess: 'none',
       error: '',
     });
@@ -401,6 +516,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
           setRoleAccess({
             status: 'loaded',
             permissions: payload.permissions || {},
+            delegatedModules: payload.delegatedModules || {},
             defaultAccess: payload.defaultAccess || 'none',
             error: '',
           });
@@ -411,6 +527,7 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
           setRoleAccess({
             status: 'error',
             permissions: {},
+            delegatedModules: {},
             defaultAccess: 'none',
             error: error.message,
           });
@@ -508,7 +625,11 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
     employeePageContent = <div role="status" className="p-6 text-xs font-semibold text-slate-500">Opening your first permitted module...</div>;
   } else {
     const pageAccess = isStaffRole ? getPortalPageAccess(roleAccess, activePage) : 'admin';
-    const pageRole = role === 'employee' && !employeeSpecificPages.has(activePage) ? 'admin' : role;
+    const isDelegatedAdminPage = ['teacher', 'clerk'].includes(role) &&
+      ['admin', 'read'].includes(roleAccess.delegatedModules?.[activePage]);
+    const pageRole = isDelegatedAdminPage || (role === 'employee' && !employeeSpecificPages.has(activePage))
+      ? 'admin'
+      : role;
     employeePageContent = (
       <>
         {isStaffRole && pageAccess === 'read' && (
@@ -552,11 +673,14 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         onStudentChange={onStudentChange}
         currentActive={activePage}
         rolePermissions={roleAccess.permissions}
+        delegatedModules={roleAccess.delegatedModules}
         lockedPageIds={moduleAccess.lockedPageIds}
       >
-        <Suspense fallback={<PageLoadingSkeleton label={`Loading ${activePage}`} />}>
-          {employeePageContent}
-        </Suspense>
+        <PortalPageErrorBoundary key={activePage} pageName={activePage}>
+          <Suspense fallback={<PageLoadingSkeleton label={`Loading ${activePage}`} />}>
+            {employeePageContent}
+          </Suspense>
+        </PortalPageErrorBoundary>
       </Layout>
       <PortalWatermark />
     </>
