@@ -59,6 +59,7 @@ const subscriptionNavigation = [
     links: [
       { label: 'Subscription creation', page: 'subscriptions', permissions: ['plans_products.plans.view', 'plans_products.plans.create'] },
       { label: 'Module planning', page: 'module_planning', permissions: ['plans_products.plans.view'] },
+      { label: 'Subscription Configuration', page: 'subscription_configuration', permissions: ['plans_products.plans.view'] },
     ],
   },
   {

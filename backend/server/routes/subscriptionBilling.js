@@ -6,6 +6,11 @@ import {
   getManualExtensionDates,
   isValidIsoDate,
 } from '../utils/subscriptionBillingDates.js';
+import {
+  BILLING_CYCLES,
+  getInitialChargeAmount,
+  parseBillingPrices,
+} from '../utils/subscriptionBillingPricing.js';
 import { getEraCredentials, razorpayRequest } from './eraBilling.js';
 import { requireServiceAuth } from './eraPhaseAdministrator.js';
 import { sendEmail } from '../utils/mailer.js';
@@ -20,7 +25,7 @@ import { getSchoolVerificationStatus } from '../utils/schoolVerificationStatus.j
 
 const router = express.Router();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const cycles = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'custom']);
+const cycles = new Set(BILLING_CYCLES);
 const liveStatuses = ['trial', 'pending_payment', 'active', 'renewal_due', 'past_due', 'grace_period', 'suspended', 'paused'];
 const modulePageAssignmentLockId = 79124031;
 
@@ -86,29 +91,6 @@ const serializeBillingModule = (row) => ({
   pageIds: row.page_ids || [],
   rolePageIds: row.role_page_ids || {},
 });
-
-const parsePrices = (value) => {
-  if (!isPlainObject(value)) return null;
-  const keys = Object.keys(value);
-  if (!keys.length || keys.some((key) => !cycles.has(key))) return null;
-  const prices = {};
-  for (const [cycle, price] of Object.entries(value)) {
-    if (
-      !isPlainObject(price) ||
-      !Number.isSafeInteger(price.amountPaise) ||
-      price.amountPaise < 0 ||
-      price.amountPaise > 10_000_000_000_000
-    ) return null;
-    prices[cycle] = {
-      amountPaise: price.amountPaise,
-      ...(cycle === 'custom' && Number.isInteger(price.termDays) && price.termDays >= 1 && price.termDays <= 3650
-        ? { termDays: price.termDays }
-        : {}),
-    };
-    if (cycle === 'custom' && !prices[cycle].termDays) return null;
-  }
-  return prices;
-};
 
 const serializePlan = (row) => ({
   id: row.id,
@@ -923,7 +905,7 @@ router.post('/plans', async (request, response, next) => {
   const internalNotes = typeof request.body?.internalNotes === 'string'
     ? request.body.internalNotes.trim().slice(0, 4000)
     : '';
-  const billingPrices = parsePrices(request.body?.billingPrices);
+  const billingPrices = parseBillingPrices(request.body?.billingPrices);
   const moduleIds = request.body?.moduleIds;
   const entitlements = request.body?.entitlements ?? {};
   const featureEntitlements = request.body?.featureEntitlements ?? {};
@@ -1040,7 +1022,7 @@ router.patch('/plans/:id', async (request, response, next) => {
 
 router.post('/plans/:id/versions', async (request, response, next) => {
   const planId = request.params.id;
-  const billingPrices = parsePrices(request.body?.billingPrices);
+  const billingPrices = parseBillingPrices(request.body?.billingPrices);
   const moduleIds = request.body?.moduleIds;
   const entitlements = request.body?.entitlements ?? {};
   const featureEntitlements = request.body?.featureEntitlements ?? {};
@@ -1287,7 +1269,8 @@ router.post('/subscriptions', async (request, response, next) => {
     const startOn = requestedStart || (await client.query('SELECT CURRENT_DATE::text AS today')).rows[0].today;
     const period = getBillingPeriod(startOn, cycle, cycle === 'custom' ? customDays : undefined);
     const id = randomUUID();
-    const isZeroValue = price.amountPaise === 0;
+    const initialAmountPaise = getInitialChargeAmount(price);
+    const isZeroValue = initialAmountPaise === 0;
     const subscriptionStatus = type === 'trial'
       ? 'trial'
       : type === 'complimentary' || isZeroValue ? 'active' : 'pending_payment';
@@ -1344,7 +1327,7 @@ router.post('/subscriptions', async (request, response, next) => {
     ]);
 
     let invoice = null;
-    if (type === 'paid' && price.amountPaise > 0) {
+    if (type === 'paid' && initialAmountPaise > 0) {
       const settings = await client.query(
         `SELECT invoice_number_prefix FROM public.era_billing_settings WHERE id = 'default'`,
       );
@@ -1367,7 +1350,7 @@ router.post('/subscriptions', async (request, response, next) => {
         schoolId,
         invoiceNumber,
         `Subscription: ${version.plan_name} (${cycle.replaceAll('_', ' ')})`,
-        price.amountPaise,
+        initialAmountPaise,
         startOn,
         request.superAdminActor,
         id,
@@ -1379,7 +1362,12 @@ router.post('/subscriptions', async (request, response, next) => {
           planName: version.plan_name,
           planVersion: Number(version.version),
           billingCycle: cycle,
-          lineItems: [{ description: `${version.plan_name} subscription`, amountPaise: price.amountPaise }],
+          lineItems: [{
+            description: Number.isSafeInteger(price.setupAmountPaise)
+              ? `${version.plan_name} one-time setup fee (Year 1)`
+              : `${version.plan_name} subscription`,
+            amountPaise: initialAmountPaise,
+          }],
         }),
       ]);
       invoice = invoiceResult.rows[0];
@@ -1390,8 +1378,10 @@ router.post('/subscriptions', async (request, response, next) => {
       `, [
         randomUUID(),
         invoiceId,
-        `${version.plan_name} subscription`,
-        price.amountPaise,
+        Number.isSafeInteger(price.setupAmountPaise)
+          ? `${version.plan_name} one-time setup fee (Year 1)`
+          : `${version.plan_name} subscription`,
+        initialAmountPaise,
         JSON.stringify({ planVersionId, billingCycle: cycle }),
       ]);
     }

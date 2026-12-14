@@ -38,7 +38,7 @@ test('team pages and employee details keep shareable paths', () => {
 });
 
 test('subscription and school desk pages have canonical shareable routes', () => {
-  const subscriptionPages = ['subscriptions', 'module_planning', 'school_handle', 'management'];
+  const subscriptionPages = ['subscriptions', 'module_planning', 'school_handle', 'management', 'subscription_configuration'];
   for (const page of subscriptionPages) {
     const route = { module: 'Subscription Desk', page, employeeId: '', schoolId: '' };
     assert.deepEqual(parseRoute(buildRoute(route)), route);

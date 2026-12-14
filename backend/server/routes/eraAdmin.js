@@ -21,7 +21,8 @@ const moduleCatalog = [
   ['default', 'Default', 'Legacy core school portal access.', LEGACY_DEFAULT_PAGE_IDS],
   ['reception-desk', 'Reception Desk', 'Gate passes and school enquiries.', ['Reception Desk', 'Gate Pass', 'Enquiry Form']],
   ['ai-assistant', 'AI Feature', 'AI-powered school assistance.', ['AI Feature', 'AI Assistant', 'AI Management', 'AI Calling Agent']],
-  ['academic-operations', 'Academic Operations', 'Academic calendar and timetables.', ['Academic Calender', 'Timetable']],
+  ['academic-operations', 'Academic Operations', 'Academic calendar and school events.', ['Academic Calender']],
+  ['timetable-management', 'Timetable Management', 'Class-wise and temporary timetables.', ['Timetable']],
   ['applications', 'Applications', 'School application workflows.', ['Application']],
   ['assignments', 'Assignments', 'Class and student assignments.', ['Assignment']],
   ['examination', 'Examination Desk', 'Exam schedules, marks entry and report cards.', ['Examination Desk', 'Examinations', 'Exam Creation', 'Report Card Management', 'Marks Management']],
@@ -462,7 +463,10 @@ export const ensureEraAdminSchema = async () => {
        ON CONFLICT (id) DO UPDATE SET
          name = EXCLUDED.name,
          description = EXCLUDED.description,
-         page_ids = EXCLUDED.page_ids,
+         page_ids = CASE
+           WHEN public.era_modules.id = 'default' THEN public.era_modules.page_ids
+           ELSE EXCLUDED.page_ids
+         END,
          is_active = TRUE`,
       [id, name, description, pageIds]
     );

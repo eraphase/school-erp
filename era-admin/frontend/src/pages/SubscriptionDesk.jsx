@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../lib/api.js';
 import ModulePlanning from './ModulePlanning.jsx';
+import SubscriptionConfiguration from './SubscriptionConfiguration.jsx';
 
 const roleOptions = [
   { id: 'admin', label: 'Admin' },
@@ -996,6 +997,7 @@ function BillingManagement() {
 
 function SubscriptionDesk({ page, permissions }) {
   if (page === 'module_planning') return <ModulePlanning permissions={permissions} />;
+  if (page === 'subscription_configuration') return <SubscriptionConfiguration permissions={permissions} />;
   if (page === 'school_handle') return <SchoolHandle />;
   if (page === 'management') return <BillingManagement />;
   return <SubscriptionTemplates permissions={permissions} />;

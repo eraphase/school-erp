@@ -42,6 +42,7 @@ const subscriptionPageSegments = {
   module_planning: ['modules'],
   school_handle: ['schools'],
   management: ['management'],
+  subscription_configuration: ['configuration'],
 };
 const subscriptionPageByPath = new Map(
   Object.entries(subscriptionPageSegments).map(([page, segments]) => [segments.join('/'), page]),
