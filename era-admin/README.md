@@ -93,12 +93,17 @@ continue to work.
 ## Sign-in and security
 
 - **Subscription Desk → Module Planning** defines one module with a separate
-  page selection for each school portal role. Subscription templates then grant
-  those planned modules per role instead of maintaining page lock lists. Exactly
-  one active template is marked as the default; the first template becomes
-  default automatically, new-school assignment preselects it, and it cannot be
-  archived until another template replaces it. These definitions are stored in
-  the School ERP control database through the private administrator API.
+  page selection for each school portal role; a page can belong to only one
+  module within that role. The reserved Default module's page assignments can
+  also be configured, but it cannot be archived or deleted. Unused custom
+  modules can be archived or permanently deleted; permanent deletion is
+  blocked while schools, plans, templates, features, or offers reference them.
+  Subscription templates then grant planned modules per role instead of
+  maintaining page lock lists. Exactly one active template is marked as the
+  default; the first template becomes default automatically, new-school
+  assignment preselects it, and it cannot be archived until another template
+  replaces it. These definitions are stored in the School ERP control database
+  through the private administrator API.
 - Sign-in accepts an email only when it is on the admin database allowlist.
   The response does not reveal whether an email is registered.
 - One-time codes are generated with cryptographic randomness, stored only as

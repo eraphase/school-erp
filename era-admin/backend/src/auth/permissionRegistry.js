@@ -41,7 +41,7 @@ const modules = [
     key: 'plans_products',
     label: 'Plans & Products',
     pages: [
-      { key: 'plans', label: 'Plans', actions: ['view', 'create', 'edit', 'archive'] },
+      { key: 'plans', label: 'Plans', actions: ['view', 'create', 'edit', 'archive', 'delete'] },
       { key: 'versions', label: 'Plan versions', actions: ['view', 'create'] },
       { key: 'features', label: 'Features', actions: ['view', 'create', 'edit', 'archive'] },
       { key: 'addons', label: 'Add-ons', actions: ['view', 'create', 'edit', 'archive'] },

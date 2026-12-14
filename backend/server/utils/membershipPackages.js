@@ -54,6 +54,38 @@ export const sidebarPagesForRoles = (roles) => Object.fromEntries(
   roles.map((role) => [role, getRoleSidebarPages(role)])
 );
 
+export const modulePagesByRole = (module) => {
+  const configuredPages = module?.role_page_ids || module?.rolePageIds || {};
+  const pageIds = module?.page_ids || module?.pageIds || [];
+  return Object.fromEntries(SUBSCRIPTION_ROLES.map((role) => [
+    role,
+    Array.isArray(configuredPages[role])
+      ? configuredPages[role]
+      : pageIds.filter((page) => getRoleSidebarPages(role).includes(page)),
+  ]));
+};
+
+export const findModulePageConflict = (rolePageIds, modules, excludedModuleId = '') => {
+  for (const role of SUBSCRIPTION_ROLES) {
+    const selectedPages = new Set(Array.isArray(rolePageIds?.[role]) ? rolePageIds[role] : []);
+    if (!selectedPages.size) continue;
+    for (const module of modules) {
+      if (module.id === excludedModuleId) continue;
+      const conflictingPage = modulePagesByRole(module)[role]
+        .find((page) => selectedPages.has(page));
+      if (conflictingPage) {
+        return {
+          role,
+          page: conflictingPage,
+          moduleId: module.id,
+          moduleName: module.name || module.id,
+        };
+      }
+    }
+  }
+  return null;
+};
+
 export const LEGACY_DEFAULT_PAGE_IDS = [
   ...CORE_PAGE_IDS,
   'Reception Desk', 'Gate Pass', 'Enquiry Form', 'Application', 'Assignment',

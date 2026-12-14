@@ -7,7 +7,9 @@ import {
   getAllowedEmployeeDesignations,
   getEmployeeRoleLimit,
   getRoleSidebarPages,
+  findModulePageConflict,
   MEMBERSHIP_PACKAGES,
+  modulePagesByRole,
   pageForApiPath,
   pageForStateNamespace,
   pagesForModules,
@@ -65,6 +67,26 @@ test('role sidebar catalog includes only the selected role pages', () => {
   assert.ok(Object.values(pages).flat().every((page) =>
     !['Paper Creation', 'Paper Analysis', 'Paper Selected'].includes(page)
   ));
+});
+
+test('module page ownership is role-specific and includes legacy page lists', () => {
+  const module = {
+    id: 'attendance-admin',
+    name: 'Attendance Admin',
+    page_ids: ['Attendance'],
+    role_page_ids: { admin: ['Attendance'], teacher: [] },
+  };
+
+  assert.deepEqual(modulePagesByRole(module).admin, ['Attendance']);
+  assert.deepEqual(modulePagesByRole(module).teacher, []);
+  assert.deepEqual(findModulePageConflict({ admin: ['Attendance'] }, [module]), {
+    role: 'admin',
+    page: 'Attendance',
+    moduleId: 'attendance-admin',
+    moduleName: 'Attendance Admin',
+  });
+  assert.equal(findModulePageConflict({ teacher: ['Attendance'] }, [module]), null);
+  assert.equal(findModulePageConflict({ admin: ['Attendance'] }, [module], module.id), null);
 });
 
 test('role page locks remove only selected pages from allowed navigation', () => {

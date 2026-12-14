@@ -11,6 +11,7 @@ import { requireServiceAuth } from './eraPhaseAdministrator.js';
 import { sendEmail } from '../utils/mailer.js';
 import { disconnectSchoolSockets } from '../realtime.js';
 import {
+  findModulePageConflict,
   getRoleSidebarPages,
   sidebarPagesForRoles,
   SUBSCRIPTION_ROLES,
@@ -21,6 +22,7 @@ const router = express.Router();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const cycles = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'custom']);
 const liveStatuses = ['trial', 'pending_payment', 'active', 'renewal_due', 'past_due', 'grace_period', 'suspended', 'paused'];
+const modulePageAssignmentLockId = 79124031;
 
 router.use(requireServiceAuth);
 
@@ -45,6 +47,37 @@ const normalizeRolePageIds = (value) => {
   ]));
   return Object.values(normalized).some((pages) => pages.length) ? normalized : null;
 };
+
+const withModulePageAssignmentLock = async (operation) => {
+  const client = await getControlPostgresPool().connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    await client.query('SELECT pg_advisory_xact_lock($1)', [modulePageAssignmentLockId]);
+    const result = await operation(client);
+    await client.query('COMMIT');
+    transactionOpen = false;
+    return result;
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[billing:module-assignment-rollback]', {
+          name: rollbackError.name,
+          code: rollbackError.code,
+        });
+      }
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const modulePageConflictMessage = ({ page, moduleName, role }) =>
+  `"${page}" is already assigned to "${moduleName}" in the ${role} portal. Each portal page can belong to only one module.`;
 
 const serializeBillingModule = (row) => ({
   id: row.id,
@@ -279,13 +312,28 @@ router.post('/modules', async (request, response, next) => {
     return;
   }
   try {
-    const result = await getControlPostgresPool().query(`
-      INSERT INTO public.era_modules
-        (id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active)
-      VALUES ($1, $2, $3, $4, $5::jsonb, 0, 0, TRUE, TRUE)
-      RETURNING id, name, description, page_ids, role_page_ids
-    `, [id, name, description, pageIds, JSON.stringify(rolePageIds)]);
-    response.status(201).json({ module: serializeBillingModule(result.rows[0]) });
+    const result = await withModulePageAssignmentLock(async (client) => {
+      const modules = await client.query(`
+        SELECT id, name, page_ids, role_page_ids
+        FROM public.era_modules
+        WHERE is_active = TRUE
+        ORDER BY name
+      `);
+      const conflict = findModulePageConflict(rolePageIds, modules.rows);
+      if (conflict) return { conflict };
+      const inserted = await client.query(`
+        INSERT INTO public.era_modules
+          (id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active)
+        VALUES ($1, $2, $3, $4, $5::jsonb, 0, 0, TRUE, TRUE)
+        RETURNING id, name, description, page_ids, role_page_ids
+      `, [id, name, description, pageIds, JSON.stringify(rolePageIds)]);
+      return { module: serializeBillingModule(inserted.rows[0]) };
+    });
+    if (result.conflict) {
+      response.status(409).json({ message: modulePageConflictMessage(result.conflict) });
+      return;
+    }
+    response.status(201).json({ module: result.module });
   } catch (error) {
     if (error.code === '23505') {
       response.status(409).json({ message: 'A module with this name already exists.' });
@@ -302,8 +350,10 @@ router.patch('/modules/:id', async (request, response, next) => {
     ? undefined
     : cleanText(request.body.description, 1000);
   const rolePageIds = normalizeRolePageIds(request.body?.rolePageIds);
+  const isDefaultModule = id === 'default';
   if (
-    !id || id.length > 80 || id === 'default' ||
+    !id || id.length > 80 ||
+    (isDefaultModule && (name !== undefined || description !== undefined)) ||
     (name !== undefined && name.length < 2) ||
     (request.body?.description !== undefined && typeof request.body.description !== 'string') ||
     !rolePageIds
@@ -317,37 +367,53 @@ router.patch('/modules/:id', async (request, response, next) => {
     return;
   }
   try {
-    const pool = getControlPostgresPool();
-    const current = await pool.query(
-      'SELECT id FROM public.era_modules WHERE id = $1 AND is_active = TRUE',
-      [id]
-    );
-    if (!current.rowCount) {
+    const result = await withModulePageAssignmentLock(async (client) => {
+      const current = await client.query(
+        'SELECT id FROM public.era_modules WHERE id = $1 AND is_active = TRUE',
+        [id]
+      );
+      if (!current.rowCount) return { notFound: true };
+      if (name !== undefined) {
+        const duplicate = await client.query(
+          'SELECT 1 FROM public.era_modules WHERE lower(name) = lower($1) AND id <> $2',
+          [name, id]
+        );
+        if (duplicate.rowCount) return { duplicateName: true };
+      }
+      const modules = await client.query(`
+        SELECT id, name, page_ids, role_page_ids
+        FROM public.era_modules
+        WHERE is_active = TRUE
+        ORDER BY name
+      `);
+      const conflict = findModulePageConflict(rolePageIds, modules.rows, id);
+      if (conflict) return { conflict };
+      const updated = await client.query(`
+        UPDATE public.era_modules
+        SET name = COALESCE($2, name),
+            description = COALESCE($3, description),
+            page_ids = $4,
+            role_page_ids = $5::jsonb,
+            is_configured = TRUE,
+            updated_at = now()
+        WHERE id = $1
+        RETURNING id, name, description, page_ids, role_page_ids
+      `, [id, name || null, description === undefined ? null : description, pageIds, JSON.stringify(rolePageIds)]);
+      return { module: serializeBillingModule(updated.rows[0]) };
+    });
+    if (result.notFound) {
       response.status(404).json({ message: 'Active module not found.' });
       return;
     }
-    if (name !== undefined) {
-      const duplicate = await pool.query(
-        'SELECT 1 FROM public.era_modules WHERE lower(name) = lower($1) AND id <> $2',
-        [name, id]
-      );
-      if (duplicate.rowCount) {
-        response.status(409).json({ message: 'A module with this name already exists.' });
-        return;
-      }
+    if (result.duplicateName) {
+      response.status(409).json({ message: 'A module with this name already exists.' });
+      return;
     }
-    const result = await pool.query(`
-      UPDATE public.era_modules
-      SET name = COALESCE($2, name),
-          description = COALESCE($3, description),
-          page_ids = $4,
-          role_page_ids = $5::jsonb,
-          is_configured = TRUE,
-          updated_at = now()
-      WHERE id = $1
-      RETURNING id, name, description, page_ids, role_page_ids
-    `, [id, name || null, description === undefined ? null : description, pageIds, JSON.stringify(rolePageIds)]);
-    response.json({ module: serializeBillingModule(result.rows[0]) });
+    if (result.conflict) {
+      response.status(409).json({ message: modulePageConflictMessage(result.conflict) });
+      return;
+    }
+    response.json({ module: result.module });
   } catch (error) {
     next(error);
   }
@@ -392,6 +458,72 @@ router.delete('/modules/:id', async (request, response, next) => {
     response.json({ archived: true });
   } catch (error) {
     next(error);
+  }
+});
+
+router.delete('/modules/:id/permanent', async (request, response, next) => {
+  const { id } = request.params;
+  if (!id || id.length > 80 || id === 'default') {
+    response.status(400).json({ message: 'The Default module cannot be deleted.' });
+    return;
+  }
+  const client = await getControlPostgresPool().connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const module = await client.query(
+      'SELECT id FROM public.era_modules WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    if (!module.rowCount) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      response.status(404).json({ message: 'Module not found.' });
+      return;
+    }
+    const references = await client.query(`
+      SELECT
+        EXISTS(SELECT 1 FROM public.era_subscription_templates WHERE $1 = ANY(module_ids)) AS template_use,
+        EXISTS(SELECT 1 FROM public.era_billing_plan_versions WHERE $1 = ANY(module_ids)) AS plan_use,
+        EXISTS(SELECT 1 FROM public.era_schools
+               WHERE $1 = ANY(module_ids) OR $1 = ANY(assigned_module_ids)) AS school_use,
+        EXISTS(SELECT 1 FROM public.era_billing_features WHERE module_id = $1) AS feature_use,
+        EXISTS(SELECT 1 FROM public.era_offers WHERE module_id = $1) AS offer_use,
+        EXISTS(SELECT 1 FROM public.era_offer_acceptances WHERE $1 = ANY(module_ids)) AS acceptance_use
+    `, [id]);
+    if (Object.values(references.rows[0]).some(Boolean)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      response.status(409).json({
+        message: 'This module is referenced by a school, plan, template, feature, or offer. Archive it instead of deleting it.',
+      });
+      return;
+    }
+    await client.query('DELETE FROM public.era_modules WHERE id = $1', [id]);
+    await client.query('COMMIT');
+    transactionOpen = false;
+    response.json({ deleted: true });
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[billing:module-delete-rollback]', {
+          name: rollbackError.name,
+          code: rollbackError.code,
+        });
+      }
+    }
+    if (error.code === '23503') {
+      response.status(409).json({
+        message: 'This module is still referenced by another record and cannot be deleted.',
+      });
+      return;
+    }
+    next(error);
+  } finally {
+    client.release();
   }
 });
 

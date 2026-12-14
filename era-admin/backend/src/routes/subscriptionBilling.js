@@ -92,6 +92,11 @@ router.delete('/modules/:id', requirePermission('plans_products.plans.archive'),
     method: 'DELETE',
     path: (request) => `/modules/${encodeURIComponent(request.params.id)}`,
   }));
+router.delete('/modules/:id/permanent', requirePermission('plans_products.plans.delete'),
+  proxy({
+    method: 'DELETE',
+    path: (request) => `/modules/${encodeURIComponent(request.params.id)}/permanent`,
+  }));
 router.get('/pages', requirePermission('plans_products.plans.view'),
   proxy({
     permission: 'plans_products.plans.view',
