@@ -6,6 +6,9 @@ import { saveModuleState, useModuleState } from '../../../components/common/modu
 import {
   ID_CARD_SETTINGS_NAMESPACE,
   ID_CARD_SCHOOL_NAME_FONT_SIZE,
+  parseIdCardFontSize,
+} from '../../../components/common/idCardSettings';
+import {
   IdCardStyles,
   ResponsiveIdCardPair,
   exportIdCardsPdf,
@@ -36,7 +39,7 @@ const IdCardWorkspacePage = ({ initialRole = 'students', fixedRole = '' }) => {
     ID_CARD_SETTINGS_NAMESPACE,
     {}
   );
-  const savedFontSize = idCardSettings?.schoolNameFontSize;
+  const savedFontSize = parseIdCardFontSize(idCardSettings?.schoolNameFontSize);
   const [fontSizeDraft, setFontSizeDraft] = useState(ID_CARD_SCHOOL_NAME_FONT_SIZE.default);
   const [isSavingFontSize, setIsSavingFontSize] = useState(false);
   const [fontSizeMessage, setFontSizeMessage] = useState('');
@@ -44,13 +47,7 @@ const IdCardWorkspacePage = ({ initialRole = 'students', fixedRole = '' }) => {
 
   useEffect(() => {
     if (!isSettingsLoading) {
-      setFontSizeDraft(
-        Number.isInteger(savedFontSize) &&
-          savedFontSize >= ID_CARD_SCHOOL_NAME_FONT_SIZE.min &&
-          savedFontSize <= ID_CARD_SCHOOL_NAME_FONT_SIZE.max
-          ? savedFontSize
-          : ID_CARD_SCHOOL_NAME_FONT_SIZE.default
-      );
+      setFontSizeDraft(savedFontSize ?? ID_CARD_SCHOOL_NAME_FONT_SIZE.default);
     }
   }, [isSettingsLoading, savedFontSize]);
 

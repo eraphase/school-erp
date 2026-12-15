@@ -11,6 +11,10 @@ import {
   DEFAULT_SCHOOL_NAME,
   SCHOOL_BRANDING_NAMESPACE,
 } from './schoolBranding';
+import {
+  ID_CARD_SETTINGS_NAMESPACE,
+  parseIdCardFontSize,
+} from './idCardSettings';
 
 export const SCHOOL_PROFILE = {
   name: DEFAULT_SCHOOL_NAME,
@@ -18,13 +22,6 @@ export const SCHOOL_PROFILE = {
   tagline: 'LEARN - GROW - SUCCEED',
   website: '',
   session: '2026-27',
-};
-
-export const ID_CARD_SETTINGS_NAMESPACE = 'admin-id-card-settings';
-export const ID_CARD_SCHOOL_NAME_FONT_SIZE = {
-  min: 16,
-  max: 56,
-  default: 42,
 };
 
 const pick = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') || '';
@@ -214,10 +211,8 @@ export const IdCardPair = ({ record, compact = false, exportMode = false, onRead
   );
   const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
   const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
-  const customFontSize = idCardSettings?.schoolNameFontSize;
-  const schoolNameStyle = Number.isInteger(customFontSize) &&
-    customFontSize >= ID_CARD_SCHOOL_NAME_FONT_SIZE.min &&
-    customFontSize <= ID_CARD_SCHOOL_NAME_FONT_SIZE.max
+  const customFontSize = parseIdCardFontSize(idCardSettings?.schoolNameFontSize);
+  const schoolNameStyle = customFontSize !== null
     ? { '--id-card-school-name-font-size': `${customFontSize}px` }
     : undefined;
   const frontFields = filteredFields(record?.frontFields || []);
