@@ -1,48 +1,70 @@
 export const SUBSCRIPTION_ROLES = ['admin', 'clerk', 'student', 'teacher', 'employee'];
 export const CORE_PAGE_IDS = ['Dashboard', 'Profile', 'Settings', 'About Us'];
-export const ROLE_SIDEBAR_PAGE_IDS = {
-  admin: [
+const ADMIN_SIDEBAR_PAGE_IDS = [
     'Gate Pass', 'Enquiry Form', 'AI Assistant', 'AI Management', 'AI Calling Agent',
-    'Academic Calender', 'Application', 'Assignment', 'Attendance', 'Admin Management',
-    'Roles Management',
-    'Class Management', 'Complaint Board', 'Class Preferences', 'Section Management',
-    'Stream Management', 'Stock Dashboard', 'Stock Item Register', 'Stock Categories',
-    'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger', 'Library Dashboard',
-    'Book Catalogue', 'Library Members', 'Issue & Return', 'Circulation Ledger',
-    'Fine Management', 'Library Settings', 'Hostel Dashboard', 'Hostel Register',
-    'Room Management', 'Hostel Residents', 'Room Allocation', 'Hostel Attendance',
-    'Hostel Ledger', 'Transportation Desk', 'Transport Students', 'Clerk Management',
-    'Documents Management', 'Events',
-    'Exam Creation', 'Report Card Management', 'Marks Management',
-    'Finance Dashboard', 'Manual Finance', 'Online Fee Payments', 'Payment Transactions',
-    'Payroll Management', 'Payroll', 'Timetable', 'Teacher Management', 'Teacher Assignment',
-    'Employee Management', 'Employee Assignment Management', 'Id Card', 'Transfer Certificate',
-    'Study Certificate', 'Leave Requests', 'Meetings', 'Notices',
-    'Student Management', 'Student Assigning', 'Sibling Assigning', 'Users Management',
-    'Vault', 'Subject Management', 'Modules Store', 'Certification',
-    'Integration Settings',
-  ],
+    'Academic Calender', 'Student Applications', 'Faculty Applications', 'Clerk Applications',
+    'Employee Applications', 'Assignment', 'Student Attendance', 'Staff Attendance',
+    'Attendance Management', 'Admin Management', 'Roles Management',
+    'Role Management Instructions', 'Class Management', 'Complaint Board', 'Class Preferences',
+    'Section Management', 'Stream Management', 'Subject Management', 'Stock Dashboard',
+    'Stock Item Register', 'Stock Categories', 'Stock Suppliers', 'Stock Inward', 'Stock Issue',
+    'Stock Ledger', 'Library Dashboard', 'Book Catalogue', 'Library Members', 'Issue & Return',
+    'Circulation Ledger', 'Fine Management', 'Library Settings', 'Hostel Dashboard',
+    'Hostel Register', 'Room Management', 'Hostel Residents', 'Room Allocation',
+    'Hostel Attendance', 'Hostel Ledger', 'Transportation Desk', 'Transport Students',
+    'Clerk Management', 'Documents Management', 'Events', 'Exam Creation',
+    'Report Card Management', 'Marks Management', 'Green Sheet', 'Finance Dashboard',
+    'Manual Finance', 'Transaction History', 'Integration Settings', 'Ledger',
+    'Payroll Dashboard', 'Faculty Payroll Management', 'Clerk Payroll Management',
+    'Employee Payroll Management', 'Faculty Payroll', 'Clerk Payroll', 'Employee Payroll',
+    'Timetable', 'Teacher Management', 'Teacher Assignment', 'Employee Management',
+    'Employee Assignment Management', 'Student ID Cards', 'Faculty ID Cards',
+    'Clerk ID Cards', 'Employee ID Cards', 'Admin ID Cards', 'Transfer Certificate',
+    'Study Certificate', 'Student Leave Requests', 'Teacher Leave Requests',
+    'Clerk Leave Requests', 'Meetings', 'Notices', 'Student Management', 'Student Assigning',
+    'Sibling Assigning', 'Admin Users', 'Clerk Users', 'Faculty Users', 'Student Users',
+    'Employee Users', 'Vault', 'Modules Store', 'Certification', 'Communication Integrations',
+];
+
+const EMPLOYEE_RESTRICTED_PAGE_IDS = new Set([
+  'Admin Management', 'Roles Management', 'Role Management Instructions', 'Users Management',
+  'User Management Desk', 'Admin Users', 'Clerk Users', 'Faculty Users', 'Student Users',
+  'Employee Users', 'Employee Assignment Management', 'Complaint Board', 'Gate Pass',
+  'Enquiry Form', 'Integration Settings', 'Payroll Management', 'Faculty Payroll Management',
+  'Clerk Payroll Management', 'Employee Payroll Management', 'Payroll Dashboard',
+  'Faculty Payroll', 'Clerk Payroll', 'Employee Payroll', 'Manual Payroll', 'ID Card Desk',
+  'Student ID Cards', 'Faculty ID Cards', 'Clerk ID Cards', 'Employee ID Cards',
+  'Admin ID Cards', 'Transport Students',
+]);
+
+const EMPLOYEE_SIDEBAR_PAGE_IDS = [...new Set([
+  'Attendance', 'Application', 'Notices', 'Payroll', 'Id Card', 'Academic Calender',
+  ...ADMIN_SIDEBAR_PAGE_IDS.filter((page) => !EMPLOYEE_RESTRICTED_PAGE_IDS.has(page)),
+])];
+
+export const ROLE_SIDEBAR_PAGE_IDS = {
+  admin: ADMIN_SIDEBAR_PAGE_IDS,
   clerk: [
-    'Gate Pass', 'Enquiry Form', 'Academic Calender', 'Application', 'Assignment',
-    'Attendance', 'Class Management', 'Complaint Board', 'Class Preferences',
-    'Section Management', 'Stream Management', 'Teacher Management', 'Teacher Assignment',
+    'Gate Pass', 'Enquiry Form', 'Academic Calender', 'Application', 'Assignment', 'Attendance',
+    'Class Management', 'Complaint Board', 'Class Preferences', 'Section Management',
+    'Stream Management', 'Subject Management', 'Teacher Management', 'Teacher Assignment',
     'Employee Management', 'Employee Assignment Management', 'Student Management',
-    'Student Assigning', 'Sibling Assigning', 'Documents Management', 'Events',
-    'Exam Creation', 'Marks Management', 'Id Card',
-    'Transfer Certificate', 'Study Certificate', 'Leave Requests', 'Meetings',
-    'Timetable', 'Notices', 'My Salary', 'Vault', 'Subject Management', 'Certification',
+    'Student Assigning', 'Sibling Assigning', 'Documents Management', 'Events', 'Exam Creation',
+    'Marks Management', 'Green Sheet', 'Id Card', 'Transfer Certificate', 'Study Certificate',
+    'Leave Requests', 'Meetings', 'Timetable', 'Notices', 'My Salary', 'Vault', 'Certification',
+    'Transportation Desk',
   ],
   student: [
-    'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment',
-    'Attendance', 'Events', 'Examinations', 'Fees', 'Id Card', 'Leave Requests',
-    'Meetings', 'Notices', 'Vault', 'Certification',
+    'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment', 'Attendance',
+    'Events', 'Examinations', 'Fees', 'Id Card', 'Leave Requests', 'Meetings', 'Notices',
+    'Vault', 'Certification',
   ],
   teacher: [
-    'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment',
-    'Attendance', 'Events', 'Marks Management', 'Id Card',
-    'Leave Requests', 'Meetings', 'Notices', 'My Salary', 'Vault', 'Certification',
+    'Academic Calender', 'My Class', 'Timetable', 'Application', 'Assignment', 'Attendance',
+    'Events', 'Marks Management', 'Green Sheet', 'Id Card', 'Leave Requests', 'Meetings',
+    'Notices', 'My Salary', 'Vault', 'Certification', 'Transportation Desk',
   ],
-  employee: ['Attendance', 'Notices', 'Payroll', 'Id Card', 'Academic Calender'],
+  employee: EMPLOYEE_SIDEBAR_PAGE_IDS,
 };
 
 export const getRoleSidebarPages = (role) => {

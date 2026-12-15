@@ -62,11 +62,36 @@ test('role sidebar catalog includes only the selected role pages', () => {
   assert.ok(pages.student.includes('Dashboard'));
   assert.ok(!pages.student.includes('Employee Management'));
   assert.ok(pages.employee.includes('Payroll'));
-  assert.ok(!pages.employee.includes('Student Management'));
+  assert.ok(!pages.employee.includes('Admin Management'));
   assert.ok(!getRoleSidebarPages('invalid').length);
   assert.ok(Object.values(pages).flat().every((page) =>
     !['Paper Creation', 'Paper Analysis', 'Paper Selected'].includes(page)
   ));
+});
+
+test('module planning page catalog covers current nested sidebar pages by role', () => {
+  const pages = sidebarPagesForRoles(['admin', 'clerk', 'student', 'teacher', 'employee']);
+  const expectedPages = {
+    admin: [
+      'Role Management Instructions', 'Green Sheet', 'Payroll Dashboard',
+      'Faculty Payroll Management', 'Employee Payroll', 'Student ID Cards',
+      'Communication Integrations', 'Transaction History', 'Student Leave Requests',
+    ],
+    clerk: ['Subject Management', 'Green Sheet', 'My Salary', 'Application', 'Transportation Desk'],
+    student: ['Fees', 'Examinations', 'Id Card'],
+    teacher: ['Green Sheet', 'My Salary', 'Application', 'Transportation Desk'],
+    employee: ['Application', 'Student Applications', 'Transportation Desk'],
+  };
+
+  for (const [role, requiredPages] of Object.entries(expectedPages)) {
+    for (const page of requiredPages) {
+      assert.ok(pages[role].includes(page), `${role} sidebar page "${page}" must be available to module planning`);
+    }
+  }
+  assert.ok(!pages.admin.includes('Online Finance Desk'));
+  assert.ok(!pages.student.includes('Green Sheet'));
+  assert.ok(!pages.employee.includes('Student ID Cards'));
+  assert.ok(!pages.employee.includes('Employee Assignment Management'));
 });
 
 test('module page ownership is role-specific and includes legacy page lists', () => {
