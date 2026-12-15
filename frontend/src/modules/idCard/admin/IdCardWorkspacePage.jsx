@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, IdCard as IdCardIcon, Printer, Search, UsersRound } from 'lucide-react';
+import { Download, IdCard as IdCardIcon, Printer, Save, Search, UsersRound } from 'lucide-react';
 import { apiFetch } from '../../../components/common/api';
 import { useMasterData, sortClassNames } from '../../../components/common/masterData';
+import { saveModuleState, useModuleState } from '../../../components/common/moduleState';
 import {
+  ID_CARD_SETTINGS_NAMESPACE,
+  ID_CARD_SCHOOL_NAME_FONT_SIZE,
   IdCardStyles,
   ResponsiveIdCardPair,
   exportIdCardsPdf,
@@ -29,6 +32,44 @@ const IdCardWorkspacePage = ({ initialRole = 'students', fixedRole = '' }) => {
   const [classFilter, setClassFilter] = useState('all');
   const [selectedId, setSelectedId] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [idCardSettings, , { isLoading: isSettingsLoading, error: settingsLoadError }] = useModuleState(
+    ID_CARD_SETTINGS_NAMESPACE,
+    {}
+  );
+  const savedFontSize = idCardSettings?.schoolNameFontSize;
+  const [fontSizeDraft, setFontSizeDraft] = useState(ID_CARD_SCHOOL_NAME_FONT_SIZE.default);
+  const [isSavingFontSize, setIsSavingFontSize] = useState(false);
+  const [fontSizeMessage, setFontSizeMessage] = useState('');
+  const [fontSizeError, setFontSizeError] = useState('');
+
+  useEffect(() => {
+    if (!isSettingsLoading) {
+      setFontSizeDraft(
+        Number.isInteger(savedFontSize) &&
+          savedFontSize >= ID_CARD_SCHOOL_NAME_FONT_SIZE.min &&
+          savedFontSize <= ID_CARD_SCHOOL_NAME_FONT_SIZE.max
+          ? savedFontSize
+          : ID_CARD_SCHOOL_NAME_FONT_SIZE.default
+      );
+    }
+  }, [isSettingsLoading, savedFontSize]);
+
+  async function saveSchoolNameFontSize() {
+    setIsSavingFontSize(true);
+    setFontSizeMessage('');
+    setFontSizeError('');
+    try {
+      await saveModuleState(ID_CARD_SETTINGS_NAMESPACE, {
+        ...idCardSettings,
+        schoolNameFontSize: fontSizeDraft,
+      });
+      setFontSizeMessage('School name font size saved.');
+    } catch (error) {
+      setFontSizeError(error.message || 'School name font size could not be saved.');
+    } finally {
+      setIsSavingFontSize(false);
+    }
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -205,6 +246,52 @@ const IdCardWorkspacePage = ({ initialRole = 'students', fixedRole = '' }) => {
         </aside>
 
         <main className="xl:col-span-8 glass-card rounded-2xl p-6">
+          <section className="no-print mb-5 rounded-2xl border border-slate-200 bg-white/70 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <label htmlFor="id-card-school-name-size" className="text-sm font-black text-slate-800">
+                  School name font size
+                </label>
+                <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                  Applies to both sides of the card and exported PDFs.
+                </p>
+              </div>
+              <span className="text-sm font-black tabular-nums text-indigo-700">{fontSizeDraft}px</span>
+            </div>
+            <input
+              id="id-card-school-name-size"
+              type="range"
+              min={ID_CARD_SCHOOL_NAME_FONT_SIZE.min}
+              max={ID_CARD_SCHOOL_NAME_FONT_SIZE.max}
+              step="1"
+              value={fontSizeDraft}
+              onChange={(event) => {
+                setFontSizeDraft(Number(event.target.value));
+                setFontSizeMessage('');
+                setFontSizeError('');
+              }}
+              disabled={isSettingsLoading || isSavingFontSize}
+              className="mt-3 w-full accent-indigo-600 disabled:opacity-50"
+            />
+            {(fontSizeError || settingsLoadError) && (
+              <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">
+                {fontSizeError || settingsLoadError}
+              </p>
+            )}
+            {fontSizeMessage && (
+              <p role="status" className="mt-2 text-xs font-semibold text-emerald-700">{fontSizeMessage}</p>
+            )}
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={saveSchoolNameFontSize}
+                disabled={isSettingsLoading || isSavingFontSize || fontSizeDraft === savedFontSize}
+                className="inline-flex items-center gap-2 rounded-xl btn-primary px-4 py-2 text-xs font-black disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" /> {isSavingFontSize ? 'Saving…' : 'Save size'}
+              </button>
+            </div>
+          </section>
           {activeRecord ? (
             <div className="id-print-area flex justify-center pb-2">
               <ResponsiveIdCardPair record={activeRecord} />

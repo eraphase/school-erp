@@ -190,6 +190,28 @@ router.put('/:namespace', ensurePostgres, requireModuleStateWriteAccess, async (
     response.status(403).json({ message: 'Only administrators can change school branding.' });
     return;
   }
+  if (
+    request.params.namespace === 'admin-id-card-settings' &&
+    request.auth?.role !== 'admin'
+  ) {
+    response.status(403).json({ message: 'Only administrators can change ID card settings.' });
+    return;
+  }
+  if (request.params.namespace === 'admin-id-card-settings') {
+    const value = request.body?.value;
+    const fontSize = value?.schoolNameFontSize;
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      Array.isArray(value) ||
+      !Number.isInteger(fontSize) ||
+      fontSize < 16 ||
+      fontSize > 56
+    ) {
+      response.status(400).json({ message: 'School name font size must be a whole number between 16 and 56.' });
+      return;
+    }
+  }
   if (['admin-role-permissions', 'admin-portal-access'].includes(request.params.namespace)) {
     response.status(403).json({ message: 'Use the role permissions endpoint to update staff access.' });
     return;

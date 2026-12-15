@@ -20,6 +20,13 @@ export const SCHOOL_PROFILE = {
   session: '2026-27',
 };
 
+export const ID_CARD_SETTINGS_NAMESPACE = 'admin-id-card-settings';
+export const ID_CARD_SCHOOL_NAME_FONT_SIZE = {
+  min: 16,
+  max: 56,
+  default: 42,
+};
+
 const pick = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== '') || '';
 
 const titleCaseRole = (role = '') => String(role || '').replace(/^\w/, (char) => char.toUpperCase());
@@ -199,16 +206,33 @@ export const ResponsiveIdCardPair = ({ record }) => {
   );
 };
 
-export const IdCardPair = ({ record, compact = false, exportMode = false }) => {
+export const IdCardPair = ({ record, compact = false, exportMode = false, onReady }) => {
   const [schoolBranding] = useModuleState(SCHOOL_BRANDING_NAMESPACE, DEFAULT_SCHOOL_BRANDING);
+  const [idCardSettings, , { isLoading: isSettingsLoading }] = useModuleState(
+    ID_CARD_SETTINGS_NAMESPACE,
+    {}
+  );
   const schoolName = schoolBranding?.schoolName || DEFAULT_SCHOOL_NAME;
   const currentSchoolLogo = schoolBranding?.logoDataUrl || schoolLogo;
+  const customFontSize = idCardSettings?.schoolNameFontSize;
+  const schoolNameStyle = Number.isInteger(customFontSize) &&
+    customFontSize >= ID_CARD_SCHOOL_NAME_FONT_SIZE.min &&
+    customFontSize <= ID_CARD_SCHOOL_NAME_FONT_SIZE.max
+    ? { '--id-card-school-name-font-size': `${customFontSize}px` }
+    : undefined;
   const frontFields = filteredFields(record?.frontFields || []);
   const backFields = filteredFields(record?.backFields || []);
   const qrPayload = buildQrPayload(record);
 
+  useEffect(() => {
+    if (!isSettingsLoading) onReady?.();
+  }, [isSettingsLoading, onReady]);
+
   return (
-    <div className={`id-card-pair ${compact ? 'scale-[0.86] origin-top' : ''} ${exportMode ? 'id-card-export' : ''}`}>
+    <div
+      className={`id-card-pair ${compact ? 'scale-[0.86] origin-top' : ''} ${exportMode ? 'id-card-export' : ''}`}
+      style={schoolNameStyle}
+    >
       <article className="id-card-face id-card-front">
         <div className="id-card-left">
           <img src={currentSchoolLogo} alt={`${schoolName} logo`} className="id-card-logo" />
@@ -287,13 +311,15 @@ const renderRecordForExport = async (record) => {
 
   const root = createRoot(host);
   try {
-    root.render(
-      <>
-        <IdCardStyles />
-        <IdCardPair record={record} exportMode />
-      </>
-    );
-
+    const settingsLoaded = new Promise((resolve) => {
+      root.render(
+        <>
+          <IdCardStyles />
+          <IdCardPair record={record} exportMode onReady={resolve} />
+        </>
+      );
+    });
+    await settingsLoaded;
     await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
     await waitForImages(host);
     await new Promise((resolve) => window.setTimeout(resolve, 80));
@@ -353,7 +379,7 @@ export const IdCardStyles = () => (
     .id-card-photo { width: 136px; height: 154px; border-radius: 12px; border: 4px solid #f4f8ff; background: #eaf2fb; display: grid; place-items: center; overflow: hidden; color: #08285f; font: 900 38px/1 Helvetica, Arial, sans-serif; }
     .id-card-photo img { width: 100%; height: 100%; object-fit: cover; }
     .id-card-main { position: relative; padding: 24px 28px 42px; }
-    .id-card-school h3 { font-size: clamp(24px, 5vw, 42px); line-height: 1; letter-spacing: .16em; font-weight: 900; color: #08285f; margin: 0; }
+    .id-card-school h3 { font-size: var(--id-card-school-name-font-size, clamp(24px, 5vw, 42px)); line-height: 1; letter-spacing: .16em; font-weight: 900; color: #08285f; margin: 0; }
     .id-card-school p { font-size: 13px; letter-spacing: .34em; font-weight: 900; margin: 8px 0 14px; color: #174c9d; }
     .id-card-session { position: absolute; right: 24px; top: 28px; background: #08285f; color: white; border-radius: 999px; padding: 10px 18px; font-size: 13px; font-weight: 900; letter-spacing: .08em; }
     .id-card-lines { width: 68%; display: grid; gap: 5px; }
@@ -368,7 +394,7 @@ export const IdCardStyles = () => (
     .id-card-back { padding: 22px 26px 46px; }
     .id-card-back-header { display: grid; grid-template-columns: 64px 1fr 94px; gap: 14px; align-items: center; border-bottom: 2px solid #e7ecf5; padding-bottom: 14px; }
     .id-card-back-header img { width: 58px; height: 58px; object-fit: contain; }
-    .id-card-back-header h3 { margin: 0; color: #08285f; font-size: 22px; letter-spacing: .08em; font-weight: 900; }
+    .id-card-back-header h3 { margin: 0; color: #08285f; font-size: clamp(16px, var(--id-card-school-name-font-size, 22px), 28px); letter-spacing: .08em; font-weight: 900; }
     .id-card-back-header p { margin: 4px 0 0; font-size: 11px; font-weight: 900; color: #174c9d; text-transform: uppercase; letter-spacing: .16em; }
     .id-card-back-grid { margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
     .id-card-back-grid div { min-width: 0; border-bottom: 1px solid #edf1f7; padding-bottom: 5px; }
