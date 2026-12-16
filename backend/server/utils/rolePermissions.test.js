@@ -200,6 +200,7 @@ test('class-info requests resolve to the page name used by each staff portal', (
   });
 
   assert.equal(getPermissionPageForRequest(makeRequest('teacher', 'My Class')), 'My Class');
+  assert.equal(getPermissionPageForRequest(makeRequest('student', 'My Class')), 'My Class');
   assert.equal(getPermissionPageForRequest(makeRequest('clerk', 'My Class')), 'Class Management');
   assert.equal(
     getPermissionPageForRequest({
@@ -249,4 +250,37 @@ test('finance pages resolve request permissions to their new navigation names', 
   assert.equal(requestedPage('/payments/transactions', 'Transaction History'), 'Transaction History');
   assert.equal(requestedPage('/payments/razorpay/config', 'Integration Settings'), 'Integration Settings');
   assert.equal(requestedPage('/communication-integrations/config', 'Communication Integrations'), 'Communication Integrations');
+});
+
+test('student portal API requests resolve to accessible student-facing permission pages', () => {
+  const requestedPage = (path, page) => getPermissionPageForRequest({
+    path,
+    method: 'GET',
+    get: () => page,
+    auth: { role: 'student' },
+  });
+  const studentContext = resolvePortalPermissionContext({ role: 'student', username: 'STD-1' });
+  const pageRequests = [
+    ['/dashboard/summary', 'Dashboard'],
+    ['/academic-calendar', 'Academic Calender'],
+    ['/class-info', 'My Class'],
+    ['/timetable', 'Timetable'],
+    ['/applications', 'Application'],
+    ['/assignments', 'Assignment'],
+    ['/attendance/overview', 'Attendance'],
+    ['/events', 'Events'],
+    ['/examinations/state', 'Examinations'],
+    ['/fees/me', 'Fees'],
+    ['/payments/razorpay/orders', 'Fees'],
+    ['/leave-requests', 'Leave Requests'],
+    ['/meetings', 'Meetings'],
+    ['/notices', 'Notices'],
+    ['/student-documents/me', 'Profile'],
+    ['/vault', 'Vault'],
+  ];
+
+  for (const [path, page] of pageRequests) {
+    assert.equal(requestedPage(path, page), page, path);
+    assert.equal(getPortalPermissionForPage({ role: 'student' }, page, studentContext), 'admin', page);
+  }
 });

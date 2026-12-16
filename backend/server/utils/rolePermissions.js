@@ -151,7 +151,13 @@ const getPermissionPagesForRequest = (request) => {
   const [area, ...segments] = path.split('/');
 
   if (area === 'class-info') {
-    return request.auth?.role === 'teacher' ? ['My Class'] : ['Class Management'];
+    return ['teacher', 'student'].includes(request.auth?.role)
+      ? ['My Class']
+      : ['Class Management'];
+  }
+
+  if (area === 'student-documents' && request.auth?.role === 'student') {
+    return ['Profile'];
   }
 
   if (area === 'module-state') {
@@ -249,6 +255,7 @@ const getPermissionPagesForRequest = (request) => {
   }
 
   if (area === 'payments') {
+    if (request.auth?.role === 'student') return ['Fees'];
     if (segments[0] === 'transactions') {
       return ['Transaction History', 'Payment Transactions', 'Online Fee Payments'];
     }
@@ -256,11 +263,13 @@ const getPermissionPagesForRequest = (request) => {
   }
 
   if (area === 'fees') {
+    if (request.auth?.role === 'student') return ['Fees'];
     if (segments[0] === 'student') return ['Manual Finance', 'Finance Dashboard', 'Ledger'];
     return ['Finance Dashboard', 'Manual Finance', 'Ledger'];
   }
 
   if (area === 'examinations') {
+    if (request.auth?.role === 'student') return ['Examinations'];
     const subPath = segments.join('/');
     if (/^green-sheets/.test(subPath)) return ['Green Sheet'];
     if (/^board-/.test(subPath)) return [];
