@@ -12,6 +12,7 @@ import { API_BASE_URL, authFetch } from '../../components/common/api';
 import { fetchExaminationState } from '../../components/common/examinationStore';
 import { useMasterData } from '../../components/common/masterData';
 import { getClassSubjectMode } from '../../components/common/academicAssignments';
+import { normalizeGreenSheet, normalizeGreenSheetExam } from './greenSheetData';
 
 const statusMeta = {
   released: { label: 'Released', className: 'bg-blue-50 text-blue-700' },
@@ -53,9 +54,11 @@ export default function GreenSheet({ role }) {
     try {
       const state = await fetchExaminationState();
       const payload = await requestJson('/examinations/green-sheets');
-      setExams(Array.from(state.exams || []));
-      setSheets(payload.greenSheets || []);
-      setSelectedId((current) => current || payload.greenSheets?.[0]?.id || '');
+      const nextExams = (Array.isArray(state.exams) ? state.exams : []).map(normalizeGreenSheetExam);
+      const nextSheets = (Array.isArray(payload.greenSheets) ? payload.greenSheets : []).map(normalizeGreenSheet);
+      setExams(nextExams);
+      setSheets(nextSheets);
+      setSelectedId((current) => current || nextSheets[0]?.id || '');
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -132,7 +135,7 @@ export default function GreenSheet({ role }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examId, className, section, subject, teacherUsername, teacherName, maxMarks }),
       });
-      setSelectedId(payload.greenSheet.id);
+      setSelectedId(normalizeGreenSheet(payload.greenSheet).id);
       await load();
       setMessage('Green Sheet released successfully.');
     } catch (error) {
@@ -149,7 +152,8 @@ export default function GreenSheet({ role }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, rows, reason }),
       });
-      setSheets((current) => current.map((sheet) => sheet.id === selected.id ? payload.greenSheet : sheet));
+      const updatedGreenSheet = normalizeGreenSheet(payload.greenSheet);
+      setSheets((current) => current.map((sheet) => sheet.id === selected.id ? updatedGreenSheet : sheet));
       setMessage(action === 'sync' ? 'Approved marks synced with Marks Management.' : 'Green Sheet updated successfully.');
     } catch (error) {
       setMessage(error.message);
