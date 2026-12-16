@@ -243,7 +243,10 @@ export const normalizeAcademicStructure = ({
       normalizedStreams
     );
     if (!identity.className) return;
-    const key = `${identity.className.toLowerCase()}::${streamId}`;
+    const sectionId = String(mapping?.sectionId || '').trim();
+    const sectionName = String(mapping?.sectionName || mapping?.section || '').trim();
+    const sectionKey = sectionId || sectionName.toLowerCase();
+    const key = `${identity.className.toLowerCase()}::${streamId}::${sectionKey}`;
     const existing = mappingByKey.get(key);
     const subjects = [...new Set([
       ...(existing?.subjects || []),
@@ -257,6 +260,8 @@ export const normalizeAcademicStructure = ({
         streamId,
         streamName: normalizedStreams.find((stream) => stream.id === streamId)?.name || mapping?.streamName || identity.streamName,
       } : {}),
+      ...(sectionId ? { sectionId } : {}),
+      ...(sectionName ? { sectionName } : {}),
       subjects,
     });
   });

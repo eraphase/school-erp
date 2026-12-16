@@ -11,6 +11,7 @@ import {
 import { API_BASE_URL, authFetch } from '../../components/common/api';
 import { fetchExaminationState } from '../../components/common/examinationStore';
 import { useMasterData } from '../../components/common/masterData';
+import { getClassSubjectMode } from '../../components/common/academicAssignments';
 
 const statusMeta = {
   released: { label: 'Released', className: 'bg-blue-50 text-blue-700' },
@@ -67,36 +68,65 @@ export default function GreenSheet({ role }) {
   }, [load]);
 
   const selected = sheets.find((sheet) => sheet.id === selectedId) || sheets[0] || null;
+  const sectionRequired = getClassSubjectMode(master.classSubjects, className) === 'bySection';
+  const sections = useMemo(() => master.sectionsByClass[className] || [], [className, master.sectionsByClass]);
+  const selectedSectionId = sections.find((item) => item.name === section)?.id || '';
   const subjectOptions = useMemo(() => {
-    if (!className) return [];
-    const mappings = master.classSubjects?.[className] || [];
-    return mappings.map((item) => ({
-      subject: typeof item === 'string' ? item : item.subject,
-      teacherName: typeof item === 'string' ? '' : item.teacherName || '',
-      teacherUsername: typeof item === 'string' ? '' : item.teacherUsername || '',
-    })).filter((item) => item.subject);
-  }, [className, master.classSubjects]);
+    if (!className || (sectionRequired && !section)) return [];
+    return [...new Set((master.classSubjects || [])
+      .filter((mapping) => {
+        if (mapping.className !== className) return false;
+        const mappingSectionName = String(mapping.sectionName || '');
+        const mappingSectionId = String(mapping.sectionId || '');
+        const isSectionScoped = Boolean(mappingSectionName || mappingSectionId);
+        if (!sectionRequired) return !isSectionScoped;
+        return mappingSectionName
+          ? mappingSectionName === section
+          : Boolean(selectedSectionId) && mappingSectionId === selectedSectionId;
+      })
+      .flatMap((mapping) => Array.isArray(mapping.subjects) ? mapping.subjects : [])
+      .filter(Boolean))].sort();
+  }, [className, master.classSubjects, section, sectionRequired, selectedSectionId]);
 
-  const sections = useMemo(() => {
-    const values = new Set(
-      (master.students || [])
-        .filter((student) => student.className === className)
-        .map((student) => student.section)
-        .filter(Boolean)
-    );
-    return [...values].sort();
-  }, [className, master.students]);
+  const teacherOptions = useMemo(() => {
+    if (!subject || (sectionRequired && !section)) return [];
+    return (master.teachers || [])
+      .flatMap((teacher) =>
+        (teacher.classAssignments || [])
+          .filter((assignment) =>
+            assignment.className === className &&
+            assignment.subject === subject &&
+            (!assignment.sectionName || assignment.sectionName === section)
+          )
+          .map(() => ({
+            username: teacher.id || teacher.username || teacher.empId || '',
+            name: teacher.name || teacher.displayName || '',
+          }))
+      )
+      .filter((item, index, list) =>
+        item.username && list.findIndex((other) => other.username === item.username) === index
+      );
+  }, [className, master.teachers, section, sectionRequired, subject]);
 
   const chooseSubject = (value) => {
     setSubject(value);
-    const item = subjectOptions.find((option) => option.subject === value);
-    setTeacherName(item?.teacherName || '');
-    setTeacherUsername(item?.teacherUsername || '');
+    setTeacherName('');
+    setTeacherUsername('');
+  };
+
+  const chooseTeacher = (username) => {
+    const teacher = teacherOptions.find((item) => item.username === username);
+    setTeacherUsername(teacher?.username || '');
+    setTeacherName(teacher?.name || '');
   };
 
   const releaseSheet = async () => {
     try {
       setMessage('');
+      if (sectionRequired && !section) {
+        setMessage('Select a section before releasing a Green Sheet for section-specific subjects.');
+        return;
+      }
       const payload = await requestJson('/examinations/green-sheets/release', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -155,22 +185,51 @@ export default function GreenSheet({ role }) {
               <option value="">Select exam</option>
               {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
             </select>
-            <select value={className} onChange={(event) => { setClassName(event.target.value); setSection(''); setSubject(''); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+            <select value={className} onChange={(event) => {
+              setClassName(event.target.value);
+              setSection('');
+              setSubject('');
+              setTeacherName('');
+              setTeacherUsername('');
+            }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
               <option value="">Select class</option>
               {master.classNames.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
-            <select value={section} onChange={(event) => setSection(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
-              <option value="">All sections</option>
-              {sections.map((value) => <option key={value} value={value}>Section {value}</option>)}
+            <select
+              value={section}
+              required={sectionRequired}
+              onChange={(event) => {
+                setSection(event.target.value);
+                setSubject('');
+                setTeacherName('');
+                setTeacherUsername('');
+              }}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            >
+              {!sectionRequired && <option value="">All sections</option>}
+              {sections.map((item) => <option key={item.id || item.name} value={item.name}>Section {item.name}</option>)}
             </select>
-            <select value={subject} onChange={(event) => chooseSubject(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+            <select
+              value={subject}
+              onChange={(event) => chooseSubject(event.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            >
               <option value="">Select subject</option>
-              {subjectOptions.map((item) => <option key={item.subject} value={item.subject}>{item.subject}</option>)}
+              {subjectOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
-            <input value={teacherName} onChange={(event) => setTeacherName(event.target.value)} placeholder="Teacher name" className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            <select
+              value={teacherUsername}
+              onChange={(event) => chooseTeacher(event.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="">Select teacher</option>
+              {teacherOptions.map((item) => (
+                <option key={item.username} value={item.username}>{item.name || item.username}</option>
+              ))}
+            </select>
             <input value={maxMarks} onChange={(event) => setMaxMarks(event.target.value)} type="number" min="1" placeholder="Maximum marks" className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
           </div>
-          <button type="button" onClick={releaseSheet} disabled={!examId || !className || !subject || !teacherUsername} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white disabled:opacity-50">
+          <button type="button" onClick={releaseSheet} disabled={!examId || !className || !subject || !teacherUsername || (sectionRequired && !section)} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white disabled:opacity-50">
             <Send size={16} /> Release for Marks
           </button>
         </section>

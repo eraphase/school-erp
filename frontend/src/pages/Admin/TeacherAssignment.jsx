@@ -3,9 +3,17 @@ import { UserSquare2, Plus, Trash2, GraduationCap, Briefcase, FileText, Upload, 
 import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 import { getClassStreamIds } from '../../components/common/classStreams';
+import {
+  assignClassTeacher,
+  changeClassTeacherMode,
+  getClassSubjectMode,
+  getClassTeacherMode,
+  getSubjectsForClass,
+  syncTeacherClassTeacherAssignments,
+} from '../../components/common/academicAssignments';
 
 const TeacherAssignment = () => {
-  const { classNames, classPreferences, streams, subjectsByClass } = useMasterData();
+  const { classNames, classPreferences, streams, classSubjects, sectionsByClass } = useMasterData();
   // CORE MASTER REGISTER STATE FORM INITIALIZER
   const [teacherForm, setTeacherForm] = useState({
     name: '',
@@ -23,21 +31,44 @@ const TeacherAssignment = () => {
     
     // Dynamic Repeater Sub-Pools
     experience: [{ organization: '', position: '', years: '' }],
-    classAssignments: [{ className: '', streamId: '', subject: '' }],
+    classAssignments: [{ className: '', streamId: '', sectionName: '', subject: '' }],
     
     // Class Teacher Conditional Node
     isClassTeacher: 'No',
-    assignedClassTeacherFor: ''
+    assignedClassTeacherFor: '',
+    assignedClassTeacherSection: '',
+    classTeacherMode: 'shared',
   });
 
   const [, setTeachersDb] = useModuleState('admin-teacher-management-list', []);
-  const [, setClassesDb] = useModuleState('admin-class-management-classes', []);
+  const [classesDb, setClassesDb] = useModuleState('admin-class-management-classes', []);
   const [roleDocuments, , documentState] = useModuleState('admin-document-requirements', { Teacher: [] });
   const teacherDocuments = Array.isArray(roleDocuments?.Teacher) ? roleDocuments.Teacher : [];
 
   // Native Standard Inputs Mutator
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'assignedClassTeacherFor') {
+      const classRecord = classesDb.find((record) => record.name === value);
+      const mode = getClassTeacherMode(classRecord || {});
+      setTeacherForm((prev) => ({
+        ...prev,
+        assignedClassTeacherFor: value,
+        assignedClassTeacherSection: mode === 'bySection' ? sectionsByClass[value]?.[0]?.name || '' : '',
+        classTeacherMode: mode,
+      }));
+      return;
+    }
+    if (name === 'classTeacherMode') {
+      setTeacherForm((prev) => ({
+        ...prev,
+        classTeacherMode: value,
+        assignedClassTeacherSection: value === 'bySection'
+          ? sectionsByClass[prev.assignedClassTeacherFor]?.[0]?.name || ''
+          : '',
+      }));
+      return;
+    }
     setTeacherForm(prev => ({ ...prev, [name]: value }));
   };
 
@@ -66,12 +97,8 @@ const TeacherAssignment = () => {
   // =========================================================
   // DYNAMIC REPEATER LOGIC CHANNEL 2: CLASS & SUBJECT SCHEDULER
   // =========================================================
-  const getLinkedSubjectNames = (className = '', streamId = '') => [
-    ...(subjectsByClass[className] || []),
-    ...(streamId ? subjectsByClass[`${className}::${streamId}`] || [] : []),
-  ]
-      .map((item) => item.subject)
-      .filter((value, optionIndex, values) => value && values.indexOf(value) === optionIndex);
+  const getLinkedSubjectNames = (className = '', streamId = '', sectionName = '') =>
+    getSubjectsForClass(classSubjects, className, { streamId, sectionName });
 
   const handleAssignmentChange = (index, field, value) => {
     const updatedAssign = [...teacherForm.classAssignments];
@@ -79,10 +106,15 @@ const TeacherAssignment = () => {
     if (field === 'className') {
       updatedAssign[index].streamId = '';
       updatedAssign[index].streamName = '';
+      updatedAssign[index].sectionName = '';
       updatedAssign[index].subject = '';
     }
     if (field === 'streamId') {
       updatedAssign[index].streamName = streams.find((stream) => stream.id === value)?.name || '';
+      updatedAssign[index].sectionName = '';
+      updatedAssign[index].subject = '';
+    }
+    if (field === 'sectionName') {
       updatedAssign[index].subject = '';
     }
     setTeacherForm(prev => ({ ...prev, classAssignments: updatedAssign }));
@@ -91,7 +123,7 @@ const TeacherAssignment = () => {
   const addAssignmentBlock = () => {
     setTeacherForm(prev => ({
       ...prev,
-      classAssignments: [...prev.classAssignments, { className: '', streamId: '', subject: '' }]
+      classAssignments: [...prev.classAssignments, { className: '', streamId: '', sectionName: '', subject: '' }]
     }));
   };
 
@@ -119,6 +151,14 @@ const TeacherAssignment = () => {
       alert("Please check validation parameters: Aadhaar formatting requires exactly 12 continuous numeric indices.");
       return;
     }
+    if (
+      teacherForm.isClassTeacher === 'Yes' &&
+      (!teacherForm.assignedClassTeacherFor ||
+        (teacherForm.classTeacherMode === 'bySection' && !teacherForm.assignedClassTeacherSection))
+    ) {
+      alert('Select the class and section for this class-teacher assignment.');
+      return;
+    }
 
     // Capture snapshot record inside master context pool
     const finalRecord = {
@@ -135,32 +175,35 @@ const TeacherAssignment = () => {
         })),
     };
 
-    setTeachersDb(prev => [finalRecord, ...prev]);
     if (finalRecord.isClassTeacher === 'Yes' && finalRecord.assignedClassTeacherFor) {
-      setClassesDb((classes) => {
-        const hasClass = classes.some((classRecord) => classRecord.name === finalRecord.assignedClassTeacherFor);
-        const nextClasses = hasClass
-          ? classes
-          : [
-              ...classes,
-              {
-                id: finalRecord.assignedClassTeacherFor,
-                name: finalRecord.assignedClassTeacherFor,
-                studentCount: 0,
-              },
-            ];
-
-        return nextClasses.map((classRecord) =>
-          classRecord.name === finalRecord.assignedClassTeacherFor
-            ? {
-                ...classRecord,
-                classTeacherId: finalRecord.id,
-                classTeacherName: finalRecord.name,
-                teacher: finalRecord.name,
-              }
-            : classRecord
-        );
+      const className = finalRecord.assignedClassTeacherFor;
+      const existingClass = classesDb.find((item) => item.name === className);
+      const sourceClasses = existingClass ? classesDb : [...classesDb, { id: className, name: className }];
+      const now = new Date().toISOString();
+      const nextClasses = sourceClasses.map((classRecord) => {
+        if (classRecord.name !== className) return classRecord;
+        const currentMode = getClassTeacherMode(classRecord);
+        let updated = classRecord;
+        if (currentMode !== finalRecord.classTeacherMode) {
+          updated = changeClassTeacherMode(
+            updated,
+            finalRecord.classTeacherMode,
+            (sectionsByClass[className] || []).map((item) => item.name),
+            finalRecord,
+            now
+          );
+          if (finalRecord.classTeacherMode === 'bySection') {
+            updated = assignClassTeacher(updated, finalRecord.assignedClassTeacherSection, finalRecord, now);
+          }
+        } else {
+          updated = assignClassTeacher(updated, finalRecord.assignedClassTeacherSection, finalRecord, now);
+        }
+        return updated;
       });
+      setClassesDb(nextClasses);
+      setTeachersDb((current) => syncTeacherClassTeacherAssignments([finalRecord, ...current], nextClasses));
+    } else {
+      setTeachersDb((current) => [finalRecord, ...current]);
     }
     alert(`Teacher Profile Registered & Workspace Context Setup Successfully!\nGenerated Access Key ID: ${finalRecord.id}`);
     
@@ -169,8 +212,11 @@ const TeacherAssignment = () => {
       name: '', email: '', mobile: '', gender: '', dob: '', maritalStatus: '', category: '', address: '', aadharNumber: '',
       fatherName: '', husbandName: '', dateOfJoining: '',
       experience: [{ organization: '', position: '', years: '' }],
-      classAssignments: [{ className: '', streamId: '', subject: '' }],
-      isClassTeacher: 'No', assignedClassTeacherFor: ''
+      classAssignments: [{ className: '', streamId: '', sectionName: '', subject: '' }],
+      isClassTeacher: 'No',
+      assignedClassTeacherFor: '',
+      assignedClassTeacherSection: '',
+      classTeacherMode: 'shared',
     });
     setUploadedFiles({});
   };
@@ -369,7 +415,9 @@ const TeacherAssignment = () => {
                 {(() => {
                   const classPreference = classPreferences.find((item) => item.name === assign.className);
                   const streamIds = getClassStreamIds(classPreference, streams);
-                  const linkedSubjects = getLinkedSubjectNames(assign.className, assign.streamId);
+                  const sections = sectionsByClass[assign.className] || [];
+                  const requiresSection = getClassSubjectMode(classSubjects, assign.className) === 'bySection';
+                  const linkedSubjects = getLinkedSubjectNames(assign.className, assign.streamId, assign.sectionName);
                   return (
                     <>
                 <div className="md:col-span-4 flex flex-col gap-1">
@@ -397,13 +445,29 @@ const TeacherAssignment = () => {
                     </select>
                   </div>
                 )}
+                {sections.length > 0 && (
+                  <div className="md:col-span-3 flex flex-col gap-1">
+                    <label className="text-[10px] text-slate-500 uppercase">Section</label>
+                    <select
+                      required={requiresSection}
+                      value={assign.sectionName || ''}
+                      onChange={(e) => handleAssignmentChange(index, 'sectionName', e.target.value)}
+                      className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                    >
+                      {!requiresSection && <option value="">All sections</option>}
+                      {sections.map((section) => (
+                        <option key={section.id || section.name} value={section.name}>{section.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="md:col-span-4 flex flex-col gap-1">
                   <label className="text-[10px] text-slate-500 uppercase">Assigned Subject Domain</label>
                   <select
                     required
                     value={assign.subject}
                     onChange={(e) => handleAssignmentChange(index, 'subject', e.target.value)}
-                    disabled={streamIds.length > 0 && !assign.streamId}
+                    disabled={(streamIds.length > 0 && !assign.streamId) || (requiresSection && !assign.sectionName)}
                     className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl disabled:bg-slate-100/60"
                   >
                     <option value="">
@@ -473,6 +537,44 @@ const TeacherAssignment = () => {
               ))}
             </select>
           </div>
+          {teacherForm.isClassTeacher === 'Yes' && teacherForm.assignedClassTeacherFor && (
+            <>
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Class Teacher Coverage</label>
+                <select
+                  name="classTeacherMode"
+                  value={teacherForm.classTeacherMode}
+                  onChange={handleInputChange}
+                  className="p-3 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                >
+                  <option value="shared">One teacher for all sections</option>
+                  <option
+                    value="bySection"
+                    disabled={!sectionsByClass[teacherForm.assignedClassTeacherFor]?.length}
+                  >
+                    Separate teacher per section
+                  </option>
+                </select>
+              </div>
+              {teacherForm.classTeacherMode === 'bySection' && (
+                <div className="flex flex-col gap-1">
+                  <label className="text-slate-500">Class Teacher Section *</label>
+                  <select
+                    name="assignedClassTeacherSection"
+                    required
+                    value={teacherForm.assignedClassTeacherSection}
+                    onChange={handleInputChange}
+                    className="p-3 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                  >
+                    <option value="">Select section</option>
+                    {(sectionsByClass[teacherForm.assignedClassTeacherFor] || []).map((section) => (
+                      <option key={section.id || section.name} value={section.name}>{section.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         {/* BLOCK PART 5: CONFIGURED DOCUMENT CHECKLIST */}

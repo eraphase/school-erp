@@ -34,6 +34,24 @@ test('builds a teacher record using the ERP profile structure', () => {
   ]);
 });
 
+test('preserves section scopes for class and class-teacher assignments', () => {
+  const result = buildTeacherImportRecord({
+    ...validRow,
+    assignedClassTeacherSection: 'A',
+    classAssignments: 'Class 6:A:Mathematics;Class 7:B:Science',
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.record.assignedClassTeacherSection, 'A');
+  assert.deepEqual(result.record.classAssignments, [
+    { className: 'Class 6', sectionName: 'A', subject: 'Mathematics' },
+    { className: 'Class 7', sectionName: 'B', subject: 'Science' },
+  ]);
+  assert.match(
+    buildTeacherImportRecord({ ...validRow, classAssignments: 'Class 6:A:Math:Extra' }).error,
+    /Class assignments/
+  );
+});
+
 test('rejects missing required details, malformed assignments, and invalid Aadhaar', () => {
   assert.match(buildTeacherImportRecord({ teacherId: 'TCH-1' }).error, /ID and name/);
   assert.match(buildTeacherImportRecord({ ...validRow, classAssignments: 'Class 6' }).error, /Class assignments/);

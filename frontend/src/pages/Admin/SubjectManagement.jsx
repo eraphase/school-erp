@@ -3,9 +3,13 @@ import { BookOpen, Plus, Trash2, Layers, CheckCircle2, BookmarkPlus, X, Pencil, 
 import { useModuleState } from '../../components/common/moduleState';
 import { useMasterData } from '../../components/common/masterData';
 import { getClassStreamIds } from '../../components/common/classStreams';
+import {
+  changeClassSubjectMode,
+  getClassSubjectMode,
+} from '../../components/common/academicAssignments';
 
 const SubjectManagement = () => {
-  const { classNames, classPreferences, streams } = useMasterData();
+  const { classNames, classPreferences, streams, sectionsByClass } = useMasterData();
   // Master Subject Pool (The Institution's Global Subject Registry)
   const [globalSubjects, setGlobalSubjects] = useModuleState('admin-subjects-global', []);
 
@@ -19,6 +23,7 @@ const SubjectManagement = () => {
   const [mappingForm, setMappingForm] = useState({
     targetClass: '',
     targetStreamId: '',
+    targetSectionName: '',
     selectedSubject: '',
   });
 
@@ -102,36 +107,55 @@ const SubjectManagement = () => {
   // ACTION 2: ASSIGN SUBJECT TO A TARGET CLASS
   const handleAssignSubjectToClass = (e) => {
     e.preventDefault();
-    const { targetClass, targetStreamId, selectedSubject } = mappingForm;
+    const { targetClass, targetStreamId, targetSectionName, selectedSubject } = mappingForm;
     const preference = classPreferences.find((item) => item.name === targetClass);
     const streamIds = getClassStreamIds(preference, streams);
-    if (!targetClass || !selectedSubject || (streamIds.length && !targetStreamId)) {
-      alert('Select the class, stream, and subject before assigning.');
+    const mode = getClassSubjectMode(classSubjectMapping, targetClass);
+    if (
+      !targetClass ||
+      !selectedSubject ||
+      (streamIds.length && !targetStreamId) ||
+      (mode === 'bySection' && !targetSectionName)
+    ) {
+      alert('Select the class, applicable stream and section, and subject before assigning.');
       return;
     }
     const stream = streams.find((item) => item.id === targetStreamId);
+    const section = (sectionsByClass[targetClass] || []).find((item) => item.name === targetSectionName);
 
     setClassSubjectMapping(prev => {
       const existing = prev.find((item) =>
-        item.className === targetClass && (item.streamId || '') === targetStreamId
+        item.className === targetClass &&
+        (item.streamId || '') === targetStreamId &&
+        (item.sectionName || '') === (mode === 'bySection' ? targetSectionName : '')
       );
       if (!existing) {
-        alert(`Assigned "${selectedSubject}" to ${targetClass}${stream ? ` - ${stream.name}` : ''} successfully.`);
+        const scope = [
+          targetClass,
+          stream?.name,
+          mode === 'bySection' ? `Section ${targetSectionName}` : '',
+        ].filter(Boolean).join(' - ');
+        alert(`Assigned "${selectedSubject}" to ${scope} successfully.`);
         return [...prev, {
           className: targetClass,
           ...(stream ? { streamId: stream.id, streamName: stream.name } : {}),
+          ...(section ? { sectionId: section.id, sectionName: section.name } : {}),
           subjects: [selectedSubject],
         }];
       }
 
       return prev.map(item => {
-        if (item.className === targetClass && (item.streamId || '') === targetStreamId) {
+        if (
+          item.className === targetClass &&
+          (item.streamId || '') === targetStreamId &&
+          (item.sectionName || '') === (mode === 'bySection' ? targetSectionName : '')
+        ) {
           // Check if subject is already assigned to this specific class
-          if (item.subjects.includes(selectedSubject)) {
-            alert(`"${selectedSubject}" is already mapped inside ${targetClass}${stream ? ` - ${stream.name}` : ''}.`);
+          if ((item.subjects || []).includes(selectedSubject)) {
+            alert(`"${selectedSubject}" is already mapped to ${targetClass}${targetSectionName ? ` / Section ${targetSectionName}` : ''}.`);
             return item;
           }
-          alert(`Assigned "${selectedSubject}" to ${targetClass}${stream ? ` - ${stream.name}` : ''} successfully.`);
+          alert(`Assigned "${selectedSubject}" to ${targetClass}${targetSectionName ? ` / Section ${targetSectionName}` : ''} successfully.`);
           return { ...item, subjects: [...item.subjects, selectedSubject] };
         }
         return item;
@@ -140,21 +164,39 @@ const SubjectManagement = () => {
   };
 
   // ACTION 3: REVOKE/UNASSIGN SUBJECT FROM A SPECIFIC CLASS
-  const handleUnassignSubject = (className, subjectName, streamId = '') => {
+  const handleUnassignSubject = (className, subjectName, streamId = '', sectionName = '') => {
     const stream = streams.find((item) => item.id === streamId);
-    const scope = stream ? `${className} - ${stream.name}` : className;
+    const scope = [className, stream?.name, sectionName ? `Section ${sectionName}` : ''].filter(Boolean).join(' - ');
     const confirmRevoke = window.confirm(`⚠️ Remove "${subjectName}" tracking from ${scope}?`);
     if (confirmRevoke) {
       setClassSubjectMapping(prev => prev.map(item => {
-        if (item.className === className && (item.streamId || '') === streamId) {
-          return { ...item, subjects: item.subjects.filter(s => s !== subjectName) };
+        if (
+          item.className === className &&
+          (item.streamId || '') === streamId &&
+          (item.sectionName || '') === sectionName
+        ) {
+          return { ...item, subjects: (item.subjects || []).filter(s => s !== subjectName) };
         }
         return item;
       }));
     }
   };
 
-  const renderSubjectMapping = (className, mapping, streamId = '') => (
+  const handleSubjectModeChange = (className, nextMode) => {
+    try {
+      const next = changeClassSubjectMode(
+        classSubjectMapping,
+        className,
+        nextMode,
+        sectionsByClass[className] || []
+      );
+      setClassSubjectMapping(next);
+    } catch (error) {
+      window.alert(error.message);
+    }
+  };
+
+  const renderSubjectMapping = (className, mapping, streamId = '', sectionName = '') => (
     mapping?.subjects?.length ? (
       <div className="flex flex-wrap gap-1.5 pt-1">
         {mapping.subjects.map((subjectName) => (
@@ -165,7 +207,7 @@ const SubjectManagement = () => {
             {subjectName}
             <button
               type="button"
-              onClick={() => handleUnassignSubject(className, subjectName, streamId)}
+              onClick={() => handleUnassignSubject(className, subjectName, streamId, sectionName)}
               className="p-0.5 rounded hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors"
               title="Unlink Subject"
             >
@@ -311,6 +353,7 @@ const SubjectManagement = () => {
                     ...prev,
                     targetClass: e.target.value,
                     targetStreamId: '',
+                    targetSectionName: '',
                   }))}
                   className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
                 >
@@ -345,6 +388,26 @@ const SubjectManagement = () => {
                 ) : null;
               })()}
 
+              {getClassSubjectMode(classSubjectMapping, mappingForm.targetClass) === 'bySection' && (
+                <div className="sm:col-span-3 flex flex-col gap-1">
+                  <label className="text-slate-500">Target Section</label>
+                  <select
+                    required
+                    value={mappingForm.targetSectionName}
+                    onChange={(e) => setMappingForm((prev) => ({
+                      ...prev,
+                      targetSectionName: e.target.value,
+                    }))}
+                    className="p-2.5 bg-white/60 border border-white/80 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none transition-all rounded-xl"
+                  >
+                    <option value="">Select section</option>
+                    {(sectionsByClass[mappingForm.targetClass] || []).map((section) => (
+                      <option key={section.id || section.name} value={section.name}>{section.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="sm:col-span-4 flex flex-col gap-1">
                 <label className="text-slate-500">Select Subject Asset to Allocate</label>
                 <select
@@ -377,19 +440,57 @@ const SubjectManagement = () => {
             {classNames.map((className) => {
               const preference = classPreferences.find((item) => item.name === className);
               const streamIds = getClassStreamIds(preference, streams);
-              const classWideMapping = classSubjectMapping.find(
-                (item) => item.className === className && !item.streamId
-              ) || { subjects: [] };
+              const sections = sectionsByClass[className] || [];
+              const subjectMode = getClassSubjectMode(classSubjectMapping, className);
+              const findMapping = (streamId = '', sectionName = '') =>
+                classSubjectMapping.find((item) =>
+                  item.className === className &&
+                  (item.streamId || '') === streamId &&
+                  (item.sectionName || '') === sectionName
+                ) || { subjects: [] };
+              const classWideMapping = findMapping();
               return (
                 <div key={className} className="glass-card glass-hover rounded-3xl p-5 space-y-4 min-h-[140px] transition-all">
                   <div className="flex items-center gap-1.5 border-b border-slate-100/80 pb-2">
                     <Layers className="w-4 h-4 text-slate-500" />
                     <h4 className="text-sm font-black text-slate-900">{className}</h4>
                     <span className="ml-auto font-mono text-[9px] bg-white/50 text-slate-500 font-black px-2 py-0.5 rounded-md">
-                      {streamIds.length ? `${streamIds.length} streams` : `${classWideMapping.subjects.length} subjects`}
+                      {subjectMode === 'bySection' ? `${sections.length} sections` : `${classWideMapping.subjects.length} subjects`}
                     </span>
                   </div>
-                  {streamIds.length ? (
+                  <label className="flex items-center gap-2 text-[10px] font-bold text-slate-600">
+                    Subject assignment scope
+                    <select
+                      value={subjectMode}
+                      onChange={(event) => handleSubjectModeChange(className, event.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white/70 px-2 py-1 text-[10px]"
+                    >
+                      <option value="shared">Shared across sections</option>
+                      <option value="bySection">Different subjects per section</option>
+                    </select>
+                  </label>
+                  {subjectMode === 'bySection' ? (
+                    <div className="space-y-3">
+                      {!sections.length && (
+                        <p className="text-[11px] font-semibold text-amber-700">Configure active sections before mapping subjects by section.</p>
+                      )}
+                      {sections.map((section) => (
+                        <section key={section.id || section.name} className="rounded-xl border border-slate-200/70 bg-white/30 p-3">
+                          <h5 className="text-[10px] font-black uppercase text-indigo-600">Section {section.name}</h5>
+                          {renderSubjectMapping(className, findMapping('', section.name), '', section.name)}
+                          {streamIds.map((streamId) => {
+                            const stream = streams.find((item) => item.id === streamId);
+                            return (
+                              <div key={streamId} className="mt-2 border-t border-slate-100 pt-2">
+                                <h6 className="text-[9px] font-black uppercase text-slate-500">{stream?.name || 'Stream'}</h6>
+                                {renderSubjectMapping(className, findMapping(streamId, section.name), streamId, section.name)}
+                              </div>
+                            );
+                          })}
+                        </section>
+                      ))}
+                    </div>
+                  ) : streamIds.length ? (
                     <div className="space-y-3">
                       {classWideMapping.subjects.length > 0 && (
                         <section>
@@ -399,13 +500,10 @@ const SubjectManagement = () => {
                       )}
                       {streamIds.map((streamId) => {
                         const stream = streams.find((item) => item.id === streamId);
-                        const mapping = classSubjectMapping.find(
-                          (item) => item.className === className && item.streamId === streamId
-                        ) || { subjects: [] };
                         return (
                           <section key={streamId}>
                             <h5 className="text-[10px] font-black uppercase text-indigo-600">{stream?.name || 'Stream'}</h5>
-                            {renderSubjectMapping(className, mapping, streamId)}
+                            {renderSubjectMapping(className, findMapping(streamId), streamId)}
                           </section>
                         );
                       })}

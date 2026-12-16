@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useModuleState } from './moduleState';
 import { getClassStreamGroups, normalizeAcademicStructure } from './classStreams';
+import { getSectionsForClass } from './academicAssignments';
 
 export const MASTER_NAMESPACES = {
   classPreferences: 'admin-class-preferences',
@@ -11,6 +12,7 @@ export const MASTER_NAMESPACES = {
   subjects: 'admin-subjects-global',
   classSubjects: 'admin-subjects-class-mapping',
   streams: 'admin-class-streams',
+  sections: 'admin-class-sections',
   documents: 'admin-document-requirements',
   notices: 'admin-notices-list',
 };
@@ -111,6 +113,7 @@ export const deriveMasterData = ({
   classSubjects = [],
   classPreferences = [],
   streams = [],
+  sectionConfig = {},
 } = {}) => {
   const normalized = normalizeAcademicStructure({
   preferences: classPreferences,
@@ -146,17 +149,18 @@ export const deriveMasterData = ({
   });
   const subjectsByClass = classNames.reduce((acc, className) => {
     const mappings = normalized.subjectMappings.filter((item) => item.className === className);
-    const classSubjectNames = [...new Set(mappings.filter((mapping) => !mapping.streamId).flatMap((mapping) =>
+    const classSubjectNames = [...new Set(mappings.filter((mapping) =>
+      !mapping.streamId && !mapping.sectionId && !mapping.sectionName
+    ).flatMap((mapping) =>
       Array.isArray(mapping.subjects) ? mapping.subjects : []
     ))];
-    const resolveSubject = (subjectName, streamId = '') => {
+    const resolveSubject = (subjectName, streamId = '', sectionName = '') => {
       const teacher = normalized.teachers.find((item) =>
         (item.classAssignments || []).some((assignment) =>
           assignment.className === className &&
           assignment.subject === subjectName &&
-          (streamId
-            ? !assignment.streamId || assignment.streamId === streamId
-            : !assignment.streamId)
+          (!streamId || !assignment.streamId || assignment.streamId === streamId) &&
+          (!sectionName || !assignment.sectionName || assignment.sectionName === sectionName)
         )
       );
       return {
@@ -167,13 +171,26 @@ export const deriveMasterData = ({
       };
     };
     acc[className] = classSubjectNames.map((subjectName) => resolveSubject(subjectName));
-    mappings.filter((mapping) => mapping.streamId).forEach((mapping) => {
+    mappings.filter((mapping) => mapping.streamId && !mapping.sectionId && !mapping.sectionName).forEach((mapping) => {
       acc[`${className}::${mapping.streamId}`] = mapping.subjects.map((subjectName) =>
         resolveSubject(subjectName, mapping.streamId)
       );
     });
+    mappings.filter((mapping) => mapping.sectionId || mapping.sectionName).forEach((mapping) => {
+      const sectionName = mapping.sectionName || '';
+      const key = mapping.streamId
+        ? `${className}::${mapping.streamId}::section::${sectionName}`
+        : `${className}::section::${sectionName}`;
+      acc[key] = mapping.subjects.map((subjectName) =>
+        resolveSubject(subjectName, mapping.streamId || '', sectionName)
+      );
+    });
     return acc;
   }, {});
+  const sectionsByClass = Object.fromEntries(classNames.map((className) => [
+    className,
+    getSectionsForClass(sectionConfig, className, normalizedStudents),
+  ]));
 
   const globalSubjectNames = (Array.isArray(subjects) ? subjects : [])
     .map(normalizeSubjectName)
@@ -191,6 +208,7 @@ export const deriveMasterData = ({
     globalSubjectNames,
     classSubjects: normalized.subjectMappings,
     subjectsByClass,
+    sectionsByClass,
   };
 };
 
@@ -209,17 +227,41 @@ export const useMasterData = () => {
     []
   );
   const [streams, setStreams, streamMeta] = useModuleState(MASTER_NAMESPACES.streams, []);
+  const [sectionConfig, setSectionConfig, sectionMeta] = useModuleState(
+    MASTER_NAMESPACES.sections,
+    { sections: [], assignmentMode: 'all', classAssignments: {} }
+  );
 
   const data = useMemo(
-    () => deriveMasterData({ classRecords, students, teachers, clerks, subjects, classSubjects, classPreferences, streams }),
-    [classRecords, students, teachers, subjects, classSubjects, classPreferences, clerks, streams]
+    () => deriveMasterData({
+      classRecords,
+      students,
+      teachers,
+      clerks,
+      subjects,
+      classSubjects,
+      classPreferences,
+      streams,
+      sectionConfig,
+    }),
+    [classRecords, students, teachers, subjects, classSubjects, classPreferences, clerks, streams, sectionConfig]
   );
 
   return {
     ...data,
     clerks: Array.isArray(clerks) ? clerks : [],
-    raw: { classPreferences, classRecords, students, teachers, clerks, subjects, classSubjects, streams },
-    actions: { setClassPreferences, setClassRecords, setStudents, setTeachers, setClerks, setSubjects, setClassSubjects, setStreams },
+    raw: { classPreferences, classRecords, students, teachers, clerks, subjects, classSubjects, streams, sectionConfig },
+    actions: {
+      setClassPreferences,
+      setClassRecords,
+      setStudents,
+      setTeachers,
+      setClerks,
+      setSubjects,
+      setClassSubjects,
+      setStreams,
+      setSectionConfig,
+    },
     isLoading:
       classPreferenceMeta.isLoading ||
       classMeta.isLoading ||
@@ -228,7 +270,8 @@ export const useMasterData = () => {
       clerkMeta.isLoading ||
       subjectMeta.isLoading ||
       classSubjectMeta.isLoading ||
-      streamMeta.isLoading,
+      streamMeta.isLoading ||
+      sectionMeta.isLoading,
     errors: [...new Set([
       classPreferenceMeta.error,
       classMeta.error,
@@ -238,6 +281,7 @@ export const useMasterData = () => {
       subjectMeta.error,
       classSubjectMeta.error,
       streamMeta.error,
+      sectionMeta.error,
     ].filter(Boolean))],
   };
 };

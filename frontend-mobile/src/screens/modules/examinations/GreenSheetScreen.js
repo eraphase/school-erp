@@ -35,6 +35,8 @@ export default function GreenSheetScreen({ onBack }) {
   const [classes, setClasses] = useState([]);
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const [subjectMappings, setSubjectMappings] = useState([]);
+  const [sectionConfig, setSectionConfig] = useState({ sections: [], assignmentMode: "all", classAssignments: {} });
   const [sheets, setSheets] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [examId, setExamId] = useState("");
@@ -49,18 +51,22 @@ export default function GreenSheetScreen({ onBack }) {
   const load = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true); else setLoading(true);
     try {
-      const [state, sheetPayload, classRecords, studentRecords, teacherRecords] = await Promise.all([
+      const [state, sheetPayload, classRecords, studentRecords, teacherRecords, mappings, sections] = await Promise.all([
         apiRequest("/examinations/state"),
         apiRequest("/examinations/green-sheets"),
         fetchModuleState("admin-class-management-classes"),
         fetchModuleState("admin-student-management-students"),
         fetchModuleState("admin-teacher-management-list"),
+        fetchModuleState("admin-subjects-class-mapping"),
+        fetchModuleState("admin-class-sections"),
       ]);
       setExams(Array.isArray(state?.exams) ? state.exams : []);
       setSheets(Array.isArray(sheetPayload?.greenSheets) ? sheetPayload.greenSheets : []);
       setClasses(Array.isArray(classRecords) ? classRecords : []);
       setStudents(Array.isArray(studentRecords) ? studentRecords : []);
       setTeachers(Array.isArray(teacherRecords) ? teacherRecords : []);
+      setSubjectMappings(Array.isArray(mappings) ? mappings : []);
+      setSectionConfig(sections && typeof sections === "object" ? sections : { sections: [], assignmentMode: "all", classAssignments: {} });
       if (sheetPayload?.greenSheets?.[0]?.id) {
         setSelectedId((current) => current || sheetPayload.greenSheets[0].id);
       }
@@ -82,33 +88,83 @@ export default function GreenSheetScreen({ onBack }) {
     () => [...new Set(classes.map((item) => item.name).filter(Boolean))].sort(),
     [classes]
   );
+  const sectionOptions = useMemo(() => {
+    const definitions = Array.isArray(sectionConfig.sections) ? sectionConfig.sections : [];
+    if (definitions.length) {
+      if (sectionConfig.assignmentMode !== "byClass") {
+        return definitions.map((item) => item.name).filter(Boolean);
+      }
+      const assignments = sectionConfig.classAssignments || {};
+      const classKey = Object.keys(assignments).find((key) => key.toLowerCase() === className.toLowerCase());
+      const ids = classKey ? assignments[classKey] : [];
+      return definitions.filter((item) => Array.isArray(ids) && ids.includes(item.id)).map((item) => item.name).filter(Boolean);
+    }
+    return [...new Set(students
+      .filter((student) => (student.className || student.class) === className)
+      .map((student) => String(student.section || "").trim())
+      .filter(Boolean))].sort();
+  }, [className, sectionConfig, students]);
+  const sectionSpecificSubjects = useMemo(() => {
+    const baseMapping = subjectMappings.find((item) =>
+      item.className === className && !item.streamId && !item.sectionName && !item.sectionId
+    );
+    return baseMapping?.sectionSubjectMode === "bySection";
+  }, [className, subjectMappings]);
   const sections = useMemo(
-    () => [...new Set(students.filter((student) => (student.className || student.class) === className).map((student) => student.section).filter(Boolean))].sort(),
-    [students, className]
+    () => sectionOptions,
+    [sectionOptions]
   );
+  const selectedSectionId = (Array.isArray(sectionConfig.sections) ? sectionConfig.sections : [])
+    .find((item) => item.name === section)?.id || "";
   const subjectOptions = useMemo(() => {
-    if (!className) return [];
-    const items = [];
-    teachers.forEach((teacher) => {
-      (teacher.classAssignments || []).forEach((assignment) => {
-        if (assignment.className === className && assignment.subject && !items.some((item) => item.subject === assignment.subject)) {
-          items.push({ subject: assignment.subject, teacherName: teacher.name || "", teacherUsername: teacher.id || teacher.empId || "" });
-        }
-      });
-    });
-    return items;
-  }, [teachers, className]);
+    if (!className || (sectionSpecificSubjects && !section)) return [];
+    return [...new Set(subjectMappings
+      .filter((mapping) => {
+        if (mapping.className !== className) return false;
+        const mappingSectionName = String(mapping.sectionName || "");
+        const mappingSectionId = String(mapping.sectionId || "");
+        const isSectionScoped = Boolean(mappingSectionName || mappingSectionId);
+        if (!sectionSpecificSubjects) return !isSectionScoped;
+        return mappingSectionName
+          ? mappingSectionName === section
+          : Boolean(selectedSectionId) && mappingSectionId === selectedSectionId;
+      })
+      .flatMap((mapping) => Array.isArray(mapping.subjects) ? mapping.subjects : [])
+      .filter(Boolean))].sort();
+  }, [className, section, sectionSpecificSubjects, selectedSectionId, subjectMappings]);
+  const teacherOptions = useMemo(() => {
+    if (!subject || (sectionSpecificSubjects && !section)) return [];
+    return teachers.flatMap((teacher) =>
+      (teacher.classAssignments || [])
+        .filter((assignment) =>
+          assignment.className === className &&
+          assignment.subject === subject &&
+          (!assignment.sectionName || assignment.sectionName === section)
+        )
+        .map(() => ({
+          username: teacher.id || teacher.username || teacher.empId || "",
+          name: teacher.name || teacher.displayName || "",
+        }))
+    ).filter((item, index, list) =>
+      item.username && list.findIndex((other) => other.username === item.username) === index
+    );
+  }, [className, section, sectionSpecificSubjects, subject, teachers]);
 
   const chooseSubject = (value) => {
     setSubject(value);
-    const item = subjectOptions.find((entry) => entry.subject === value);
-    setTeacherName(item?.teacherName || "");
-    setTeacherUsername(item?.teacherUsername || "");
+    setTeacherName("");
+    setTeacherUsername("");
+  };
+
+  const chooseTeacher = (username) => {
+    const teacher = teacherOptions.find((entry) => entry.username === username);
+    setTeacherName(teacher?.name || "");
+    setTeacherUsername(teacher?.username || "");
   };
 
   const releaseSheet = async () => {
-    if (!examId || !className || !subject || !teacherUsername) {
-      Alert.alert("Green Sheet", "Select exam, class, subject, and teacher.");
+    if (!examId || !className || !subject || !teacherUsername || (sectionSpecificSubjects && !section)) {
+      Alert.alert("Green Sheet", "Select exam, class, required section, subject, and teacher.");
       return;
     }
     try {
@@ -158,30 +214,38 @@ export default function GreenSheetScreen({ onBack }) {
             <Text style={{ marginTop: 12, color: "#64748B", fontSize: 12 }}>Class</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {classNames.map((name) => (
-                <TouchableOpacity key={name} onPress={() => { setClassName(name); setSection(""); setSubject(""); }} style={{ marginRight: 8, marginTop: 6, borderRadius: 10, borderWidth: 1, borderColor: className === name ? "#10B981" : "#E2E8F0", paddingHorizontal: 12, paddingVertical: 9 }}>
+                <TouchableOpacity key={name} onPress={() => { setClassName(name); setSection(""); setSubject(""); setTeacherUsername(""); setTeacherName(""); }} style={{ marginRight: 8, marginTop: 6, borderRadius: 10, borderWidth: 1, borderColor: className === name ? "#10B981" : "#E2E8F0", paddingHorizontal: 12, paddingVertical: 9 }}>
                   <Text style={{ fontWeight: "800" }}>{name}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
             {!!className && (
               <>
-                <Text style={{ marginTop: 12, color: "#64748B", fontSize: 12 }}>Section</Text>
+                <Text style={{ marginTop: 12, color: "#64748B", fontSize: 12 }}>{sectionSpecificSubjects ? "Section (required)" : "Section"}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                  <TouchableOpacity onPress={() => setSection("")} style={{ marginTop: 6, marginRight: 8, borderRadius: 10, borderWidth: 1, borderColor: !section ? "#10B981" : "#E2E8F0", padding: 9 }}>
-                    <Text style={{ fontWeight: "800" }}>All</Text>
-                  </TouchableOpacity>
+                      {!sectionSpecificSubjects && (
+                        <TouchableOpacity onPress={() => { setSection(""); setSubject(""); setTeacherUsername(""); setTeacherName(""); }} style={{ marginTop: 6, marginRight: 8, borderRadius: 10, borderWidth: 1, borderColor: !section ? "#10B981" : "#E2E8F0", padding: 9 }}>
+                          <Text style={{ fontWeight: "800" }}>All</Text>
+                        </TouchableOpacity>
+                      )}
                   {sections.map((value) => (
-                    <TouchableOpacity key={value} onPress={() => setSection(value)} style={{ marginTop: 6, marginRight: 8, borderRadius: 10, borderWidth: 1, borderColor: section === value ? "#10B981" : "#E2E8F0", padding: 9 }}>
+                        <TouchableOpacity key={value} onPress={() => { setSection(value); setSubject(""); setTeacherUsername(""); setTeacherName(""); }} style={{ marginTop: 6, marginRight: 8, borderRadius: 10, borderWidth: 1, borderColor: section === value ? "#10B981" : "#E2E8F0", padding: 9 }}>
                       <Text style={{ fontWeight: "800" }}>{value}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
                 <Text style={{ marginTop: 12, color: "#64748B", fontSize: 12 }}>Subject / Teacher</Text>
-                {subjectOptions.map((item) => (
-                  <TouchableOpacity key={item.subject} onPress={() => chooseSubject(item.subject)} style={{ marginTop: 6, borderRadius: 10, borderWidth: 1, borderColor: subject === item.subject ? "#10B981" : "#E2E8F0", padding: 10 }}>
-                    <Text style={{ fontWeight: "800", color: subject === item.subject ? "#047857" : "#334155" }}>{item.subject} · {item.teacherName}</Text>
+                    {subjectOptions.map((item) => (
+                      <TouchableOpacity key={item} onPress={() => chooseSubject(item)} style={{ marginTop: 6, borderRadius: 10, borderWidth: 1, borderColor: subject === item ? "#10B981" : "#E2E8F0", padding: 10 }}>
+                        <Text style={{ fontWeight: "800", color: subject === item ? "#047857" : "#334155" }}>{item}</Text>
                   </TouchableOpacity>
                 ))}
+                    <Text style={{ marginTop: 8, color: "#64748B", fontSize: 12 }}>Teacher</Text>
+                    {teacherOptions.map((item) => (
+                      <TouchableOpacity key={item.username} onPress={() => chooseTeacher(item.username)} style={{ marginTop: 6, borderRadius: 10, borderWidth: 1, borderColor: teacherUsername === item.username ? "#10B981" : "#E2E8F0", padding: 10 }}>
+                        <Text style={{ fontWeight: "800", color: teacherUsername === item.username ? "#047857" : "#334155" }}>{item.name || item.username}</Text>
+                      </TouchableOpacity>
+                    ))}
               </>
             )}
             <TextInput value={maxMarks} onChangeText={setMaxMarks} keyboardType="numeric" placeholder="Maximum marks" style={{ marginTop: 12, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }} />

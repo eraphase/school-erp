@@ -4,6 +4,15 @@ import StudentProfile from './StudentProfile'; // Profile preview screen navigat
 import { useModuleState } from '../../components/common/moduleState';
 import { studentHasPending } from '../../components/common/financeData';
 import { assignStreamRollNumbers, getClassStreamGroups, normalizeAcademicStructure } from '../../components/common/classStreams';
+import {
+  assignClassTeacher,
+  changeClassTeacherMode,
+  getClassSubjectMode,
+  getClassTeacherAssignments,
+  getClassTeacherMode,
+  getSectionsForClass,
+  syncTeacherClassTeacherAssignments,
+} from '../../components/common/academicAssignments';
 import { normalizeStudentProfile, unwrapProfileValue } from '../../components/common/portalProfiles';
 import {
   readExaminationState,
@@ -22,8 +31,9 @@ const ClassDetail = ({ classContext, onBack }) => {
   const [activeStudentProfile, setActiveStudentProfile] = useState(null);
 
   // Faculty Records Pool
-  const [allTeachers] = useModuleState('admin-teacher-management-list', []);
-  const [, setClasses] = useModuleState('admin-class-management-classes', []);
+  const [allTeachers, setTeachers] = useModuleState('admin-teacher-management-list', []);
+  const [classesDb, setClasses] = useModuleState('admin-class-management-classes', []);
+  const [sectionConfig] = useModuleState('admin-class-sections', { sections: [] });
 
   const [globalSubjects] = useModuleState('admin-subjects-global', []);
   const [classSubjectMappings, setClassSubjectMappings] = useModuleState('admin-subjects-class-mapping', []);
@@ -48,20 +58,36 @@ const ClassDetail = ({ classContext, onBack }) => {
   const [editingStreamStudentId, setEditingStreamStudentId] = useState('');
   const [editedStreamId, setEditedStreamId] = useState('');
   const [streamAssignmentError, setStreamAssignmentError] = useState('');
+  const [classTeacherMode, setClassTeacherMode] = useState(getClassTeacherMode(classContext));
+  const [teacherTargetSection, setTeacherTargetSection] = useState('');
+  const currentClassRecord = classesDb.find((record) => record.name === classContext.name) || classContext;
+  const activeSections = useMemo(
+    () => getSectionsForClass(sectionConfig, classContext.name, allStudents),
+    [allStudents, classContext.name, sectionConfig]
+  );
+  const classTeacherAssignments = useMemo(
+    () => getClassTeacherAssignments(currentClassRecord),
+    [currentClassRecord]
+  );
   const normalizedClassMappings = normalizedClassData.subjectMappings;
+  const subjectMappingMode = getClassSubjectMode(normalizedClassMappings, classContext.name);
   const classSubjectMapping = normalizedClassMappings.find(
-    (item) => item.className === classContext.name && !item.streamId
+    (item) => item.className === classContext.name && !item.streamId && !item.sectionId && !item.sectionName
   );
   const persistedSubjectNames = useMemo(
     () => (Array.isArray(classSubjectMapping?.subjects) ? classSubjectMapping.subjects : []),
     [classSubjectMapping]
   );
 
-  const storedTeacherId = classContext.classTeacherId || classContext.teacherId || '';
+  const storedTeacherId = classTeacherAssignments[0]?.teacherId ||
+    classContext.classTeacherId || classContext.teacherId || '';
   const fallbackClassTeacher = allTeachers.find(
     (teacher) =>
       teacher.isClassTeacher === 'Yes' &&
-      teacher.assignedClassTeacherFor === classContext.name
+      (teacher.assignedClassTeacherFor === classContext.name ||
+        (teacher.classTeacherAssignments || []).some((assignment) =>
+          assignment.className === classContext.name
+        ))
   );
   const initialClassTeacher =
     (storedTeacherId && allTeachers.find((teacher) => getTeacherId(teacher) === storedTeacherId)) ||
@@ -73,7 +99,11 @@ const ClassDetail = ({ classContext, onBack }) => {
     id: initialClassTeacher ? getTeacherId(initialClassTeacher) : storedTeacherId,
     name: initialClassTeacher
       ? getTeacherName(initialClassTeacher)
-      : classContext.classTeacherName || classContext.teacher || 'N/A',
+      : classTeacherAssignments.length
+        ? classTeacherAssignments.map((assignment) =>
+            `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ''}${assignment.teacherName}`
+          ).join(' · ')
+        : classContext.classTeacherName || classContext.teacher || 'N/A',
   });
   const [assignedSubjects, setAssignedSubjects] = useState(
     persistedSubjectNames.length ? persistedSubjectNames : classContext.subjects || []
@@ -154,6 +184,11 @@ const ClassDetail = ({ classContext, onBack }) => {
       .filter((mapping) => mapping.className === classContext.name && selectedStreamGroup.streamIds.includes(mapping.streamId))
       .flatMap((mapping) => mapping.subjects))]
     : [];
+  const classSubjectSummary = subjectMappingMode === 'bySection'
+    ? [...new Set(normalizedClassMappings
+      .filter((mapping) => mapping.className === classContext.name && mapping.sectionName)
+      .flatMap((mapping) => mapping.subjects.map((subject) => `${mapping.sectionName}: ${subject}`)))]
+    : assignedSubjects;
   const subjectTeacherRows = normalizedClassData.teachers
     .flatMap((teacher) =>
       (teacher.classAssignments || [])
@@ -177,19 +212,33 @@ const ClassDetail = ({ classContext, onBack }) => {
     );
 
   useEffect(() => {
+    setClassTeacherMode(currentClassRecord.classTeacherMode === 'bySection' ? 'bySection' : 'shared');
+  }, [currentClassRecord.classTeacherMode]);
+
+  useEffect(() => {
     const storedId = classContext.classTeacherId || classContext.teacherId || '';
     const teacher =
       (storedId && allTeachers.find((item) => getTeacherId(item) === storedId)) ||
       allTeachers.find(
         (item) =>
           item.isClassTeacher === 'Yes' &&
-          item.assignedClassTeacherFor === classContext.name
+          (item.assignedClassTeacherFor === classContext.name ||
+            (item.classTeacherAssignments || []).some((assignment) =>
+              assignment.className === classContext.name
+            ))
       );
 
     if (teacher) {
-      setCurrentClassTeacher({ id: getTeacherId(teacher), name: getTeacherName(teacher) });
+      setCurrentClassTeacher({
+        id: getTeacherId(teacher),
+        name: classTeacherAssignments.length
+          ? classTeacherAssignments.map((assignment) =>
+              `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ''}${assignment.teacherName}`
+            ).join(' · ')
+          : getTeacherName(teacher),
+      });
     }
-  }, [allTeachers, classContext.classTeacherId, classContext.name, classContext.teacherId]);
+  }, [allTeachers, classContext.classTeacherId, classContext.name, classContext.teacherId, classTeacherAssignments]);
 
   useEffect(() => {
     if (persistedSubjectNames.length) {
@@ -319,37 +368,58 @@ const ClassDetail = ({ classContext, onBack }) => {
   const persistClassTeacher = (teacher) => {
     const teacherId = getTeacherId(teacher);
     const teacherName = getTeacherName(teacher);
-
-    setCurrentClassTeacher({ id: teacherId, name: teacherName });
-    setClasses((currentClasses) => {
-      const hasClass = currentClasses.some((classRecord) => classRecord.name === classContext.name);
-      const nextClasses = hasClass
-        ? currentClasses
-        : [...currentClasses, { id: classContext.id || classContext.name, name: classContext.name }];
-
-      return nextClasses.map((classRecord) =>
-        classRecord.name === classContext.name
-          ? {
-              ...classRecord,
-              classTeacherId: teacherId,
-              classTeacherName: teacherName,
-              teacher: teacherName,
-            }
-          : classRecord
-      );
+    const now = new Date().toISOString();
+    const hasClass = classesDb.some((classRecord) => classRecord.name === classContext.name);
+    const sourceClasses = hasClass
+      ? classesDb
+      : [...classesDb, { id: classContext.id || classContext.name, name: classContext.name }];
+    const nextClasses = sourceClasses.map((classRecord) => {
+      if (classRecord.name !== classContext.name) return classRecord;
+      const currentMode = getClassTeacherMode(classRecord);
+      let updated = classRecord;
+      if (currentMode !== classTeacherMode) {
+        updated = changeClassTeacherMode(
+          updated,
+          classTeacherMode,
+          activeSections.map((item) => item.name),
+          { id: teacherId, name: teacherName },
+          now
+        );
+        if (classTeacherMode === 'bySection') {
+          updated = assignClassTeacher(updated, teacherTargetSection, teacher, now);
+        }
+      } else {
+        updated = assignClassTeacher(updated, teacherTargetSection, teacher, now);
+      }
+      return updated;
+    });
+    const updatedClass = nextClasses.find((item) => item.name === classContext.name);
+    const nextAssignments = getClassTeacherAssignments(updatedClass);
+    setClasses(nextClasses);
+    setTeachers((currentTeachers) => syncTeacherClassTeacherAssignments(currentTeachers, nextClasses));
+    setCurrentClassTeacher({
+      id: nextAssignments[0]?.teacherId || '',
+      name: nextAssignments.map((assignment) =>
+        `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ''}${assignment.teacherName}`
+      ).join(' · ') || 'N/A',
     });
     setIsTeacherModalOpen(false);
   };
 
   const persistSubjectMapping = () => {
     setClassSubjectMappings((currentMappings) => {
-      const hasMapping = currentMappings.some((mapping) => mapping.className === classContext.name);
+      const hasMapping = currentMappings.some((mapping) =>
+        mapping.className === classContext.name && !mapping.streamId && !mapping.sectionId && !mapping.sectionName
+      );
       if (!hasMapping) {
         return [...currentMappings, { className: classContext.name, subjects: assignedSubjects }];
       }
 
       return currentMappings.map((mapping) =>
-        mapping.className === classContext.name
+        mapping.className === classContext.name &&
+        !mapping.streamId &&
+        !mapping.sectionId &&
+        !mapping.sectionName
           ? { ...mapping, subjects: assignedSubjects }
           : mapping
       );
@@ -380,19 +450,38 @@ const ClassDetail = ({ classContext, onBack }) => {
         </button>
 
         <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 rounded-full border border-slate-200 bg-white/50 px-3 py-2 text-[10px] font-bold text-slate-600">
+            Class teacher scope
+            <select
+              value={classTeacherMode}
+              onChange={(event) => {
+                setClassTeacherMode(event.target.value);
+                setTeacherTargetSection(event.target.value === 'bySection' ? activeSections[0]?.name || '' : '');
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px]"
+            >
+              <option value="shared">One for all sections</option>
+              <option value="bySection" disabled={!activeSections.length}>One per section</option>
+            </select>
+          </label>
           <button
             onClick={() => setIsTeacherModalOpen(true)}
             className="px-4 py-2 bg-white/50 hover:bg-white/70 text-slate-900 font-bold text-xs rounded-full transition-all border border-slate-200/70"
           >
             Assign Class Teacher
           </button>
-          {!streamGroups.length && (
+          {!streamGroups.length && subjectMappingMode === 'shared' && (
             <button
               onClick={() => setIsSubjectModalOpen(true)}
               className="px-4 py-2 font-bold text-xs rounded-full transition-all btn-primary"
             >
               Map Subjects
             </button>
+          )}
+          {!streamGroups.length && subjectMappingMode === 'bySection' && (
+            <p className="text-[10px] font-semibold text-slate-500">
+              Manage section-specific subjects in Subject Management.
+            </p>
           )}
           <button
             onClick={handleToggleBoardClass}
@@ -450,7 +539,7 @@ const ClassDetail = ({ classContext, onBack }) => {
 
         {/* Mapped Subjects Preview Pipeline */}
         <div className="flex flex-wrap gap-1.5 max-w-md">
-          {(streamGroups.length ? mappedStreamSubjects : assignedSubjects).map((sub, idx) => (
+          {(streamGroups.length ? mappedStreamSubjects : classSubjectSummary).map((sub, idx) => (
             <span key={idx} className="text-[10px] bg-white/50 border border-slate-200/70 text-slate-900 px-2.5 py-1 rounded-lg font-bold">
               {sub}
             </span>
@@ -493,6 +582,20 @@ const ClassDetail = ({ classContext, onBack }) => {
           )}
         </div>
       </div>
+
+      {Array.isArray(currentClassRecord.classTeacherHistory) && currentClassRecord.classTeacherHistory.length > 0 && (
+        <div className="glass-card rounded-3xl p-5 space-y-2">
+          <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">Class Teacher Assignment History</h4>
+          {[...currentClassRecord.classTeacherHistory].reverse().slice(0, 8).map((event) => (
+            <div key={event.id} className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
+              <span className="font-bold text-slate-700">
+                {event.action === 'mode-changed' ? `Scope changed: ${event.modeBefore} → ${event.modeAfter}` : event.action}
+              </span>
+              <time className="font-mono text-slate-500">{event.effectiveAt ? new Date(event.effectiveAt).toLocaleString() : 'Date unavailable'}</time>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* COMPACT CLEAN TABLE ROSTER CONTROL */}
       <div className="glass-card rounded-3xl p-6 space-y-4">
@@ -693,12 +796,42 @@ const ClassDetail = ({ classContext, onBack }) => {
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="glass-strong rounded-3xl p-6 w-full max-w-sm shadow-xl space-y-4 animate-scaleUp">
             <h4 className="text-sm font-bold text-slate-900">Assign Faculty Head</h4>
+            {classTeacherMode === 'bySection' && (
+              <label className="block text-xs font-bold text-slate-600">
+                Section
+                <select
+                  required
+                  value={teacherTargetSection}
+                  onChange={(event) => setTeacherTargetSection(event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5"
+                >
+                  <option value="">Select section</option>
+                  {activeSections.map((item) => (
+                    <option key={item.id || item.name} value={item.name}>{item.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {classTeacherMode === 'shared' && classTeacherAssignments.length > 1 && (
+              <p className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+                Choose which current section teacher will become the shared class teacher. The previous section assignments remain in history.
+              </p>
+            )}
             <div className="space-y-2">
               {allTeachers.map((t, idx) => (
                 <div
                   key={getTeacherId(t) || idx}
-                  onClick={() => persistClassTeacher(t)}
-                  className={`p-3 border rounded-xl cursor-pointer text-xs font-bold transition-all flex items-center justify-between ${currentClassTeacher.id === getTeacherId(t) ? 'border-indigo-400 bg-indigo-100 text-indigo-700' : 'border-white/80 bg-white/60 hover:bg-white/70'}`}
+                  onClick={() => {
+                    if (classTeacherMode === 'bySection' && !teacherTargetSection) {
+                      window.alert('Select a section before assigning its class teacher.');
+                      return;
+                    }
+                    persistClassTeacher(t);
+                  }}
+                  className={`p-3 border rounded-xl cursor-pointer text-xs font-bold transition-all flex items-center justify-between ${classTeacherAssignments.some((assignment) =>
+                    assignment.teacherId === getTeacherId(t) &&
+                    (classTeacherMode === 'shared' || assignment.sectionName === teacherTargetSection)
+                  ) ? 'border-indigo-400 bg-indigo-100 text-indigo-700' : 'border-white/80 bg-white/60 hover:bg-white/70'}`}
                 >
                   <div>
                     <p>{t.name}</p>

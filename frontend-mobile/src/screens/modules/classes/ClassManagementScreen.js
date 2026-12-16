@@ -81,6 +81,7 @@ const getAssignedFees = (student = {}) => {
 };
 
 const normalizeClassName = (value = "") => String(value || "").trim();
+const EMPTY_SUBJECTS = Object.freeze([]);
 
 let ledgerSeq = 0;
 const makePaymentId = () => `PAY-${Date.now()}-${(ledgerSeq += 1)}`;
@@ -193,13 +194,27 @@ const getTeacherId = (teacher = {}) =>
 const getTeacherName = (teacher = {}) => teacher.name || teacher.displayName || "";
 
 const resolveClassTeacher = (classRecord = {}, teachers = []) => {
+  const assignments = Array.isArray(classRecord.classTeacherAssignments)
+    ? classRecord.classTeacherAssignments
+    : [];
+  if (assignments.length) {
+    return {
+      id: assignments[0].teacherId || "",
+      name: assignments.map((assignment) =>
+        `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ""}${assignment.teacherName || ""}`
+      ).join(" · "),
+    };
+  }
   const storedTeacherId = classRecord.classTeacherId || classRecord.teacherId || "";
   const storedTeacherName = classRecord.classTeacherName || classRecord.teacher || "";
   const byStoredId = storedTeacherId
     ? teachers.find((teacher) => getTeacherId(teacher) === storedTeacherId)
     : null;
   const byCharge = teachers.find(
-    (teacher) => teacher.isClassTeacher === "Yes" && teacher.assignedClassTeacherFor === classRecord.name
+    (teacher) => teacher.isClassTeacher === "Yes" && (
+      teacher.assignedClassTeacherFor === classRecord.name ||
+      (teacher.classTeacherAssignments || []).some((assignment) => assignment.className === classRecord.name)
+    )
   );
   const teacher = byStoredId || byCharge;
 
@@ -207,6 +222,50 @@ const resolveClassTeacher = (classRecord = {}, teachers = []) => {
     id: teacher ? getTeacherId(teacher) : storedTeacherId,
     name: teacher?.name || storedTeacherName || "",
   };
+};
+
+const getSectionsForClass = (sectionConfig = {}, className, students = []) => {
+  const definitions = Array.isArray(sectionConfig.sections) ? sectionConfig.sections : [];
+  if (definitions.length) {
+    if (sectionConfig.assignmentMode !== "byClass") return definitions.filter((item) => item?.name);
+    const assignments = sectionConfig.classAssignments || {};
+    const key = Object.keys(assignments).find((name) => name.toLowerCase() === className.toLowerCase());
+    const ids = key ? assignments[key] : [];
+    return definitions.filter((item) => item?.name && Array.isArray(ids) && ids.includes(item.id));
+  }
+  return [...new Set((Array.isArray(students) ? students : [])
+    .filter((student) => (student.className || student.class) === className)
+    .map((student) => String(student.section || "").trim())
+    .filter(Boolean))]
+    .sort()
+    .map((name) => ({ id: "", name }));
+};
+
+const syncTeacherClassTeacherLinks = (teachers = [], classes = []) => {
+  const managedClasses = new Set(classes.map((item) => String(item.name || "").toLowerCase()));
+  return teachers.map((teacher) => {
+    const stored = Array.isArray(teacher.classTeacherAssignments) ? teacher.classTeacherAssignments : [];
+    const preserved = stored.filter((assignment) => !managedClasses.has(String(assignment.className || "").toLowerCase()));
+    const current = classes.flatMap((classRecord) => {
+      const assignments = Array.isArray(classRecord.classTeacherAssignments)
+        ? classRecord.classTeacherAssignments
+        : (classRecord.classTeacherId || classRecord.teacherId || classRecord.classTeacherName || classRecord.teacher)
+          ? [{ teacherId: classRecord.classTeacherId || classRecord.teacherId || "", teacherName: classRecord.classTeacherName || classRecord.teacher || "", sectionName: "" }]
+          : [];
+      return assignments
+        .filter((assignment) => assignment.teacherId === getTeacherId(teacher))
+        .map((assignment) => ({ ...assignment, className: classRecord.name }));
+    });
+    const assignments = [...preserved, ...current];
+    const first = assignments[0] || {};
+    return {
+      ...teacher,
+      classTeacherAssignments: assignments,
+      isClassTeacher: assignments.length ? "Yes" : "No",
+      assignedClassTeacherFor: first.className || "",
+      assignedClassTeacherSection: first.sectionName || "",
+    };
+  });
 };
 
 /* ============================================================================
@@ -225,6 +284,7 @@ export default function ClassManagementScreen({ user }) {
   const teachersNs = useModuleState("admin-teacher-management-list");
   const subjectsGlobalNs = useModuleState("admin-subjects-global");
   const classSubjectsNs = useModuleState("admin-subjects-class-mapping");
+  const sectionsNs = useModuleState("admin-class-sections");
 
   const classes = classesNs.items;
   const orderedClasses = prefsNs.items;
@@ -232,6 +292,7 @@ export default function ClassManagementScreen({ user }) {
   const allStudents = studentsNs.items;
   const globalSubjects = subjectsGlobalNs.items;
   const classSubjectMappings = classSubjectsNs.items;
+  const sectionConfig = sectionsNs.items || {};
 
   const loading =
     classesNs.loading ||
@@ -240,6 +301,7 @@ export default function ClassManagementScreen({ user }) {
     teachersNs.loading ||
     subjectsGlobalNs.loading ||
     classSubjectsNs.loading ||
+    sectionsNs.loading ||
     alumniNs.loading;
 
   const [view, setView] = useState("workspace"); // "workspace" | "detail" | "preferences"
@@ -256,7 +318,8 @@ export default function ClassManagementScreen({ user }) {
     teachersNs.reload();
     subjectsGlobalNs.reload();
     classSubjectsNs.reload();
-  }, [classesNs, prefsNs, alumniNs, studentsNs, teachersNs, subjectsGlobalNs, classSubjectsNs]);
+    sectionsNs.reload();
+  }, [classesNs, prefsNs, alumniNs, studentsNs, teachersNs, subjectsGlobalNs, classSubjectsNs, sectionsNs]);
 
   // ---- Derived class list (mirrors useMasterData/deriveMasterData) ---------
   // Class names sourced from configured classes + student rosters + subject
@@ -335,10 +398,12 @@ export default function ClassManagementScreen({ user }) {
         user={user}
         banner={banner}
         allTeachers={allTeachers}
+        teachersNs={teachersNs}
         globalSubjects={globalSubjects}
         classSubjectMappings={classSubjectMappings}
         classSubjectsNs={classSubjectsNs}
         classesNs={classesNs}
+        sectionConfig={sectionConfig}
         studentsNs={studentsNs}
         allStudents={allStudents}
         alumniNs={alumniNs}
@@ -464,27 +529,51 @@ function ClassDetailView({
   user,
   banner,
   allTeachers,
+  teachersNs,
   globalSubjects,
   classSubjectMappings,
   classSubjectsNs,
   classesNs,
+  sectionConfig,
   studentsNs,
   allStudents,
   alumniNs,
   onBack,
 }) {
   const { palette } = useTheme();
-  const availableSubjects = globalSubjects.map((subject) => subject.name).filter(Boolean);
-  const classSubjectMapping = classSubjectMappings.find((item) => item.className === classContext.name);
-  const persistedSubjectNames = useMemo(
-    () => (Array.isArray(classSubjectMapping?.subjects) ? classSubjectMapping.subjects : []),
-    [classSubjectMapping]
+  const currentClassRecord = classesNs.items.find((item) => item.name === classContext.name) || classContext;
+  const activeSections = useMemo(
+    () => getSectionsForClass(sectionConfig, classContext.name, allStudents),
+    [allStudents, classContext.name, sectionConfig]
   );
+  const currentAssignments = Array.isArray(currentClassRecord.classTeacherAssignments)
+    ? currentClassRecord.classTeacherAssignments
+    : (currentClassRecord.classTeacherId || currentClassRecord.teacherId || currentClassRecord.classTeacherName || currentClassRecord.teacher)
+      ? [{
+          sectionName: "",
+          teacherId: currentClassRecord.classTeacherId || currentClassRecord.teacherId || "",
+          teacherName: currentClassRecord.classTeacherName || currentClassRecord.teacher || "",
+        }]
+      : [];
+  const classTeacherModeFromRecord = currentClassRecord.classTeacherMode === "bySection" ? "bySection" : "shared";
+  const availableSubjects = globalSubjects.map((subject) => subject.name).filter(Boolean);
+  const classMappings = classSubjectMappings.filter((item) => item.className === classContext.name);
+  const classSubjectMapping = classMappings.find(
+    (item) => !item.streamId && !item.sectionId && !item.sectionName
+  );
+  const subjectMappingMode = classSubjectMapping?.sectionSubjectMode === "bySection" ? "bySection" : "shared";
+  const sectionSubjectMappings = classMappings.filter((item) => item.sectionName);
+  const persistedSubjectNames = Array.isArray(classSubjectMapping?.subjects)
+    ? classSubjectMapping.subjects
+    : EMPTY_SUBJECTS;
 
-  const storedTeacherId = classContext.classTeacherId || classContext.teacherId || "";
+  const storedTeacherId = currentAssignments[0]?.teacherId || classContext.classTeacherId || classContext.teacherId || "";
   const initialClassTeacher = useMemo(() => {
     const fallback = allTeachers.find(
-      (teacher) => teacher.isClassTeacher === "Yes" && teacher.assignedClassTeacherFor === classContext.name
+      (teacher) => teacher.isClassTeacher === "Yes" && (
+        teacher.assignedClassTeacherFor === classContext.name ||
+        (teacher.classTeacherAssignments || []).some((assignment) => assignment.className === classContext.name)
+      )
     );
     return (
       (storedTeacherId && allTeachers.find((teacher) => getTeacherId(teacher) === storedTeacherId)) ||
@@ -497,7 +586,11 @@ function ClassDetailView({
     id: initialClassTeacher ? getTeacherId(initialClassTeacher) : storedTeacherId,
     name: initialClassTeacher
       ? getTeacherName(initialClassTeacher)
-      : classContext.classTeacherName || classContext.teacher || "N/A",
+      : currentAssignments.length
+        ? currentAssignments.map((assignment) =>
+            `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ""}${assignment.teacherName}`
+          ).join(" · ")
+        : classContext.classTeacherName || classContext.teacher || "N/A",
   });
   const [assignedSubjects, setAssignedSubjects] = useState(
     persistedSubjectNames.length ? persistedSubjectNames : classContext.subjects || []
@@ -505,6 +598,16 @@ function ClassDetailView({
   const [teacherPickerOpen, setTeacherPickerOpen] = useState(false);
   const [subjectPickerOpen, setSubjectPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [classTeacherMode, setClassTeacherMode] = useState(classTeacherModeFromRecord);
+  const [teacherTargetSection, setTeacherTargetSection] = useState(activeSections[0]?.name || "");
+  const resolvedTeacherTargetSection = activeSections.some((item) => item.name === teacherTargetSection)
+    ? teacherTargetSection
+    : activeSections[0]?.name || "";
+  const selectedClassTeacherAssignment = currentAssignments.find((assignment) =>
+    classTeacherMode === "bySection"
+      ? assignment.sectionName === resolvedTeacherTargetSection
+      : !assignment.sectionName
+  );
 
   // ---- Board-class flag (mirrors ClassDetail board toggle) -----------------
   // A class is "board" when its name is present in the Examination state's
@@ -617,13 +720,75 @@ function ClassDetailView({
       const base = hasClass
         ? currentClasses
         : [...currentClasses, { id: classContext.id || classContext.name, name: classContext.name }];
-      const nextClasses = base.map((classRecord) =>
-        classRecord.name === classContext.name
-          ? { ...classRecord, classTeacherId: teacherId, classTeacherName: teacherName, teacher: teacherName }
-          : classRecord
-      );
+      const at = new Date().toISOString();
+      const nextClasses = base.map((classRecord) => {
+        if (classRecord.name !== classContext.name) return classRecord;
+        const mode = classRecord.classTeacherMode === "bySection" ? "bySection" : "shared";
+        const current = Array.isArray(classRecord.classTeacherAssignments)
+          ? classRecord.classTeacherAssignments
+          : (classRecord.classTeacherId || classRecord.teacherId || classRecord.classTeacherName || classRecord.teacher)
+            ? [{ sectionName: "", teacherId: classRecord.classTeacherId || classRecord.teacherId || "", teacherName: classRecord.classTeacherName || classRecord.teacher || "" }]
+            : [];
+        if (classTeacherMode === "bySection" && !activeSections.some((item) => item.name === resolvedTeacherTargetSection)) {
+          throw new Error("Select an active section before assigning its class teacher.");
+        }
+        let nextAssignments = current.map((item) => ({ ...item }));
+        const history = Array.isArray(classRecord.classTeacherHistory) ? [...classRecord.classTeacherHistory] : [];
+        if (mode !== classTeacherMode) {
+          const before = nextAssignments.map((item) => ({ ...item }));
+          if (mode === "shared" && classTeacherMode === "bySection") {
+            if (!activeSections.length) throw new Error("Add active sections before choosing per-section class teachers.");
+            nextAssignments = before.length
+              ? activeSections.map((section) => ({ ...before[0], sectionName: section.name, effectiveFrom: at }))
+              : [];
+          } else {
+            nextAssignments = [{ teacherId, teacherName, sectionName: "", effectiveFrom: at }];
+          }
+          history.push({
+            id: `${at}-${history.length + 1}`,
+            action: "mode-changed",
+            effectiveAt: at,
+            modeBefore: mode,
+            modeAfter: classTeacherMode,
+            assignmentsBefore: before,
+            assignmentsAfter: nextAssignments.map((item) => ({ ...item })),
+          });
+        }
+        const sectionName = classTeacherMode === "bySection" ? resolvedTeacherTargetSection : "";
+        const before = nextAssignments.map((item) => ({ ...item }));
+        nextAssignments = [
+          ...nextAssignments.filter((item) => item.sectionName !== sectionName),
+          { teacherId, teacherName, sectionName, effectiveFrom: at },
+        ];
+        history.push({
+          id: `${at}-${history.length + 1}`,
+          action: "teacher-assigned",
+          effectiveAt: at,
+          modeBefore: classTeacherMode,
+          modeAfter: classTeacherMode,
+          assignmentsBefore: before,
+          assignmentsAfter: nextAssignments.map((item) => ({ ...item })),
+        });
+        const first = nextAssignments[0] || {};
+        return {
+          ...classRecord,
+          classTeacherMode,
+          classTeacherAssignments: nextAssignments,
+          classTeacherId: first.teacherId || "",
+          classTeacherName: first.teacherName || "",
+          teacher: first.teacherName || "",
+          classTeacherHistory: history,
+        };
+      });
       await classesNs.persist(nextClasses);
-      setCurrentClassTeacher({ id: teacherId, name: teacherName });
+      await teachersNs.persist(syncTeacherClassTeacherLinks(teachersNs.items, nextClasses));
+      const updatedClass = nextClasses.find((item) => item.name === classContext.name);
+      setCurrentClassTeacher({
+        id: updatedClass?.classTeacherId || "",
+        name: (updatedClass?.classTeacherAssignments || []).map((assignment) =>
+          `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ""}${assignment.teacherName}`
+        ).join(" · ") || teacherName,
+      });
       setTeacherPickerOpen(false);
       banner.showSuccess(`Class teacher set to ${teacherName || "N/A"}.`);
     } catch (err) {
@@ -639,10 +804,17 @@ function ClassDetailView({
     banner.clear();
     try {
       const currentMappings = classSubjectsNs.items;
-      const hasMapping = currentMappings.some((mapping) => mapping.className === classContext.name);
+      const hasMapping = currentMappings.some((mapping) =>
+        mapping.className === classContext.name && !mapping.streamId && !mapping.sectionId && !mapping.sectionName
+      );
       const nextMappings = hasMapping
         ? currentMappings.map((mapping) =>
-            mapping.className === classContext.name ? { ...mapping, subjects: assignedSubjects } : mapping
+            mapping.className === classContext.name &&
+            !mapping.streamId &&
+            !mapping.sectionId &&
+            !mapping.sectionName
+              ? { ...mapping, subjects: assignedSubjects }
+              : mapping
           )
         : [...currentMappings, { className: classContext.name, subjects: assignedSubjects }];
       await classSubjectsNs.persist(nextMappings);
@@ -782,7 +954,7 @@ function ClassDetailView({
             active={teacherPickerOpen}
           />
           <SmallButton
-            label="Map Subjects"
+            label={subjectMappingMode === "bySection" ? "Section Subjects" : "Map Subjects"}
             icon="book-outline"
             onPress={() => {
               banner.clear();
@@ -795,6 +967,34 @@ function ClassDetailView({
 
         {teacherPickerOpen && (
           <View style={{ marginTop: 12 }}>
+            <Select
+              label="Class Teacher Coverage"
+              options={[
+                { value: "shared", label: "One teacher for all sections" },
+                ...(activeSections.length
+                  ? [{ value: "bySection", label: "Separate teacher per section" }]
+                  : []),
+              ]}
+              value={classTeacherMode}
+              onChange={(value) => {
+                setClassTeacherMode(value);
+                setTeacherTargetSection(value === "bySection" ? activeSections[0]?.name || "" : "");
+              }}
+            />
+            {classTeacherMode === "bySection" && (
+              <Select
+                label="Section"
+                placeholder="Select section"
+                options={activeSections.map((item) => item.name)}
+                value={resolvedTeacherTargetSection}
+                onChange={setTeacherTargetSection}
+              />
+            )}
+            {classTeacherMode === "shared" && currentAssignments.length > 1 && (
+              <Text style={[styles.sub, { color: "#92400E", backgroundColor: "#FEF3C7", padding: 10, borderRadius: 10 }]}>
+                Choose which current section teacher becomes shared; previous assignments remain in history.
+              </Text>
+            )}
             {allTeachers.length === 0 ? (
               <Text style={[styles.sub, { color: palette.inkSoft }]}>No teachers available.</Text>
             ) : (
@@ -802,14 +1002,14 @@ function ClassDetailView({
                 label="Class teacher (mentor)"
                 placeholder="Select a class teacher"
                 hint="Sets the class mentor for this class."
-                value={currentClassTeacher.id || ""}
+                value={selectedClassTeacherAssignment?.teacherId || ""}
                 options={allTeachers.map((t) => ({
                   value: getTeacherId(t),
                   label: getTeacherName(t) || "Unnamed",
                 }))}
                 onChange={(teacherId) => {
                   const teacher = allTeachers.find((t) => getTeacherId(t) === teacherId);
-                  if (teacher) persistClassTeacher(teacher);
+                  if (teacher && (classTeacherMode !== "bySection" || resolvedTeacherTargetSection)) persistClassTeacher(teacher);
                 }}
               />
             )}
@@ -818,7 +1018,20 @@ function ClassDetailView({
 
         {subjectPickerOpen && (
           <View style={{ marginTop: 12 }}>
-            {availableSubjects.length === 0 ? (
+            {subjectMappingMode === "bySection" ? (
+              sectionSubjectMappings.length ? sectionSubjectMappings.map((mapping) => (
+                <View key={mapping.sectionId || mapping.sectionName} style={{ marginBottom: 10 }}>
+                  <Text style={[styles.pickerHint, { color: palette.inkLabel }]}>Section {mapping.sectionName}</Text>
+                  <View style={styles.chipWrap}>
+                    {(mapping.subjects || []).map((subject, index) => (
+                      <View key={`${mapping.sectionName}-${subject}-${index}`} style={[styles.subjectChip, { backgroundColor: palette.tile }]}>
+                        <Text style={[styles.subjectChipText, { color: palette.ink }]}>{subject}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )) : <Text style={[styles.sub, { color: palette.inkSoft }]}>No section-specific subjects are mapped yet.</Text>
+            ) : availableSubjects.length === 0 ? (
               <Text style={[styles.sub, { color: palette.inkSoft }]}>No global subjects defined.</Text>
             ) : (
               <MultiSelect
@@ -829,12 +1042,14 @@ function ClassDetailView({
                 onChange={setAssignedSubjects}
               />
             )}
-            <PrimaryButton
-              icon="save-outline"
-              label="Save Subject Mapping"
-              onPress={persistSubjectMapping}
-              loading={saving}
-            />
+            {subjectMappingMode !== "bySection" && (
+              <PrimaryButton
+                icon="save-outline"
+                label="Save Subject Mapping"
+                onPress={persistSubjectMapping}
+                loading={saving}
+              />
+            )}
           </View>
         )}
       </Card>
@@ -859,20 +1074,44 @@ function ClassDetailView({
         ) : (
           <Text style={[styles.sub, { color: palette.inkSoft }]}>No subject teachers are mapped to this class yet.</Text>
         )}
-        {assignedSubjects.length > 0 && (
+        {(subjectMappingMode === "bySection" ? sectionSubjectMappings.some((mapping) => mapping.subjects?.length) : assignedSubjects.length > 0) && (
           <>
             <Divider />
             <Text style={[styles.pickerHint, { color: palette.inkLabel }]}>Mapped subjects:</Text>
             <View style={styles.chipWrap}>
-              {assignedSubjects.map((sub, idx) => (
-                <View key={idx} style={[styles.subjectChip, { backgroundColor: palette.tile }]}>
-                  <Text style={[styles.subjectChipText, { color: palette.ink }]}>{sub}</Text>
-                </View>
-              ))}
+              {subjectMappingMode === "bySection"
+                ? sectionSubjectMappings.flatMap((mapping) => (mapping.subjects || []).map((subject) => `${mapping.sectionName}: ${subject}`)).map((subject, idx) => (
+                    <View key={`${subject}-${idx}`} style={[styles.subjectChip, { backgroundColor: palette.tile }]}>
+                      <Text style={[styles.subjectChipText, { color: palette.ink }]}>{subject}</Text>
+                    </View>
+                  ))
+                : assignedSubjects.map((sub, idx) => (
+                    <View key={idx} style={[styles.subjectChip, { backgroundColor: palette.tile }]}>
+                      <Text style={[styles.subjectChipText, { color: palette.ink }]}>{sub}</Text>
+                    </View>
+                  ))}
             </View>
           </>
         )}
       </Card>
+
+      {Array.isArray(currentClassRecord.classTeacherHistory) && currentClassRecord.classTeacherHistory.length > 0 && (
+        <Card>
+          <SectionTitle>Class Teacher History</SectionTitle>
+          {[...currentClassRecord.classTeacherHistory].reverse().slice(0, 8).map((event) => (
+            <View key={event.id} style={{ borderTopWidth: 1, borderTopColor: palette.cardBorder, paddingVertical: 8 }}>
+              <Text style={[styles.line, { color: palette.ink }]}>
+                {event.action === "mode-changed"
+                  ? `Scope changed: ${event.modeBefore} → ${event.modeAfter}`
+                  : event.action}
+              </Text>
+              <Text style={[styles.subSmall, { color: palette.inkFaint }]}>
+                {event.effectiveAt ? new Date(event.effectiveAt).toLocaleString() : "Date unavailable"}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      )}
 
       <SectionTitle right={<Text style={[styles.countPill, { color: palette.inkSoft, backgroundColor: palette.tile }]}>{studentsList.length} students</Text>}>
         Active Roster

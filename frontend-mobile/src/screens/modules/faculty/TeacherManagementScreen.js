@@ -30,7 +30,9 @@ import { useTheme } from "../../../theme/ThemeContext";
 
 const TEACHERS_NS = "admin-teacher-management-list";
 const CLASSES_NS = "admin-class-management-classes";
-const SUBJECTS_NS = "admin-subjects-global";
+const SUBJECT_MAPPINGS_NS = "admin-subjects-class-mapping";
+const SECTIONS_NS = "admin-class-sections";
+const STUDENTS_NS = "admin-student-management-students";
 
 const GENDERS = ["Male", "Female", "Other"];
 const MARITAL = ["Single", "Married", "Divorced"];
@@ -50,9 +52,11 @@ const emptyForm = () => ({
   husbandName: "",
   dateOfJoining: "",
   experience: [{ organization: "", position: "", years: "" }],
-  classAssignments: [{ className: "", subject: "" }],
+  classAssignments: [{ className: "", sectionName: "", subject: "" }],
   isClassTeacher: "No",
   assignedClassTeacherFor: "",
+  assignedClassTeacherSection: "",
+  classTeacherMode: "shared",
   documentsAttached: [],
 });
 
@@ -96,14 +100,15 @@ export default function TeacherManagementScreen({ user }) {
     reload: reloadTeachers,
   } = teachersState;
   const { items: classes, persist: persistClasses, reload: reloadClasses } = classesState;
-  const subjectsState = useModuleState(SUBJECTS_NS);
-  const subjectNames = useMemo(() => {
-    const names = (Array.isArray(subjectsState.items) ? subjectsState.items : [])
-      .map((s) => (typeof s === "string" ? s : s?.name || s?.subject))
-      .filter(Boolean);
-    return [...new Set(names)];
-  }, [subjectsState.items]);
-
+  const subjectMappingsState = useModuleState(SUBJECT_MAPPINGS_NS);
+  const sectionsState = useModuleState(SECTIONS_NS);
+  const studentsState = useModuleState(STUDENTS_NS);
+  const subjectMappings = Array.isArray(subjectMappingsState.items) ? subjectMappingsState.items : [];
+  const sectionConfig = useMemo(() => sectionsState.items || {}, [sectionsState.items]);
+  const students = useMemo(
+    () => (Array.isArray(studentsState.items) ? studentsState.items : []),
+    [studentsState.items]
+  );
   const canRemoveTeacher = user?.role !== "clerk";
 
   const [search, setSearch] = useState("");
@@ -137,6 +142,24 @@ export default function TeacherManagementScreen({ user }) {
     return [...new Set(names)];
   }, [classes]);
 
+  const sectionsByClass = useMemo(() => Object.fromEntries(classNames.map((className) => {
+    const definitions = Array.isArray(sectionConfig.sections) ? sectionConfig.sections : [];
+    if (definitions.length) {
+      if (sectionConfig.assignmentMode !== "byClass") {
+        return [className, definitions.filter((item) => item?.name)];
+      }
+      const assignments = sectionConfig.classAssignments || {};
+      const key = Object.keys(assignments).find((name) => name.toLowerCase() === className.toLowerCase());
+      const ids = key ? assignments[key] : [];
+      return [className, definitions.filter((item) => item?.name && Array.isArray(ids) && ids.includes(item.id))];
+    }
+    const names = [...new Set(students
+      .filter((student) => (student.className || student.class) === className)
+      .map((student) => String(student.section || "").trim())
+      .filter(Boolean))].sort();
+    return [className, names.map((name) => ({ id: "", name }))];
+  })), [classNames, sectionConfig, students]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return teachers;
@@ -150,18 +173,75 @@ export default function TeacherManagementScreen({ user }) {
   const onRefresh = () => {
     reloadTeachers();
     reloadClasses();
+    subjectMappingsState.reload();
+    sectionsState.reload();
+    studentsState.reload();
   };
 
   // ---- Class-teacher link mirroring (matches web logic) -------------------
   function clearClassTeacherLinks(classList, teacher) {
+    const className = teacher.assignedClassTeacherFor;
     return classList.map((classRecord) => {
-      const currentId = classRecord.classTeacherId || classRecord.teacherId || "";
-      const isCurrent =
-        currentId === teacher.id ||
-        classRecord.classTeacherName === teacher.name ||
-        classRecord.teacher === teacher.name;
-      if (!isCurrent) return classRecord;
-      return { ...classRecord, classTeacherId: "", classTeacherName: "", teacher: "" };
+      if (className && classRecord.name !== className) return classRecord;
+      const mode = classRecord.classTeacherMode === "bySection" ? "bySection" : "shared";
+      const current = Array.isArray(classRecord.classTeacherAssignments)
+        ? classRecord.classTeacherAssignments
+        : (classRecord.classTeacherId || classRecord.teacherId || classRecord.classTeacherName || classRecord.teacher)
+          ? [{ sectionName: "", teacherId: classRecord.classTeacherId || classRecord.teacherId || "", teacherName: classRecord.classTeacherName || classRecord.teacher || "" }]
+          : [];
+      const next = current.filter((assignment) =>
+        assignment.teacherId !== teacher.id ||
+        (!teacher.removeAllClassTeacherLinks && mode === "bySection" &&
+          teacher.assignedClassTeacherSection &&
+          assignment.sectionName !== teacher.assignedClassTeacherSection)
+      );
+      if (next.length === current.length) return classRecord;
+      const eventAt = new Date().toISOString();
+      const history = Array.isArray(classRecord.classTeacherHistory) ? classRecord.classTeacherHistory : [];
+      const first = next[0] || {};
+      return {
+        ...classRecord,
+        classTeacherAssignments: next,
+        classTeacherId: first.teacherId || "",
+        classTeacherName: first.teacherName || "",
+        teacher: first.teacherName || "",
+        classTeacherHistory: [...history, {
+          id: `${eventAt}-${history.length + 1}`,
+          action: "teacher-removed",
+          effectiveAt: eventAt,
+          modeBefore: mode,
+          modeAfter: mode,
+          assignmentsBefore: current,
+          assignmentsAfter: next,
+        }],
+      };
+    });
+  }
+
+  function syncTeacherClassTeacherLinks(teacherList, classList) {
+    const managedClasses = new Set(classList.map((record) => String(record.name || "").toLowerCase()));
+    return teacherList.map((teacher) => {
+      const stored = Array.isArray(teacher.classTeacherAssignments) ? teacher.classTeacherAssignments : [];
+      const preserved = stored.filter((assignment) => !managedClasses.has(String(assignment.className || "").toLowerCase()));
+      const linked = classList.flatMap((record) => {
+        const assignments = Array.isArray(record.classTeacherAssignments)
+          ? record.classTeacherAssignments
+          : (record.classTeacherId || record.teacherId || record.classTeacherName || record.teacher)
+            ? [{ teacherId: record.classTeacherId || record.teacherId || "", teacherName: record.classTeacherName || record.teacher || "", sectionName: "" }]
+            : [];
+        return assignments
+          .filter((assignment) => assignment.teacherId === teacher.id)
+          .map((assignment) => ({ ...assignment, className: record.name }));
+      });
+      const assignments = [...preserved, ...linked];
+      const first = assignments[0] || {};
+      return {
+        ...teacher,
+        classTeacherAssignments: assignments,
+        isClassTeacher: assignments.length ? "Yes" : "No",
+        assignedClassTeacherFor: first.className || "",
+        assignedClassTeacherSection: first.sectionName || "",
+      };
     });
   }
 
@@ -174,11 +254,73 @@ export default function TeacherManagementScreen({ user }) {
           ...classList,
           { id: teacher.assignedClassTeacherFor, name: teacher.assignedClassTeacherFor, studentCount: 0 },
         ];
-    return next.map((c) =>
-      c.name === teacher.assignedClassTeacherFor
-        ? { ...c, classTeacherId: teacher.id, classTeacherName: teacher.name, teacher: teacher.name }
-        : c
-    );
+    const now = new Date().toISOString();
+    return next.map((classRecord) => {
+      if (classRecord.name !== teacher.assignedClassTeacherFor) return classRecord;
+      const currentMode = classRecord.classTeacherMode === "bySection" ? "bySection" : "shared";
+      const mode = teacher.classTeacherMode === "bySection" ? "bySection" : "shared";
+      let assignments = Array.isArray(classRecord.classTeacherAssignments)
+        ? classRecord.classTeacherAssignments
+        : (classRecord.classTeacherId || classRecord.teacherId || classRecord.classTeacherName || classRecord.teacher)
+          ? [{ sectionName: "", teacherId: classRecord.classTeacherId || classRecord.teacherId || "", teacherName: classRecord.classTeacherName || classRecord.teacher || "" }]
+          : [];
+      const history = Array.isArray(classRecord.classTeacherHistory) ? classRecord.classTeacherHistory : [];
+      if (currentMode !== mode) {
+        const before = assignments.map((item) => ({ ...item }));
+        if (currentMode === "shared" && mode === "bySection") {
+          assignments = before.length
+            ? (sectionsByClass[teacher.assignedClassTeacherFor] || []).map((section) => ({
+                ...before[0],
+                sectionName: section.name,
+                effectiveFrom: now,
+              }))
+            : [];
+        } else {
+          assignments = [{
+            teacherId: teacher.id,
+            teacherName: teacher.name,
+            sectionName: "",
+            effectiveFrom: now,
+          }];
+        }
+
+        history.push({
+          id: `${now}-${history.length + 1}`,
+          action: "mode-changed",
+          effectiveAt: now,
+          modeBefore: currentMode,
+          modeAfter: mode,
+          assignmentsBefore: before,
+          assignmentsAfter: assignments.map((item) => ({ ...item })),
+        });
+      }
+      const sectionName = mode === "bySection" ? teacher.assignedClassTeacherSection || "" : "";
+      if (mode === "bySection" && !sectionName) return classRecord;
+      const before = assignments.map((item) => ({ ...item }));
+      assignments = [
+        ...assignments.filter((item) => item.sectionName !== sectionName),
+        { teacherId: teacher.id, teacherName: teacher.name, sectionName, effectiveFrom: now },
+      ];
+      history.push({
+        id: `${now}-${history.length + 1}`,
+        action: "teacher-assigned",
+        effectiveAt: now,
+        modeBefore: currentMode,
+        modeAfter: mode,
+        assignmentsBefore: before,
+        assignmentsAfter: assignments.map((item) => ({ ...item })),
+      });
+      const first = assignments[0] || {};
+      return {
+        ...classRecord,
+        classTeacherMode: mode,
+        classTeacherAssignments: assignments,
+        classTeacherId: first.teacherId || "",
+        classTeacherName: first.teacherName || "",
+        teacher: first.teacherName || "",
+        classTeacherHistory: history,
+      };
+    });
   }
 
   // ---- CREATE ------------------------------------------------------------
@@ -189,8 +331,11 @@ export default function TeacherManagementScreen({ user }) {
       return banner.showError("Name, email and mobile are required.");
     if (form.aadharNumber && !/^\d{12}$/.test(form.aadharNumber))
       return banner.showError("Aadhaar must be exactly 12 digits.");
-    if (form.isClassTeacher === "Yes" && !form.assignedClassTeacherFor)
-      return banner.showError("Select the class this teacher is in charge of.");
+    if (
+      form.isClassTeacher === "Yes" &&
+      (!form.assignedClassTeacherFor ||
+        (form.classTeacherMode === "bySection" && !form.assignedClassTeacherSection))
+    ) return banner.showError("Select the class and section this teacher is in charge of.");
 
     setSaving(true);
     banner.clear();
@@ -203,10 +348,11 @@ export default function TeacherManagementScreen({ user }) {
         husbandName:
           form.gender === "Female" && form.maritalStatus === "Married" ? form.husbandName : "",
       };
-      await persistTeachers([record, ...teachers]);
-      if (record.isClassTeacher === "Yes" && record.assignedClassTeacherFor) {
-        await persistClasses(applyClassTeacher(classes, record));
-      }
+      const nextClasses = record.isClassTeacher === "Yes"
+        ? applyClassTeacher(classes, record)
+        : classes;
+      await persistClasses(nextClasses);
+      await persistTeachers(syncTeacherClassTeacherLinks([record, ...teachers], nextClasses));
       setForm(emptyForm());
       setShowCreate(false);
       banner.showSuccess(`Teacher registered. ID: ${record.id}`);
@@ -232,9 +378,13 @@ export default function TeacherManagementScreen({ user }) {
     if (!Array.isArray(clone.experience) || !clone.experience.length)
       clone.experience = [{ organization: "", position: "", years: "" }];
     if (!Array.isArray(clone.classAssignments) || !clone.classAssignments.length)
-      clone.classAssignments = [{ className: "", subject: "" }];
+      clone.classAssignments = [{ className: "", sectionName: "", subject: "" }];
     if (!Array.isArray(clone.documentsAttached)) clone.documentsAttached = [];
     if (!clone.isClassTeacher) clone.isClassTeacher = "No";
+    clone.assignedClassTeacherSection = clone.assignedClassTeacherSection || "";
+    clone.classTeacherMode = classes.find((item) => item.name === clone.assignedClassTeacherFor)?.classTeacherMode === "bySection"
+      ? "bySection"
+      : "shared";
     setEditingId(teacher.id);
     setEditForm(clone);
     banner.clear();
@@ -262,8 +412,11 @@ export default function TeacherManagementScreen({ user }) {
       return banner.showError("Name, email and mobile are required.");
     if (draft.aadharNumber && !/^\d{12}$/.test(draft.aadharNumber))
       return banner.showError("Aadhaar must be exactly 12 digits.");
-    if (draft.isClassTeacher === "Yes" && !draft.assignedClassTeacherFor)
-      return banner.showError("Select the class this teacher is in charge of.");
+    if (
+      draft.isClassTeacher === "Yes" &&
+      (!draft.assignedClassTeacherFor ||
+        (draft.classTeacherMode === "bySection" && !draft.assignedClassTeacherSection))
+    ) return banner.showError("Select the class and section this teacher is in charge of.");
 
     setSaving(true);
     banner.clear();
@@ -276,13 +429,30 @@ export default function TeacherManagementScreen({ user }) {
         husbandName:
           draft.gender === "Female" && draft.maritalStatus === "Married" ? draft.husbandName : "",
       };
-      await persistTeachers(teachers.map((t) => (t.id === sanitized.id ? sanitized : t)));
-      // Clear links using the PREVIOUS name/id, then re-apply for the new value.
-      const cleaned = clearClassTeacherLinks(classes, {
-        id: sanitized.id,
-        name: previous.name,
-      });
-      await persistClasses(applyClassTeacher(cleaned, sanitized));
+      const previousClassName = previous.assignedClassTeacherFor || "";
+      const nextClassName = sanitized.assignedClassTeacherFor || "";
+      const oldClass = classes.find((item) => item.name === previousClassName);
+      const policyChangesInPlace = sanitized.isClassTeacher === "Yes" &&
+        previousClassName === nextClassName &&
+        (oldClass?.classTeacherMode === "bySection" ? "bySection" : "shared") !== sanitized.classTeacherMode;
+      const targetStaysInPlace = previousClassName === nextClassName &&
+        (previous.assignedClassTeacherSection || "") === (sanitized.assignedClassTeacherSection || "") &&
+        sanitized.isClassTeacher === "Yes";
+      const cleaned = policyChangesInPlace || targetStaysInPlace
+        ? classes
+        : clearClassTeacherLinks(classes, {
+            ...previous,
+            id: sanitized.id,
+            removeAllClassTeacherLinks: sanitized.isClassTeacher !== "Yes",
+          });
+      const nextClasses = sanitized.isClassTeacher === "Yes"
+        ? applyClassTeacher(cleaned, sanitized)
+        : cleaned;
+      await persistClasses(nextClasses);
+      await persistTeachers(syncTeacherClassTeacherLinks(
+        teachers.map((t) => (t.id === sanitized.id ? sanitized : t)),
+        nextClasses
+      ));
       cancelEdit();
       banner.showSuccess("Teacher registry updated.");
     } catch (err) {
@@ -305,15 +475,15 @@ export default function TeacherManagementScreen({ user }) {
           style: "destructive",
           onPress: async () => {
             try {
-              await persistTeachers(teachers.filter((t) => t.id !== teacher.id));
-              const nextClasses = classes.map((classRecord) =>
-                (classRecord.classTeacherId || classRecord.teacherId) === teacher.id ||
-                classRecord.classTeacherName === teacher.name ||
-                classRecord.teacher === teacher.name
-                  ? { ...classRecord, classTeacherId: "", classTeacherName: "", teacher: "" }
-                  : classRecord
-              );
+              const nextClasses = clearClassTeacherLinks(classes, {
+                ...teacher,
+                removeAllClassTeacherLinks: true,
+              });
               await persistClasses(nextClasses);
+              await persistTeachers(syncTeacherClassTeacherLinks(
+                teachers.filter((t) => t.id !== teacher.id),
+                nextClasses
+              ));
               if (editingId === teacher.id) cancelEdit();
               banner.showSuccess("Teacher removed from system.");
             } catch (err) {
@@ -360,7 +530,9 @@ export default function TeacherManagementScreen({ user }) {
             data={form}
             set={setF}
             classNames={classNames}
-            subjectNames={subjectNames}
+            subjectMappings={subjectMappings}
+            sectionsByClass={sectionsByClass}
+            classRecords={classes}
             onAddDocument={addCreateDocument}
             onSubmit={createTeacher}
             submitLabel="Register Teacher"
@@ -416,7 +588,9 @@ export default function TeacherManagementScreen({ user }) {
                   data={editForm}
                   set={setE}
                   classNames={classNames}
-                  subjectNames={subjectNames}
+                  subjectMappings={subjectMappings}
+                  sectionsByClass={sectionsByClass}
+                  classRecords={classes}
                   onAddDocument={addEditDocument}
                   onSubmit={saveEdit}
                   submitLabel="Update Database"
@@ -442,16 +616,52 @@ export default function TeacherManagementScreen({ user }) {
 }
 
 // ---- Shared form (create + edit) ----------------------------------------
-function TeacherForm({ data, set, classNames, subjectNames = [], onAddDocument, onSubmit, submitLabel, saving, onCancel }) {
+function TeacherForm({
+  data,
+  set,
+  classNames,
+  subjectMappings = [],
+  sectionsByClass = {},
+  classRecords = [],
+  onAddDocument,
+  onSubmit,
+  submitLabel,
+  saving,
+  onCancel,
+}) {
   const { palette } = useTheme();
   const fatherBlocked = data.gender === "Female" && data.maritalStatus === "Married";
+  const isSectionSubjectMode = (className) => {
+    const base = subjectMappings.find((item) =>
+      item.className === className && !item.streamId && !item.sectionName && !item.sectionId
+    );
+    return base?.sectionSubjectMode === "bySection";
+  };
+  const getMappedSubjects = (className, sectionName) => {
+    if (isSectionSubjectMode(className) && !sectionName) return [];
+    return [...new Set(subjectMappings
+      .filter((item) =>
+        item.className === className &&
+        (!item.sectionName || item.sectionName === sectionName)
+      )
+      .flatMap((item) => Array.isArray(item.subjects) ? item.subjects : [])
+      .filter(Boolean))].sort();
+  };
 
   const setAssignment = (index, field, value) => {
-    const next = data.classAssignments.map((a, i) => (i === index ? { ...a, [field]: value } : a));
+    const next = data.classAssignments.map((a, i) => {
+      if (i !== index) return a;
+      if (field === "className") return { ...a, className: value, sectionName: "", subject: "" };
+      if (field === "sectionName") {
+        const section = (sectionsByClass[a.className] || []).find((item) => item.name === value);
+        return { ...a, sectionName: value, sectionId: section?.id || "", subject: "" };
+      }
+      return { ...a, [field]: value };
+    });
     set("classAssignments", next);
   };
   const addAssignment = () =>
-    set("classAssignments", [...data.classAssignments, { className: "", subject: "" }]);
+    set("classAssignments", [...data.classAssignments, { className: "", sectionName: "", subject: "" }]);
   const removeAssignment = (index) => {
     if (data.classAssignments.length === 1) return;
     set("classAssignments", data.classAssignments.filter((_, i) => i !== index));
@@ -521,10 +731,34 @@ function TeacherForm({ data, set, classNames, subjectNames = [], onAddDocument, 
             value={assign.className}
             onChange={(v) => setAssignment(i, "className", v)}
           />
-          {subjectNames.length ? (
-            <Select label="Subject" options={subjectNames} value={assign.subject} onChange={(v) => setAssignment(i, "subject", v)} placeholder="Select subject" />
+          {!!(sectionsByClass[assign.className] || []).length && (
+            <Select
+              label="Section"
+              options={[
+                ...(!isSectionSubjectMode(assign.className) ? [{ value: "", label: "All sections" }] : []),
+                ...(sectionsByClass[assign.className] || []).map((section) => ({ value: section.name, label: section.name })),
+              ]}
+              value={assign.sectionName || ""}
+              onChange={(v) => setAssignment(i, "sectionName", v)}
+              placeholder="Select section"
+            />
+          )}
+          {getMappedSubjects(assign.className, assign.sectionName).length ? (
+            <Select
+              label="Subject"
+              options={getMappedSubjects(assign.className, assign.sectionName)}
+              value={assign.subject}
+              onChange={(v) => setAssignment(i, "subject", v)}
+              placeholder="Select subject"
+            />
           ) : (
-            <TextField label="Subject" value={assign.subject} onChangeText={(v) => setAssignment(i, "subject", v)} placeholder="Subject" />
+            <Text style={[styles.emptyHint, { color: palette.inkFaint }]}>
+              {assign.className
+                ? (isSectionSubjectMode(assign.className) && !assign.sectionName
+                  ? "Select a section to see its subjects."
+                  : "Map subjects to this class before assigning a teacher.")
+                : "Select a class first."}
+            </Text>
           )}
           {data.classAssignments.length > 1 && (
             <SmallButton label="Remove assignment" icon="trash-outline" tone="danger" onPress={() => removeAssignment(i)} />
@@ -547,8 +781,39 @@ function TeacherForm({ data, set, classNames, subjectNames = [], onAddDocument, 
           <ClassPicker
             classNames={classNames}
             value={data.assignedClassTeacherFor}
-            onChange={(v) => set("assignedClassTeacherFor", v)}
+            onChange={(value) => {
+              const classRecord = classRecords.find((item) => getClassName(item) === value);
+              const mode = classRecord?.classTeacherMode === "bySection" ? "bySection" : "shared";
+              set("assignedClassTeacherFor", value);
+              set("classTeacherMode", mode);
+              set("assignedClassTeacherSection", mode === "bySection" ? sectionsByClass[value]?.[0]?.name || "" : "");
+            }}
           />
+          <Select
+            label="Class Teacher Coverage"
+            options={[
+              { value: "shared", label: "One teacher for all sections" },
+              ...(sectionsByClass[data.assignedClassTeacherFor]?.length
+                ? [{ value: "bySection", label: "Separate teacher per section" }]
+                : []),
+            ]}
+            value={data.classTeacherMode || "shared"}
+            onChange={(value) => {
+              set("classTeacherMode", value);
+              set("assignedClassTeacherSection", value === "bySection"
+                ? sectionsByClass[data.assignedClassTeacherFor]?.[0]?.name || ""
+                : "");
+            }}
+          />
+          {data.classTeacherMode === "bySection" && (
+            <Select
+              label="Class Teacher Section"
+              options={(sectionsByClass[data.assignedClassTeacherFor] || []).map((section) => section.name)}
+              value={data.assignedClassTeacherSection || ""}
+              onChange={(value) => set("assignedClassTeacherSection", value)}
+              placeholder="Select section"
+            />
+          )}
         </View>
       )}
 

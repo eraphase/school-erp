@@ -92,3 +92,23 @@ test('filters subject rosters by stream and includes all streams for class-wide 
     ['S-PCM', 'S-PCB', 'S-Arts']
   );
 });
+
+test('preserves section-specific subject mappings and teacher assignments during normalization', () => {
+  const result = normalizeAcademicStructure({
+    classes: [{ name: 'Class 6' }],
+    subjectMappings: [
+      { className: 'Class 6', sectionId: 'section-a', sectionName: 'A', subjects: ['Math'] },
+      { className: 'Class 6', sectionId: 'section-b', sectionName: 'B', subjects: ['Science'] },
+    ],
+    teachers: [{
+      id: 'T-1',
+      classAssignments: [{ className: 'Class 6', sectionName: 'B', subject: 'Science' }],
+    }],
+  });
+
+  assert.deepEqual(
+    result.subjectMappings.map((mapping) => [mapping.sectionId, mapping.sectionName, mapping.subjects]),
+    [['section-a', 'A', ['Math']], ['section-b', 'B', ['Science']]]
+  );
+  assert.equal(result.teachers[0].classAssignments[0].sectionName, 'B');
+});

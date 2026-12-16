@@ -4,6 +4,7 @@ import ClassDetail from './ClassDetail';
 import { useModuleState } from '../../components/common/moduleState';
 import { getClassName, sortClassNames, useMasterData } from '../../components/common/masterData';
 import { unwrapProfileValue } from '../../components/common/portalProfiles';
+import { getClassTeacherAssignments } from '../../components/common/academicAssignments';
 
 const normalizeClassName = (record) => {
   const value = unwrapProfileValue(record);
@@ -19,6 +20,15 @@ const getTeacherId = (teacher = {}) => unwrapProfileValue(
 const resolveClassTeacher = (classRecord = {}, teachers = []) => {
   const record = classRecord && typeof classRecord === 'object' ? classRecord : {};
   const teacherRecords = Array.isArray(teachers) ? teachers.filter(Boolean) : [];
+  const assignments = getClassTeacherAssignments(record);
+  if (assignments.length) {
+    return {
+      id: assignments[0].teacherId || '',
+      name: assignments.map((assignment) =>
+        `${assignment.sectionName ? `Section ${assignment.sectionName}: ` : ''}${assignment.teacherName}`
+      ).join(' · '),
+    };
+  }
   const storedTeacherId = unwrapProfileValue(record.classTeacherId || record.teacherId) || '';
   const storedTeacherName = String(unwrapProfileValue(record.classTeacherName || record.teacher) || '');
   const byStoredId = storedTeacherId

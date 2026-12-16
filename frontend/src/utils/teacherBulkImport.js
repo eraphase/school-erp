@@ -14,6 +14,7 @@ export const TEACHER_TEMPLATE_COLUMNS = [
   'dateOfJoining',
   'isClassTeacher',
   'assignedClassTeacherFor',
+  'assignedClassTeacherSection',
   'classAssignments',
   'experience',
   'status',
@@ -36,6 +37,7 @@ export const TEACHER_SAMPLE_ROWS = [
     dateOfJoining: '2024-04-01',
     isClassTeacher: 'Yes',
     assignedClassTeacherFor: 'Class 6',
+    assignedClassTeacherSection: '',
     classAssignments: 'Class 6:Mathematics;Class 7:Science',
     experience: 'Demo School|Teacher|3',
     status: 'Active',
@@ -110,9 +112,25 @@ export const buildTeacherImportRecord = (row = {}) => {
   }
 
   const rawAssignments = cell(row.classAssignments || row['Class Assignments']);
-  const classAssignments = splitPairs(rawAssignments, ['className', 'subject'], ':');
-  if (classAssignments.some((assignment) => !assignment.className || !assignment.subject)) {
-    return { error: 'Class assignments must use "Class Name:Subject" pairs separated by semicolons.' };
+  const classAssignments = rawAssignments
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [className, second, third, ...extra] = part.split(':').map((entry) => entry.trim());
+      return third === undefined
+        ? { className, subject: second }
+        : {
+            className,
+            sectionName: second,
+            subject: third,
+            ...(extra.length ? { invalid: true } : {}),
+          };
+    });
+  if (classAssignments.some((assignment) =>
+    !assignment.className || !assignment.subject || assignment.invalid
+  )) {
+    return { error: 'Class assignments must use "Class Name:Subject" or "Class Name:Section:Subject" pairs separated by semicolons.' };
   }
   const rawExperience = cell(row.experience || row.Experience);
   const experience = splitPairs(rawExperience, [
@@ -136,6 +154,10 @@ export const buildTeacherImportRecord = (row = {}) => {
   const assignedClassTeacherFor =
     isClassTeacher === 'Yes'
       ? cell(row.assignedClassTeacherFor || row['Assigned Class']) || ''
+      : '';
+  const assignedClassTeacherSection =
+    isClassTeacher === 'Yes'
+      ? cell(row.assignedClassTeacherSection || row['Assigned Section']) || ''
       : '';
   if (isClassTeacher === 'Yes' && !assignedClassTeacherFor) {
     return { error: 'Assigned class is required for a class teacher.' };
@@ -166,6 +188,7 @@ export const buildTeacherImportRecord = (row = {}) => {
       dateOfJoining: dateCell(row.dateOfJoining || row['Date of Joining']),
       isClassTeacher,
       assignedClassTeacherFor,
+      assignedClassTeacherSection,
       classAssignments,
       experience,
       status,

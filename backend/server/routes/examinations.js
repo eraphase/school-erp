@@ -373,10 +373,9 @@ router.get('/green-sheets', ensurePostgres, requireRole('admin', 'clerk', 'teach
 router.post('/green-sheets/release', ensurePostgres, requireRole('admin', 'clerk'), async (request, response) => {
   const examId = cleanText(request.body.examId);
   const className = cleanText(request.body.className);
-  const section = cleanText(request.body.section);
+  const section = cleanText(request.body.section) === 'All' ? '' : cleanText(request.body.section);
   const subject = cleanText(request.body.subject);
   const teacherUsername = cleanText(request.body.teacherUsername).toUpperCase();
-  const teacherName = cleanText(request.body.teacherName);
   const maxMarks = Number(request.body.maxMarks);
 
   if (!examId || !className || !subject || !teacherUsername || !Number.isFinite(maxMarks) || maxMarks <= 0) {
@@ -389,6 +388,79 @@ router.post('/green-sheets/release', ensurePostgres, requireRole('admin', 'clerk
   const { record, state } = await loadExaminationState();
   if (!state.exams.some((exam) => exam.id === examId)) {
     response.status(404).json({ message: 'Examination not found.' });
+    return;
+  }
+
+  const [mappingRecord, teacherRecord, sectionRecord] = await Promise.all([
+    ModuleState.findOne({ namespace: 'admin-subjects-class-mapping' }).lean(),
+    ModuleState.findOne({ namespace: 'admin-teacher-management-list' }).lean(),
+    ModuleState.findOne({ namespace: 'admin-class-sections' }).lean(),
+  ]);
+  const mappings = Array.isArray(mappingRecord?.value) ? mappingRecord.value : [];
+  const teachers = Array.isArray(teacherRecord?.value) ? teacherRecord.value : [];
+  const classMappings = mappings.filter((mapping) =>
+    cleanText(mapping.className).toLowerCase() === className.toLowerCase()
+  );
+  const classMapping = classMappings.find((mapping) =>
+    !mapping.streamId && !mapping.sectionId && !mapping.sectionName
+  );
+  const requiresSection = classMapping?.sectionSubjectMode === 'bySection';
+  if (requiresSection && !section) {
+    response.status(400).json({ message: 'Choose a section for this class before releasing its Green Sheet.' });
+    return;
+  }
+
+  const sectionConfig = sectionRecord?.value || {};
+  const sectionDefinitions = Array.isArray(sectionConfig.sections) ? sectionConfig.sections : [];
+  const sectionDefinition = section
+    ? sectionDefinitions.find((item) => cleanText(item.name).toLowerCase() === section.toLowerCase())
+    : null;
+  if (section && sectionDefinitions.length) {
+    const classAssignments = sectionConfig.classAssignments || {};
+    const classAssignmentKey = Object.keys(classAssignments).find(
+      (name) => name.toLowerCase() === className.toLowerCase()
+    );
+    const assignedIds = classAssignmentKey ? classAssignments[classAssignmentKey] : [];
+    const sectionIsActive = sectionDefinition &&
+      (sectionConfig.assignmentMode !== 'byClass' ||
+        (Array.isArray(assignedIds) && assignedIds.includes(sectionDefinition.id)));
+    if (!sectionIsActive) {
+      response.status(400).json({ message: 'The selected section is not active for this class.' });
+      return;
+    }
+  }
+
+  const selectedSectionId = cleanText(sectionDefinition?.id);
+  const subjectIsMapped = classMappings.some((mapping) => {
+    const mappingSectionName = cleanText(mapping.sectionName);
+    const mappingSectionId = cleanText(mapping.sectionId);
+    const isSectionScoped = Boolean(mappingSectionName || mappingSectionId);
+    const appliesToSection = requiresSection
+      ? (mappingSectionName
+        ? mappingSectionName.toLowerCase() === section.toLowerCase()
+        : Boolean(selectedSectionId) && mappingSectionId === selectedSectionId)
+      : !isSectionScoped;
+    return appliesToSection &&
+      Array.isArray(mapping.subjects) &&
+      mapping.subjects.some((mappedSubject) => cleanText(mappedSubject).toLowerCase() === subject.toLowerCase());
+  });
+  if (!subjectIsMapped) {
+    response.status(400).json({ message: 'The selected subject is not mapped to this class and section.' });
+    return;
+  }
+
+  const teacher = teachers.find((item) =>
+    [item.id, item.username, item.empId, item.teacherId]
+      .some((value) => cleanText(value).toUpperCase() === teacherUsername)
+  );
+  const teacherHasAssignment = teacher && (Array.isArray(teacher.classAssignments) ? teacher.classAssignments : [])
+    .some((assignment) =>
+      cleanText(assignment.className).toLowerCase() === className.toLowerCase() &&
+      cleanText(assignment.subject).toLowerCase() === subject.toLowerCase() &&
+      (!cleanText(assignment.sectionName) || cleanText(assignment.sectionName).toLowerCase() === section.toLowerCase())
+    );
+  if (!teacherHasAssignment) {
+    response.status(400).json({ message: 'The selected teacher is not assigned to teach this subject for the selected class and section.' });
     return;
   }
 
@@ -426,7 +498,7 @@ router.post('/green-sheets/release', ensurePostgres, requireRole('admin', 'clerk
     section: section || 'All',
     subject,
     teacherUsername,
-    teacherName,
+    teacherName: cleanText(teacher.name || teacher.displayName),
     maxMarks,
     status: 'released',
     rows,
