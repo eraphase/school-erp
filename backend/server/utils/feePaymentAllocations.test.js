@@ -3,12 +3,31 @@ import assert from 'node:assert/strict';
 import {
   allocateEqualFamilyPayment,
   allocateSingleChildPayment,
+  sortFeeLedgerByClassOrder,
 } from './feePaymentAllocations.js';
 
 const account = (admissionNumber, ledger) => ({
   admissionNumber,
   studentName: `Student ${admissionNumber}`,
   ledger,
+});
+
+test('fee ledger ordering follows configured class order and leaves unknown classes last', () => {
+  const ledger = [
+    { className: 'Class 10', assigned: 10, paid: 0 },
+    { className: 'Unlisted Class', assigned: 5, paid: 0 },
+    { className: 'Class 1', assigned: 10, paid: 0 },
+  ];
+
+  assert.deepEqual(
+    sortFeeLedgerByClassOrder(ledger, ['Class 1', 'Class 10']),
+    [ledger[2], ledger[0], ledger[1]]
+  );
+  assert.deepEqual(ledger, [
+    { className: 'Class 10', assigned: 10, paid: 0 },
+    { className: 'Unlisted Class', assigned: 5, paid: 0 },
+    { className: 'Class 1', assigned: 10, paid: 0 },
+  ]);
 });
 
 test('equal sibling payment splits paise evenly and waterfalls across each child ledger', () => {

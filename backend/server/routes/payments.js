@@ -13,10 +13,12 @@ import {
 import {
   allocateEqualFamilyPayment,
   allocateSingleChildPayment,
+  sortFeeLedgerByClassOrder,
 } from '../utils/feePaymentAllocations.js';
 
 const router = express.Router();
 const STUDENTS_NAMESPACE = 'admin-student-management-students';
+const CLASS_PREFERENCES_NAMESPACE = 'admin-class-preferences';
 const ensurePostgres = (_request, response, next) => {
   if (!isPostgresConnected()) {
     response.status(503).json({ message: 'PostgreSQL is not connected.' });
@@ -87,6 +89,25 @@ const buildLedger = (record = {}) => {
   const pending = number(record.pendingFees ?? record.feePending ?? record.balanceFees ?? record.unpaidFees ?? record.dueAmount);
   const assigned = number(record.yearlyFee ?? record.annualFee ?? record.totalFees ?? record.assignedFees ?? record.feeAmount) || paid + pending;
   return [{ className, assigned, paid, payments: Array.isArray(record.paymentHistory) ? [...record.paymentHistory] : [] }];
+};
+
+const getClassPreferenceOrder = async (client) => {
+  const result = await client.query(
+    'SELECT value FROM public.modulestates WHERE namespace = $1',
+    [CLASS_PREFERENCES_NAMESPACE]
+  );
+  const storedValue = result.rows[0]?.value;
+  if (!storedValue) return [];
+  const preferences = EJSON.parse(JSON.stringify(storedValue), { relaxed: false });
+  if (!Array.isArray(preferences)) return [];
+  return preferences
+    .map((entry) => {
+      const value = typeof entry === 'string'
+        ? entry
+        : entry?.name || entry?.className || entry?.class || '';
+      return String(unwrapStoredValue(value) || '').trim();
+    })
+    .filter(Boolean);
 };
 
 const getAccountAdmissions = (auth = {}) => new Set(
@@ -242,6 +263,7 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
         response.status(404).json({ message: 'Student fee records were not found.' });
         return;
       }
+      const classOrder = await getClassPreferenceOrder(client);
       const targetAdmissions = allocationMode === 'equal'
         ? accountAdmissions
         : [normalizeAdmission(request.body.admissionNumber)];
@@ -267,7 +289,7 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
             student?.name || student?.displayName || student?.studentName ||
             profile?.displayName || profile?.name || 'Student'
           )).slice(0, 180),
-          ledger: student ? buildLedger(student) : [],
+          ledger: student ? sortFeeLedgerByClassOrder(buildLedger(student), classOrder) : [],
         };
       });
     } finally {

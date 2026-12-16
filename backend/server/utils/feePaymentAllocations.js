@@ -9,6 +9,22 @@ const validateAmount = (amountPaise) => {
 const getPendingPaise = (entry = {}) =>
   Math.max(0, toPaise(entry.assigned) - toPaise(entry.paid));
 
+export const sortFeeLedgerByClassOrder = (ledger, classOrder = []) => {
+  const ranks = new Map(
+    classOrder
+      .map((className, index) => [String(className ?? '').trim().toLowerCase(), index])
+      .filter(([className]) => className)
+  );
+  return (Array.isArray(ledger) ? ledger : [])
+    .map((entry, index) => ({
+      entry,
+      index,
+      rank: ranks.get(String(entry?.className ?? '').trim().toLowerCase()) ?? Number.MAX_SAFE_INTEGER,
+    }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map(({ entry }) => entry);
+};
+
 export const allocateSingleChildPayment = (account, amountPaise) => {
   validateAmount(amountPaise);
   const ledger = Array.isArray(account?.ledger) ? account.ledger : [];
