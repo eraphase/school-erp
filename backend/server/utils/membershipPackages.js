@@ -140,6 +140,7 @@ export const MEMBERSHIP_PACKAGES = [
     allowedRoles: ['admin', 'clerk', 'student', 'teacher'],
     moduleIds: [
       'default',
+      'student-finance',
       'student-attendance',
       'examination',
       'faculty-employee-attendance',
@@ -159,6 +160,7 @@ export const MEMBERSHIP_PACKAGES = [
     allowedRoles: ['admin', 'clerk', 'student', 'teacher', 'employee'],
     moduleIds: [
       'default',
+      'student-finance',
       'student-attendance',
       'examination',
       'faculty-employee-attendance',
@@ -335,6 +337,13 @@ export const moduleForApiPath = (path, role = '') => {
       return 'faculty-employee-attendance';
     }
     return 'student-attendance';
+  }
+  if (
+    role === 'student' &&
+    (path === '/fees' || path.startsWith('/fees/') ||
+      path === '/payments' || path.startsWith('/payments/'))
+  ) {
+    return 'student-finance';
   }
   const moduleRoutes = [
     ['/ai-calling', 'ai-assistant'],

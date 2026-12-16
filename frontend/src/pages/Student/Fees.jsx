@@ -261,7 +261,7 @@ const Fees = ({ session }) => {
       <section className="glass-card rounded-3xl p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
         <div>
           <h2 className="text-xl font-black flex items-center gap-2">
-            <Wallet className="w-5 h-5" /> Fees & Services
+            <Wallet className="w-5 h-5" /> My Fees & Ledger
           </h2>
           <p className="text-xs font-bold text-slate-500 mt-1">
             {record?.name || student.displayName} | {record?.className || getClassLabel(student)} | {record?.admissionNumber || student.admissionNumber}

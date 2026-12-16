@@ -7,7 +7,7 @@ export const studentModules = [
   { title: "Attendance", icon: "shield-checkmark-outline", color: "#22C55E" },
   { title: "Events", icon: "calendar-number-outline", color: "#F43F5E" },
   { title: "Examinations", icon: "reader-outline", color: "#3B82F6" },
-  { title: "Fees", icon: "wallet-outline", color: "#F59E0B" },
+  { title: "My Fees", icon: "wallet-outline", color: "#F59E0B" },
   { title: "ID Card", icon: "card-outline", color: "#06B6D4" },
   { title: "Leave Requests", icon: "airplane-outline", color: "#2563EB" },
   { title: "Meetings", icon: "people-circle-outline", color: "#2563EB" },

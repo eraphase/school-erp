@@ -89,6 +89,10 @@ router.get('/modules', async (request, response, next) => {
     const subscriptionLockedPageIds = pageEntitlements.lockedPageIds;
     const allowedPageIds = pageEntitlements.allowedPageIds;
     const allowedPages = new Set(allowedPageIds);
+    if (request.auth.role === 'student' && assigned.has('finance-desk')) {
+      allowedPages.add('Fees');
+      if (!allowedPageIds.includes('Fees')) allowedPageIds.push('Fees');
+    }
     const lockedPageIds = [...new Set([
       ...subscriptionLockedPageIds,
       modules.filter((module) => module.isLocked)

@@ -36,7 +36,14 @@ const moduleCatalog = [
   ['clerk-desk', 'Clerk Desk', 'Clerk account management.', ['Clerk Desk', 'Clerk Management', 'Clerk Profile']],
   ['documents', 'Documents & Vault', 'School documents and secure vault.', ['Documents Management', 'Vault']],
   ['events', 'Events', 'School events and activities.', ['Events']],
-  ['finance-desk', 'Finance Desk', 'School finance, fees and payment records.', ['Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Online Fee Payments', 'Payment Transactions', 'Finance', 'Fees', 'Fees Receipt']],
+  ['finance-desk', 'Finance Desk', 'School finance, fees and payment records.', ['Finance and Payroll Module', 'Finance Desk', 'Finance Dashboard', 'Manual Finance', 'Online Fee Payments', 'Payment Transactions', 'Finance', 'Fees Receipt']],
+  ['student-finance', 'Student Finance', 'Student fee ledger, receipts, and online payments.', ['Fees'], {
+    admin: [],
+    clerk: [],
+    student: ['Fees'],
+    teacher: [],
+    employee: [],
+  }],
   ['payroll-desk', 'Payroll Desk', 'Payroll and salary records.', ['Payroll Desk', 'Payroll Management', 'Payroll', 'Manual Payroll', 'My Salary']],
   ['stock-management', 'Stock Management', 'Inventory, suppliers and stock transactions.', ['Stock Dashboard', 'Stock Item Register', 'Stock Categories', 'Stock Suppliers', 'Stock Inward', 'Stock Issue', 'Stock Ledger']],
   ['hostel-management', 'Hostel Management', 'Hostels, rooms and resident records.', ['Hostel Dashboard', 'Hostel Register', 'Room Management', 'Hostel Residents', 'Room Allocation', 'Hostel Attendance', 'Hostel Ledger']],
@@ -455,11 +462,11 @@ export const ensureEraAdminSchema = async () => {
     UPDATE public.era_modules SET is_active = FALSE
     WHERE id = ANY($1::text[])
   `, [Object.keys(legacyModuleAliases)]);
-  for (const [id, name, description, pageIds] of moduleCatalog) {
+  for (const [id, name, description, pageIds, rolePageIds] of moduleCatalog) {
     await pool.query(
       `INSERT INTO public.era_modules
-        (id, name, description, page_ids, monthly_price, yearly_price, is_configured, is_active)
-       VALUES ($1, $2, $3, $4, 0, 0, TRUE, TRUE)
+        (id, name, description, page_ids, role_page_ids, monthly_price, yearly_price, is_configured, is_active)
+       VALUES ($1, $2, $3, $4, $5::jsonb, 0, 0, TRUE, TRUE)
        ON CONFLICT (id) DO UPDATE SET
          name = EXCLUDED.name,
          description = EXCLUDED.description,
@@ -467,8 +474,12 @@ export const ensureEraAdminSchema = async () => {
            WHEN public.era_modules.id = 'default' THEN public.era_modules.page_ids
            ELSE EXCLUDED.page_ids
          END,
+         role_page_ids = CASE
+          WHEN public.era_modules.id = 'student-finance' THEN EXCLUDED.role_page_ids
+          ELSE public.era_modules.role_page_ids
+         END,
          is_active = TRUE`,
-      [id, name, description, pageIds]
+      [id, name, description, pageIds, JSON.stringify(rolePageIds || {})]
     );
   }
 

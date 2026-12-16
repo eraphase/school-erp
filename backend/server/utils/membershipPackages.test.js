@@ -24,6 +24,7 @@ test('school signup packages have the requested prices and module access', () =>
   assert.deepEqual(essential.allowedRoles, ['admin', 'clerk']);
   assert.equal(premium.pricePaise, 1400000);
   assert.deepEqual(premium.allowedRoles, ['admin', 'clerk', 'student', 'teacher']);
+  assert.ok(premium.moduleIds.includes('student-finance'));
   assert.deepEqual(ultimate.allowedRoles, ['admin', 'clerk', 'student', 'teacher', 'employee']);
   assert.ok(premium.moduleIds.includes('ai-assistant'));
   assert.ok(!premium.moduleIds.includes('employee-desk'));
@@ -34,6 +35,7 @@ test('school signup packages have the requested prices and module access', () =>
   assert.ok(ultimate.moduleIds.includes('employee-desk'));
   assert.ok(ultimate.moduleIds.includes('ai-assistant'));
   assert.ok(ultimate.moduleIds.includes('transport-management'));
+  assert.ok(ultimate.moduleIds.includes('student-finance'));
 });
 
 test('page access includes shared pages and only selected module pages', () => {
@@ -54,6 +56,34 @@ test('page access includes shared pages and only selected module pages', () => {
   assert.ok(!pages.includes('AI Assistant'));
   assert.ok(!pages.includes('Book Catalogue'));
   assert.equal(new Set(pages).size, pages.length);
+});
+
+test('student finance entitlements expose My Fees only to students', () => {
+  const module = {
+    id: 'student-finance',
+    page_ids: ['Fees'],
+    role_page_ids: {
+      admin: [],
+      clerk: [],
+      student: ['Fees'],
+      teacher: [],
+      employee: [],
+    },
+  };
+  const studentPages = pagesForModules(['student-finance'], [module], 'student');
+  const adminPages = pagesForModules(['student-finance'], [module], 'admin');
+
+  assert.ok(studentPages.includes('Fees'));
+  assert.ok(!adminPages.includes('Fees'));
+
+  assert.equal(findModulePageConflict(
+    { student: ['Fees'] },
+    [
+      { id: 'finance-desk', page_ids: ['Online Fee Payments', 'Payment Transactions'] },
+      module,
+    ],
+    'student-finance'
+  ), null);
 });
 
 test('role sidebar catalog includes only the selected role pages', () => {
@@ -163,6 +193,9 @@ test('API paths resolve to their protected membership module', () => {
   assert.equal(moduleForApiPath('/attendance/logs'), 'student-attendance');
   assert.equal(moduleForApiPath('/transport/routes'), 'transport-management');
   assert.equal(moduleForApiPath('/fees'), 'finance-desk');
+  assert.equal(moduleForApiPath('/fees/me', 'student'), 'student-finance');
+  assert.equal(moduleForApiPath('/payments/razorpay/orders', 'student'), 'student-finance');
+  assert.equal(moduleForApiPath('/payments/razorpay/orders', 'admin'), 'finance-desk');
   assert.equal(moduleForApiPath('/students/list'), 'student-desk');
   assert.equal(moduleForApiPath('/attendance/logs', 'teacher'), 'faculty-employee-attendance');
   assert.equal(moduleForApiPath('/payroll/me', 'teacher'), 'faculty-desk');

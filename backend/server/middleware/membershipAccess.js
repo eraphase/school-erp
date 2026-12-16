@@ -139,7 +139,13 @@ export const enforceModuleMembership = async (request, response, next) => {
       next();
       return;
     }
-    if (membership.moduleIds.has(moduleId)) {
+    const hasModuleAccess = membership.moduleIds.has(moduleId) ||
+      (
+        request.auth.role === 'student' &&
+        moduleId === 'student-finance' &&
+        membership.moduleIds.has('finance-desk')
+      );
+    if (hasModuleAccess) {
       next();
       return;
     }

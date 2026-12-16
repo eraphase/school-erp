@@ -126,7 +126,7 @@ export const studentMenuItems = [
   { name: 'Attendance', icon: CheckSquare },
   { name: 'Events', icon: PartyPopper },
   { name: 'Examinations', icon: GraduationCap },
-  { name: 'Fees', icon: Wallet },
+  { name: 'Fees', label: 'My Fees', icon: Wallet },
   { name: 'Id Card', icon: IdCard },
   { name: 'Leave Requests', icon: LogOut },
   { name: 'Meetings', icon: Video },

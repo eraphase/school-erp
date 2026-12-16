@@ -246,6 +246,7 @@ const Sidebar = ({
 
   const renderNavButton = (item, isSubChild = false) => {
     const IconComponent = item.icon;
+    const itemLabel = item.label || item.name;
     const isActive = isGroupActive(item);
     const isDropdownOpen = openSubMenus[item.name] || isActive;
     const locked = isLocked(item);
@@ -256,8 +257,8 @@ const Sidebar = ({
           type="button"
           onClick={() => handleItemClick(item)}
           aria-expanded={item.hasSub ? isDropdownOpen : undefined}
-          aria-label={locked ? `${item.name}, locked by membership` : item.name}
-          title={locked ? `${item.name} · Locked by membership` : item.name}
+          aria-label={locked ? `${itemLabel}, locked by membership` : itemLabel}
+          title={locked ? `${itemLabel} · Locked by membership` : itemLabel}
           className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left text-[14px] font-medium transition-colors duration-200
             ${isActive
               ? 'bg-[#17191b] font-semibold text-white'
@@ -271,7 +272,7 @@ const Sidebar = ({
               className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`}
               strokeWidth={2.2}
             />
-            <span className="truncate">{item.name}</span>
+            <span className="truncate">{itemLabel}</span>
             {locked && <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />}
             {item.badge && (
               <span className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-black uppercase text-blue-700">
@@ -300,6 +301,7 @@ const Sidebar = ({
 
   const renderRailButton = (item) => {
     const IconComponent = item.icon;
+    const itemLabel = item.label || item.name;
     const isActive = isGroupActive(item);
     const locked = isLocked(item);
 
@@ -308,8 +310,8 @@ const Sidebar = ({
         key={item.name}
         type="button"
         onClick={() => handleItemClick(item)}
-        aria-label={item.name}
-        title={locked ? `${item.name} · Locked by membership` : item.name}
+        aria-label={itemLabel}
+        title={locked ? `${itemLabel} · Locked by membership` : itemLabel}
         className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-all duration-200
           ${isActive
             ? 'border border-slate-200 bg-white text-slate-950 shadow-[0_5px_15px_rgba(15,23,42,0.08)]'

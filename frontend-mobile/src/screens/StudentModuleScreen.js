@@ -31,11 +31,11 @@ export default function StudentModuleScreen() {
   if (selectedModule === "Attendance") return <AttendanceScreen role="student" />;
   // FeesScreen has no header of its own — wrap it so the student can navigate
   // back/home instead of getting stuck on the fees page.
-  if (selectedModule === "Fees")
+  if (selectedModule === "My Fees" || selectedModule === "Fees")
     return (
       <View style={{ flex: 1 }}>
         <AuroraBackground />
-        <PageHeader title="Fees" />
+        <PageHeader title="My Fees" />
         <View style={{ flex: 1 }}>
           <FeesScreen user={user} />
         </View>
