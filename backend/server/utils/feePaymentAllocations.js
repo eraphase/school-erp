@@ -9,23 +9,33 @@ const validateAmount = (amountPaise) => {
 const getPendingPaise = (entry = {}) =>
   Math.max(0, toPaise(entry.assigned) - toPaise(entry.paid));
 
-export const allocateSingleChildPayment = (account, className, amountPaise) => {
+export const allocateSingleChildPayment = (account, amountPaise) => {
   validateAmount(amountPaise);
-  const entry = account?.ledger?.find(
-    (row) => String(row.className || '').toLowerCase() === String(className || '').trim().toLowerCase()
-  );
-  if (!entry) {
-    throw Object.assign(new Error('Fee ledger entry was not found for the selected class.'), { status: 404 });
+  const ledger = Array.isArray(account?.ledger) ? account.ledger : [];
+  const totalPendingPaise = ledger.reduce((total, entry) => total + getPendingPaise(entry), 0);
+  if (amountPaise > totalPendingPaise) {
+    throw Object.assign(new Error("Payment amount cannot exceed the selected student's total outstanding balance."), { status: 400 });
   }
-  if (amountPaise > getPendingPaise(entry)) {
-    throw Object.assign(new Error('Payment amount cannot exceed the selected class balance.'), { status: 400 });
+
+  let remainingPaise = amountPaise;
+  const allocations = [];
+  for (const entry of ledger) {
+    if (remainingPaise <= 0) break;
+    const appliedPaise = Math.min(remainingPaise, getPendingPaise(entry));
+    if (appliedPaise <= 0) continue;
+    allocations.push({
+      admissionNumber: account.admissionNumber,
+      studentName: account.studentName,
+      className: entry.className,
+      amountPaise: appliedPaise,
+    });
+    remainingPaise -= appliedPaise;
   }
-  return [{
-    admissionNumber: account.admissionNumber,
-    studentName: account.studentName,
-    className: entry.className,
-    amountPaise,
-  }];
+
+  if (remainingPaise > 0) {
+    throw Object.assign(new Error("The student's fee balances changed. Refresh the fee ledger and try again."), { status: 409 });
+  }
+  return allocations;
 };
 
 export const allocateEqualFamilyPayment = (accounts, amountPaise) => {

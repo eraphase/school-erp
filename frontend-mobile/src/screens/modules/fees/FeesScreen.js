@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  NativeModules,
   Platform,
   RefreshControl,
   ScrollView,
   Text,
   TextInput,
+  TurboModuleRegistry,
   TouchableOpacity,
   View,
   StyleSheet,
@@ -33,6 +35,25 @@ import { Select, Segmented } from "../shared/formKit";
 
 const normalize = (value = "") => String(value || "").trim().toUpperCase();
 const formatCurrency = (value = 0) => `Rs. ${Number(value || 0).toLocaleString("en-IN")}`;
+
+const getRazorpayCheckout = () => {
+  let razorpayModule;
+  try {
+    razorpayModule = require("react-native-razorpay");
+  } catch (error) {
+    throw new Error(`Razorpay checkout could not be loaded: ${error.message}`);
+  }
+
+  const checkout = razorpayModule?.default ?? razorpayModule;
+  const nativeModule = NativeModules.RNRazorpayCheckout
+    || TurboModuleRegistry.get("RNRazorpayCheckout");
+  if (!nativeModule || typeof checkout?.open !== "function") {
+    throw new Error(
+      "Razorpay checkout is unavailable in this app build. Expo Go does not include its native module; install a custom ERA Phase Android build with Razorpay support."
+    );
+  }
+  return checkout;
+};
 
 // The backend /fees/me now returns class-wise { totals, classLedger, concession }.
 // Map it to the shape the summary/installment/payment components expect.
@@ -83,7 +104,6 @@ export default function FeesScreen({ user }) {
   const [paymentMessage, setPaymentMessage] = useState("");
   const [paymentMode, setPaymentMode] = useState("single");
   const [paymentAdmission, setPaymentAdmission] = useState("");
-  const [paymentClassName, setPaymentClassName] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentBusy, setPaymentBusy] = useState(false);
 
@@ -144,16 +164,9 @@ export default function FeesScreen({ user }) {
     () => students.find((student) => normalize(student.admissionNumber) === effectivePaymentAdmission) || null,
     [effectivePaymentAdmission, students]
   );
+  const selectedChildPending = Math.max(0, Number(selectedPaymentStudent?.summary?.pending) || 0);
   const pendingSiblingTotal = students.reduce((sum, student) => sum + Math.max(0, Number(student.summary?.pending) || 0), 0);
-  const selectedPendingClasses = useMemo(
-    () => (selectedPaymentStudent?.installments || []).filter((entry) => Number(entry.balance) > 0),
-    [selectedPaymentStudent]
-  );
-
-  const effectivePaymentClassName = selectedPendingClasses.some((entry) => entry.term === paymentClassName)
-    ? paymentClassName
-    : selectedPendingClasses[0]?.term || "";
-  const selectedPaymentClass = selectedPendingClasses.find((entry) => entry.term === effectivePaymentClassName) || null;
+  const paymentLimit = paymentMode === "equal" ? pendingSiblingTotal : selectedChildPending;
   const familyPayments = students.flatMap((student) =>
     student.payments.map((payment) => ({
       ...payment,
@@ -174,31 +187,36 @@ export default function FeesScreen({ user }) {
       return;
     }
     const amount = Number(paymentAmount);
-    const maxAmount = paymentMode === "equal"
-      ? pendingSiblingTotal
-      : Number(selectedPaymentClass?.balance || 0);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > maxAmount) {
-      setError(`Enter an amount greater than zero and no more than Rs. ${maxAmount.toLocaleString("en-IN")}.`);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > paymentLimit) {
+      setError(`Enter an amount greater than zero and no more than Rs. ${paymentLimit.toLocaleString("en-IN")}.`);
+      return;
+    }
+
+    if (paymentMode === "single" && (!selectedPaymentStudent || selectedChildPending <= 0)) {
+      setError("Select a child with pending fees before paying.");
+      return;
+    }
+
+    let RazorpayCheckout;
+    try {
+      RazorpayCheckout = getRazorpayCheckout();
+    } catch (err) {
+      setError(err.message || "Razorpay checkout is unavailable in this app build.");
       return;
     }
 
     setPaymentBusy(true);
     let orderId = "";
     try {
-      if (paymentMode === "single" && (!selectedPaymentStudent || !selectedPaymentClass)) {
-        throw new Error("Select a child and a fee class with an outstanding balance.");
-      }
       const request = paymentMode === "equal"
         ? { allocationMode: "equal", amount }
         : {
             allocationMode: "single",
             admissionNumber: selectedPaymentStudent.admissionNumber,
-            className: selectedPaymentClass.term,
             amount,
           };
       const order = await createOnlinePaymentOrder(request);
       orderId = order.orderId;
-      const RazorpayCheckout = require("react-native-razorpay").default;
       let result;
       try {
         result = await RazorpayCheckout.open({
@@ -208,7 +226,7 @@ export default function FeesScreen({ user }) {
           name: "School Fees",
           description: paymentMode === "equal"
             ? `Equal sibling fee split · ${students.length} children`
-            : `School fee · ${selectedPaymentClass.term}`,
+            : `School fee · ${selectedPaymentStudent.name || "Student"}`,
           order_id: order.orderId,
           prefill: {
             name: selectedPaymentStudent?.name || activeStudent?.name || "",
@@ -372,7 +390,6 @@ export default function FeesScreen({ user }) {
                     value={effectivePaymentAdmission}
                     onChange={(value) => {
                       setPaymentAdmission(value);
-                      setPaymentClassName("");
                       setPaymentAmount("");
                     }}
                     options={students.map((student) => ({
@@ -381,21 +398,11 @@ export default function FeesScreen({ user }) {
                     }))}
                   />
                 )}
-                {!!selectedPendingClasses.length && (
-                  <Select
-                    label="Fee class"
-                    value={effectivePaymentClassName}
-                    onChange={(value) => {
-                      setPaymentClassName(value);
-                      setPaymentAmount("");
-                    }}
-                    options={selectedPendingClasses.map((entry) => ({
-                      value: entry.term,
-                      label: `${entry.term} · due ${formatCurrency(entry.balance)}`,
-                    }))}
-                  />
-                )}
-                {!selectedPendingClasses.length && (
+                {selectedChildPending > 0 ? (
+                  <Text style={styles.paymentHint}>
+                    This child’s total pending balance is {formatCurrency(selectedChildPending)}. Payment is applied to the oldest unpaid fee classes first.
+                  </Text>
+                ) : (
                   <Text style={styles.paymentHint}>This child has no pending fee balance.</Text>
                 )}
               </>
@@ -419,7 +426,7 @@ export default function FeesScreen({ user }) {
             {gateway && !gateway.configured && (
               <Text style={styles.paymentWarning}>Online payments are not configured. Please contact the school accounts office.</Text>
             )}
-            {gateway?.configured && pendingSiblingTotal > 0 && (
+            {gateway?.configured && paymentLimit > 0 && (
               <>
                 <Text style={styles.paymentLabel}>
                   {paymentMode === "equal" ? "Total amount to split (INR)" : "Amount to pay (INR)"}
@@ -428,14 +435,14 @@ export default function FeesScreen({ user }) {
                   value={paymentAmount}
                   onChangeText={setPaymentAmount}
                   keyboardType="decimal-pad"
-                  placeholder={formatCurrency(paymentMode === "equal" ? pendingSiblingTotal : selectedPaymentClass?.balance || 0)}
+                  placeholder={formatCurrency(paymentLimit)}
                   placeholderTextColor={glassColors.inkFaint}
                   style={styles.paymentInput}
                 />
                 <TouchableOpacity
-                  disabled={paymentBusy || (paymentMode === "single" && !selectedPaymentClass)}
+                  disabled={paymentBusy || paymentLimit <= 0}
                   onPress={payOnline}
-                  style={[styles.payButton, (paymentBusy || (paymentMode === "single" && !selectedPaymentClass)) && styles.payButtonDisabled]}
+                  style={[styles.payButton, (paymentBusy || paymentLimit <= 0) && styles.payButtonDisabled]}
                 >
                   {paymentBusy
                     ? <ActivityIndicator size="small" color="#fff" />

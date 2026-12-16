@@ -252,10 +252,6 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
         response.status(403).json({ message: 'Select student profiles linked to your account.' });
         return;
       }
-      if (allocationMode === 'single' && (!String(request.body.className || '').trim() || String(request.body.className).trim().length > 120)) {
-        response.status(400).json({ message: 'Select a valid fee class.' });
-        return;
-      }
       accounts = targetAdmissions.map((admissionNumber) => {
         const found = findStudentRecord(state, admissionNumber);
         if (!found && allocationMode === 'single') {
@@ -279,7 +275,7 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
     }
     const allocations = allocationMode === 'equal'
       ? allocateEqualFamilyPayment(accounts, amountPaise)
-      : allocateSingleChildPayment(accounts[0], String(request.body.className || '').trim(), amountPaise);
+      : allocateSingleChildPayment(accounts[0], amountPaise);
     const allocatedPaise = allocations.reduce((total, allocation) => total + allocation.amountPaise, 0);
     if (allocatedPaise !== amountPaise) {
       throw Object.assign(new Error('The requested payment could not be fully allocated to fee balances.'), { status: 409 });
@@ -291,7 +287,7 @@ router.post('/razorpay/orders', requireRole('student'), async (request, response
     const studentName = familyPayment
       ? 'Sibling family fee payment'
       : primaryAllocation.studentName;
-    const paymentClassName = familyPayment ? 'Sibling family fees' : primaryAllocation.className;
+    const paymentClassName = familyPayment ? 'Sibling family fees' : 'Student fee balance';
 
     const order = await razorpayRequest('/orders', 'POST', {
       amount: amountPaise,

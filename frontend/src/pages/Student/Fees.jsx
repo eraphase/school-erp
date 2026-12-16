@@ -69,7 +69,7 @@ const Fees = ({ session }) => {
   const [gatewayError, setGatewayError] = useState('');
   const [paymentError, setPaymentError] = useState('');
   const [paymentMessage, setPaymentMessage] = useState('');
-  const [paymentAmountByClass, setPaymentAmountByClass] = useState({});
+  const [singlePaymentAmount, setSinglePaymentAmount] = useState(null);
   const [familyPaymentAmount, setFamilyPaymentAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('single');
   const [isPaying, setIsPaying] = useState(false);
@@ -130,6 +130,7 @@ const Fees = ({ session }) => {
     feeRecords.find((entry) => normalizeAdmission(entry.admissionNumber) === ledgerAdmission) || null;
   const selectedPaymentRecord =
     feeRecords.find((entry) => normalizeAdmission(entry.admissionNumber) === selectedPaymentAdmission) || null;
+  const selectedChildPending = Math.max(0, Number(selectedPaymentRecord?.totals?.pending) || 0);
   const siblingPaymentTotal = feeRecords.reduce((total, entry) =>
     total + Math.max(0, Number(entry.totals?.pending) || 0), 0);
 
@@ -204,24 +205,21 @@ const Fees = ({ session }) => {
     }
   };
 
-  const payClassFee = async (entry) => {
-    const amount = Number(paymentAmountByClass[`${selectedPaymentAdmission}:${entry.className}`] ?? entry.pending);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(entry.pending)) {
-      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(entry.pending)} for ${entry.className}.`);
+  const paySelectedChild = async () => {
+    const amount = Number(singlePaymentAmount ?? selectedChildPending);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > selectedChildPending) {
+      setPaymentError(`Enter an amount greater than zero and no more than ${formatCurrency(selectedChildPending)} for this child.`);
+      return;
+    }
+    if (!selectedPaymentRecord) {
+      setPaymentError('Select a child with pending fees before paying.');
       return;
     }
     await startCheckout({
       allocationMode: 'single',
       admissionNumber: selectedPaymentAdmission,
-      className: entry.className,
       amount,
-    }, `School fee · ${selectedPaymentRecord?.name || 'Student'} · ${entry.className}`, () => {
-      setPaymentAmountByClass((current) => {
-        const next = { ...current };
-        delete next[`${selectedPaymentAdmission}:${entry.className}`];
-        return next;
-      });
-    });
+    }, `School fee · ${selectedPaymentRecord.name || 'Student'}`, () => setSinglePaymentAmount(null));
   };
 
   const paySiblingSplit = async () => {
@@ -364,17 +362,23 @@ const Fees = ({ session }) => {
             <div className="mb-4 grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => setPaymentMode('single')}
+                  onClick={() => {
+                    setPaymentMode('single');
+                    setSinglePaymentAmount(null);
+                  }}
                 className={`rounded-xl border p-3 text-left text-xs font-black ${
                   paymentMode === 'single' ? 'border-indigo-500 bg-indigo-50 text-indigo-800' : 'border-slate-200 bg-white text-slate-600'
                 }`}
               >
                 Pay one child
-                <span className="mt-1 block text-[10px] font-semibold">Choose a child, class, and amount.</span>
+                <span className="mt-1 block text-[10px] font-semibold">Choose a child and amount.</span>
               </button>
               <button
                 type="button"
-                onClick={() => setPaymentMode('equal')}
+                  onClick={() => {
+                    setPaymentMode('equal');
+                    setFamilyPaymentAmount('');
+                  }}
                 className={`rounded-xl border p-3 text-left text-xs font-black ${
                   paymentMode === 'equal' ? 'border-indigo-500 bg-indigo-50 text-indigo-800' : 'border-slate-200 bg-white text-slate-600'
                 }`}
@@ -389,7 +393,10 @@ const Fees = ({ session }) => {
               <span>Child whose fees you want to pay</span>
               <select
                 value={selectedPaymentAdmission}
-                onChange={(event) => setSelectedPaymentAdmission(event.target.value)}
+                onChange={(event) => {
+                  setSelectedPaymentAdmission(event.target.value);
+                  setSinglePaymentAmount(null);
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
               >
                 {feeRecords.map((sibling) => (
@@ -443,45 +450,35 @@ const Fees = ({ session }) => {
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
-              {(selectedPaymentRecord?.classLedger || []).filter((entry) => Number(entry.pending) > 0).map((entry) => (
-                <div key={entry.className} className="flex flex-col gap-3 rounded-2xl border border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-black">{entry.className}</p>
-                    <p className="mt-1 text-xs font-semibold text-slate-500">Balance: {formatCurrency(entry.pending)}</p>
-                  </div>
-                  <div className="flex items-end gap-2">
-                    <label className="block space-y-1 text-[10px] font-bold text-slate-500">
-                      <span>Amount (INR)</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max={entry.pending}
-                        step="0.01"
-                        value={paymentAmountByClass[`${selectedPaymentAdmission}:${entry.className}`] ?? entry.pending}
-                        onChange={(event) => setPaymentAmountByClass((current) => ({
-                          ...current,
-                          [`${selectedPaymentAdmission}:${entry.className}`]: event.target.value,
-                        }))}
-                        className="w-36 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold text-slate-900"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={isPaying}
-                      onClick={() => payClassFee(entry)}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 disabled:opacity-50"
-                    >
-                      <CreditCard className="h-4 w-4" />{isPaying ? 'Processing…' : 'Pay now'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {!(selectedPaymentRecord?.classLedger || []).some((entry) => Number(entry.pending) > 0) && (
-                <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
-                  No pending fee class is available for this child.
-                </p>
-              )}
+            <div className="space-y-3 rounded-2xl border border-slate-100 p-4">
+              <p className="text-sm font-black">
+                {selectedPaymentRecord?.name || 'Selected child'} · Total due: {formatCurrency(selectedChildPending)}
+              </p>
+              <p className="text-xs font-semibold text-slate-500">
+                Payment is capped at this child’s total pending balance and applied to the oldest unpaid fee classes first.
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <label className="block space-y-1 text-[10px] font-bold text-slate-500">
+                  <span>Amount (INR), maximum {formatCurrency(selectedChildPending)}</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    max={selectedChildPending}
+                    step="0.01"
+                    value={singlePaymentAmount ?? selectedChildPending}
+                    onChange={(event) => setSinglePaymentAmount(event.target.value)}
+                    className="w-48 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold text-slate-900"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={isPaying || selectedChildPending <= 0}
+                  onClick={paySelectedChild}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <CreditCard className="h-4 w-4" />{isPaying ? 'Processing…' : 'Pay selected child'}
+                </button>
+              </div>
             </div>
           )}
         </section>

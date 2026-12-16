@@ -12,18 +12,23 @@ const account = (admissionNumber, ledger) => ({
 });
 
 test('equal sibling payment splits paise evenly and waterfalls across each child ledger', () => {
-  const allocations = allocateEqualFamilyPayment([
+  const siblings = [
     account('A1', [
       { className: 'Class 1', assigned: 6, paid: 0 },
       { className: 'Class 2', assigned: 10, paid: 0 },
     ]),
     account('A2', [{ className: 'Class 4', assigned: 10, paid: 0 }]),
-  ], 1001);
+  ];
+  const allocations = allocateEqualFamilyPayment(siblings, 1001);
 
   assert.deepEqual(allocations, [
     { admissionNumber: 'A1', studentName: 'Student A1', className: 'Class 1', amountPaise: 501 },
     { admissionNumber: 'A2', studentName: 'Student A2', className: 'Class 4', amountPaise: 500 },
   ]);
+  assert.throws(
+    () => allocateEqualFamilyPayment(siblings, 2601),
+    /total outstanding balance/
+  );
 });
 
 test('equal sibling payment caps a cleared child and redistributes the remainder', () => {
@@ -49,16 +54,21 @@ test('equal sibling payment excludes siblings without fee balances', () => {
   ]);
 });
 
-test('single-child payment is restricted to that child and selected class balance', () => {
+test('single-child payment waterfalls through the child ledger up to total pending balance', () => {
   const allocations = allocateSingleChildPayment(account('A1', [
-    { className: 'Class 1', assigned: 20, paid: 5 },
-  ]), 'class 1', 1500);
+    { className: 'Class 1', assigned: 20, paid: 15 },
+    { className: 'Class 2', assigned: 10, paid: 2 },
+  ]), 1000);
 
   assert.deepEqual(allocations, [
-    { admissionNumber: 'A1', studentName: 'Student A1', className: 'Class 1', amountPaise: 1500 },
+    { admissionNumber: 'A1', studentName: 'Student A1', className: 'Class 1', amountPaise: 500 },
+    { admissionNumber: 'A1', studentName: 'Student A1', className: 'Class 2', amountPaise: 500 },
   ]);
   assert.throws(
-    () => allocateSingleChildPayment(account('A1', [{ className: 'Class 1', assigned: 20, paid: 5 }]), 'Class 1', 1501),
-    /cannot exceed/
+    () => allocateSingleChildPayment(account('A1', [
+      { className: 'Class 1', assigned: 20, paid: 15 },
+      { className: 'Class 2', assigned: 10, paid: 2 },
+    ]), 1301),
+    /total outstanding balance/
   );
 });
