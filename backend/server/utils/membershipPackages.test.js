@@ -76,6 +76,12 @@ test('student finance entitlements expose My Fees only to students', () => {
   assert.ok(studentPages.includes('Fees'));
   assert.ok(!adminPages.includes('Fees'));
 
+  assert.deepEqual(modulePagesByRole({
+    id: 'finance-desk',
+    page_ids: ['Online Fee Payments', 'Fees'],
+    role_page_ids: { student: [] },
+  }).student, []);
+
   assert.equal(findModulePageConflict(
     { student: ['Fees'] },
     [

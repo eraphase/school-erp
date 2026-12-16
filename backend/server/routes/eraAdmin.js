@@ -475,6 +475,12 @@ export const ensureEraAdminSchema = async () => {
            ELSE EXCLUDED.page_ids
          END,
          role_page_ids = CASE
+          WHEN public.era_modules.id = 'finance-desk' THEN jsonb_set(
+            COALESCE(public.era_modules.role_page_ids, '{}'::jsonb),
+            '{student}',
+            '[]'::jsonb,
+            TRUE
+          )
           WHEN public.era_modules.id = 'student-finance' THEN EXCLUDED.role_page_ids
           ELSE public.era_modules.role_page_ids
          END,
