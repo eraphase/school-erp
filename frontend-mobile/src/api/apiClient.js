@@ -120,7 +120,10 @@ export async function apiRequest(endpoint, options = {}) {
     ...(options.headers || {}),
   };
 
-  if (token) {
+  const hasExplicitAuthorization = Object.keys(headers).some(
+    (name) => name.toLowerCase() === "authorization"
+  );
+  if (token && !hasExplicitAuthorization) {
     headers.Authorization = `Bearer ${token}`;
   }
 

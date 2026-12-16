@@ -75,9 +75,12 @@ export const getAuthToken = () => {
 export const withAuthHeaders = (headers = {}) => {
   const token = getAuthToken();
   const academicSessionId = getAcademicSessionForRequest();
+  const hasExplicitAuthorization = Object.keys(headers).some(
+    (name) => name.toLowerCase() === 'authorization'
+  );
   return {
     ...headers,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(!hasExplicitAuthorization && token ? { Authorization: `Bearer ${token}` } : {}),
     ...(academicSessionId
       ? { 'X-era-phase-Academic-Session': academicSessionId }
       : {}),
@@ -100,7 +103,11 @@ api.interceptors.request.use(async (config) => {
     config.headers['X-era-phase-Portal-Page'] = portalPage;
   }
 
-  if (token) {
+  const explicitAuthorization =
+    config.headers?.get?.('Authorization') ||
+    config.headers?.Authorization ||
+    config.headers?.authorization;
+  if (token && !explicitAuthorization) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }

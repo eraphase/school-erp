@@ -32,6 +32,10 @@ import {
   verifyPassword,
 } from '../utils/identity.js';
 import {
+  buildCredentialMessage,
+  getCredentialEmailProblem,
+} from '../utils/credentialEmail.js';
+import {
   DELEGATABLE_ADMIN_MODULES,
   DESIGNATIONS_NAMESPACE,
   PORTAL_ACCESS_NAMESPACE,
@@ -203,11 +207,11 @@ const sendMail = async ({ to, subject, text }) => {
   }
 };
 
-const sendCredentialMail = (mailConfig, user, email) =>
+const sendCredentialMail = (mailConfig, user, email, schoolCode) =>
   sendEmail({
     to: email,
     subject: `Era Phase ERP login credentials - ${user.username}`,
-    text: buildCredentialMessage(user),
+    text: buildCredentialMessage(user, schoolCode),
   }, mailConfig);
 
 const handleMailError = (response, error) => {
@@ -340,28 +344,6 @@ const buildAdminPayload = (body = {}) => {
     initialPassword,
     isActive: body.isActive !== false,
   };
-};
-
-const buildCredentialMessage = (user = {}) => {
-  const linkedStudents = user.profile?.studentProfiles || [];
-  const password = user.profile?.initialPassword || '';
-  return [
-    `Dear ${user.displayName || user.username},`,
-    '',
-    'Your Era Phase ERP login credentials are:',
-    `Username: ${user.username}`,
-    `Password: ${password || 'Please contact the school office to reset your password.'}`,
-    '',
-    linkedStudents.length ? 'Linked student profiles:' : '',
-    ...linkedStudents.map(
-      (student) => `- ${student.displayName} (${student.admissionNumber || student.id}) - ${student.className || 'Class not set'}`
-    ),
-    '',
-    'If you are asked to change this password after login, please set a new private password immediately.',
-    '',
-    'Regards,',
-    'Era Phase ERP Portal',
-  ].filter((line) => line !== '').join('\n');
 };
 
 const toSessionPayload = (user, school, superAdminImpersonation = null) => {
@@ -1921,6 +1903,11 @@ router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireR
     return;
   }
 
+  if (!request.auth.schoolCode) {
+    response.status(500).json({ message: 'School code is unavailable for this login session. Sign in again and retry.' });
+    return;
+  }
+
   const mailConfig = getMailConfig();
   if (!mailConfig.isReady) {
     handleMailError(response, Object.assign(
@@ -1941,6 +1928,7 @@ router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireR
   try {
     for (const user of users) {
       const email = getEmailForUser(user);
+      const password = user.profile?.initialPassword || '';
 
       if (!user.isActive) {
         skipped.push({ username: user.username, reason: 'Account is inactive.' });
@@ -1952,8 +1940,18 @@ router.post('/users/send-credentials-all', ensurePostgres, requireAuth, requireR
         continue;
       }
 
+      const credentialProblem = getCredentialEmailProblem({
+        user,
+        schoolCode: request.auth.schoolCode,
+        passwordMatches: Boolean(password) && verifyPassword(password, user.passwordHash),
+      });
+      if (credentialProblem) {
+        skipped.push({ username: user.username, reason: credentialProblem });
+        continue;
+      }
+
       try {
-        const info = await sendCredentialMail(mailConfig, user, email);
+        const info = await sendCredentialMail(mailConfig, user, email, request.auth.schoolCode);
         const item = { username: user.username, email, messageId: info.messageId || '' };
         sent.push(item);
       } catch (error) {
@@ -2047,10 +2045,21 @@ router.post('/users/:username/send-credentials', ensurePostgres, requireAuth, re
     return;
   }
 
+  const credentialProblem = getCredentialEmailProblem({
+    user,
+    schoolCode: request.auth.schoolCode,
+    passwordMatches: Boolean(user.profile?.initialPassword) &&
+      verifyPassword(user.profile.initialPassword, user.passwordHash),
+  });
+  if (credentialProblem) {
+    response.status(409).json({ message: credentialProblem });
+    return;
+  }
+
   let delivery;
   try {
     const mailConfig = getMailConfig();
-    delivery = await sendCredentialMail(mailConfig, user, email);
+    delivery = await sendCredentialMail(mailConfig, user, email, request.auth.schoolCode);
   } catch (error) {
     handleMailError(response, error);
     return;

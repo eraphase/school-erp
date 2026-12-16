@@ -27,6 +27,7 @@ const ROLE_FILTERS = [
   { value: "admin", label: "Admin" },
   { value: "clerk", label: "Clerk" },
   { value: "teacher", label: "Teacher" },
+  { value: "employee", label: "Employee" },
   { value: "student", label: "Student" },
 ];
 
@@ -137,7 +138,15 @@ export default function UsersManagementScreen() {
         method: "PATCH",
         body: JSON.stringify(edit),
       });
-      setUsers(payload.users || users.map((x) => (x.username === u.username ? { ...x, ...edit } : x)));
+      const nextUsers = payload.users || users.map((x) => (x.username === u.username ? {
+        ...x,
+        ...edit,
+        email: edit.email,
+        mobile: edit.mobile,
+        profile: { ...x.profile, ...edit },
+      } : x));
+      globalThis.__eraPhaseUsersCache = nextUsers;
+      setUsers(nextUsers);
       patch(u.username, { editOpen: false });
       banner.showSuccess(payload?.message || "User updated.");
     } catch (err) {

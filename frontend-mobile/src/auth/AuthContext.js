@@ -354,11 +354,16 @@ export function AuthProvider({ children }) {
   }
 
   async function completePasswordChange({ currentPassword, newPassword, confirmPassword }) {
+    const activeUser = userRef.current;
+    if (!activeUser?.token) {
+      throw new Error("Your login session has expired. Please sign in again.");
+    }
     const result = await apiRequest("/auth/change-password", {
       method: "POST",
+      headers: { Authorization: `Bearer ${activeUser.token}` },
       body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
     });
-    const nextUser = { ...userRef.current, mustChangePassword: false };
+    const nextUser = { ...activeUser, mustChangePassword: false };
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
     setUser(nextUser);
     registerPushToken();

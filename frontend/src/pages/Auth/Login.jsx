@@ -113,7 +113,7 @@ const Login = ({ onLoginSuccess }) => {
     }
 
     if (targetRole.id === 'unknown') {
-      setErrorMessage('Use a valid role ID prefix: ADM-, CLK-, TCH-, STD-, or FAM-.');
+      setErrorMessage('Use a valid role ID prefix: ADM-, CLK-, TCH-, EMP-, STD-, or FAM-.');
       return;
     }
 
@@ -304,11 +304,18 @@ const Login = ({ onLoginSuccess }) => {
       setResetError('New password and confirmation do not match.');
       return;
     }
+    if (!forcedResetModal.session?.token) {
+      setResetError('Your login session has expired. Please sign in again.');
+      return;
+    }
 
     try {
       await apiFetch('/auth/change-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${forcedResetModal.session.token}`,
+        },
         body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       });
 
@@ -900,6 +907,7 @@ const Login = ({ onLoginSuccess }) => {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
                   placeholder="Enter temporary password token"
                   className="w-full text-sm font-mono font-bold p-3 bg-white/60 border border-white/80 rounded-xl outline-none focus:border-indigo-400 focus:bg-white/90 focus:ring-4 focus:ring-indigo-100 transition-all"
                 />
@@ -913,6 +921,7 @@ const Login = ({ onLoginSuccess }) => {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
                   placeholder="Minimum 6 alpha-numeric characters"
                   className="w-full text-sm font-mono font-bold p-3 bg-white/60 border border-white/80 rounded-xl outline-none focus:border-indigo-400 focus:bg-white/90 focus:ring-4 focus:ring-indigo-100 transition-all"
                 />
@@ -926,6 +935,7 @@ const Login = ({ onLoginSuccess }) => {
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
                   placeholder="Re-type new password"
                   className="w-full text-sm font-mono font-bold p-3 bg-white/60 border border-white/80 rounded-xl outline-none focus:border-indigo-400 focus:bg-white/90 focus:ring-4 focus:ring-indigo-100 transition-all"
                 />

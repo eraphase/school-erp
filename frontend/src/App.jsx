@@ -258,7 +258,10 @@ function PasswordChangeGate({ session, onPasswordChanged, onLogout }) {
     try {
       await apiFetch('/auth/change-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
+        },
         body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       });
       onPasswordChanged({ ...session, mustChangePassword: false });

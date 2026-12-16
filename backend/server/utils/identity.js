@@ -345,15 +345,20 @@ export const listIdentityUsers = async () => {
   return users.map((user) => {
     const safeProfile = { ...(user.profile || {}) };
     delete safeProfile.initialPassword;
+    const primaryStudentProfile = Array.isArray(safeProfile.studentProfiles)
+      ? safeProfile.studentProfiles[0]
+      : null;
 
     return {
       username: user.username,
       role: user.role,
       displayName: user.displayName,
       isActive: user.isActive,
-      email: user.profile?.email || user.profile?.studentProfiles?.[0]?.guardianEmail || '',
-      linkedStudents: user.profile?.studentProfiles || [],
-      isSiblingAccount: (user.profile?.studentProfiles || []).length > 1,
+      email: safeProfile.email || primaryStudentProfile?.guardianEmail || '',
+      mobile: safeProfile.mobile || primaryStudentProfile?.guardianPhone || '',
+      designation: safeProfile.designation || '',
+      linkedStudents: safeProfile.studentProfiles || [],
+      isSiblingAccount: (safeProfile.studentProfiles || []).length > 1,
       profile: safeProfile,
     };
   });

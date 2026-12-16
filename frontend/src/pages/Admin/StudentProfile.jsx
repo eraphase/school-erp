@@ -168,6 +168,9 @@ const normalizeProfileFields = (fields = {}) =>
     Object.entries(fields).map(([key, value]) => [key, unwrapProfileValue(value)])
   );
 
+const normalizeAdmissionNumber = (value) =>
+  String(unwrapProfileValue(value) || '').trim().toUpperCase();
+
 const getProfileClassName = (student = {}) =>
   unwrapProfileValue(
     student.className ||
@@ -250,12 +253,16 @@ const StudentProfile = ({ studentContext, onBack }) => {
     localStorage.getItem('mgps_selected_student_profile') ||
     window.location.pathname.split('/').pop() ||
     '';
-  const matchedStudent =
-    studentContext ||
-    studentsDb.find(
-      (student) => student.admissionNumber === studentAdmissionId || student.id === studentAdmissionId
-    ) ||
-    {};
+  const normalizedStudentAdmissionId = normalizeAdmissionNumber(studentAdmissionId);
+  const matchedRosterStudent = (Array.isArray(studentsDb) ? studentsDb : []).find(
+    (student) =>
+      normalizeAdmissionNumber(student.admissionNumber) === normalizedStudentAdmissionId ||
+      normalizeAdmissionNumber(student.id) === normalizedStudentAdmissionId
+  );
+  // Always prefer the live roster record over the navigation snapshot. The
+  // snapshot is useful as fallback, but it stays stale after Personal Matrix
+  // edits while useModuleState has the saved/current record.
+  const matchedStudent = matchedRosterStudent || studentContext || {};
   const admissionNumber =
     matchedStudent.admissionNumber || matchedStudent.id || studentAdmissionId;
   const classHistory = deriveClassHistory(matchedStudent);
@@ -514,8 +521,8 @@ const StudentProfile = ({ studentContext, onBack }) => {
     setStudentsDb((students) =>
       students.map((student) => {
         const isMatch =
-          student.admissionNumber === profileData.admissionNumber ||
-          student.id === profileData.admissionNumber;
+          normalizeAdmissionNumber(student.admissionNumber) === normalizeAdmissionNumber(profileData.admissionNumber) ||
+          normalizeAdmissionNumber(student.id) === normalizeAdmissionNumber(profileData.admissionNumber);
 
         if (!isMatch) return student;
 
@@ -601,8 +608,8 @@ const StudentProfile = ({ studentContext, onBack }) => {
     setStudentsDb((students) =>
       students.map((student) => {
         const isMatch =
-          student.admissionNumber === profileData.admissionNumber ||
-          student.id === profileData.admissionNumber;
+          normalizeAdmissionNumber(student.admissionNumber) === normalizeAdmissionNumber(profileData.admissionNumber) ||
+          normalizeAdmissionNumber(student.id) === normalizeAdmissionNumber(profileData.admissionNumber);
 
         if (!isMatch) return student;
 
