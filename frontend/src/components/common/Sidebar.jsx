@@ -125,7 +125,6 @@ const Sidebar = ({
       'Exam Creation': 'Examination Desk',
       'Report Card Management': 'Examination Desk',
       'Marks Management': 'Examination Desk',
-      'Green Sheet': 'Examination Desk',
       'Teacher Management': 'Faculty Desk',
       'Teacher Assignment': 'Faculty Desk',
       'Employee Management': 'Employee Desk',

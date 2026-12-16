@@ -69,7 +69,7 @@ const ROLE_PERMISSION_KEYS = new Set([
   'Online Fee Payments', 'Payment Transactions', 'Integration Settings',
   'Clerk Desk', 'Clerk Management', 'Documents Management', 'Events', 'Examination Desk', 'Examinations',
   'Gate Pass', 'Enquiry Form',
-  'Exam Creation', 'Green Sheet',
+  'Exam Creation',
   'Report Card Management', 'Marks Management', 'Finance', 'Payroll', 'Timetable',
   'Faculty Desk', 'Teacher Management', 'Teacher Assignment', 'Employee Desk',
   'Employee Management', 'Employee Assignment Management', 'Id Card',

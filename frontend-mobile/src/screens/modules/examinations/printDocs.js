@@ -157,25 +157,14 @@ export function computeReportRows({ student, exams, marks, className }) {
   // Only the marks records for THIS class (defensive against undefined class).
   const classMarks = safeMarks.filter((record) => !cls || record?.className === cls);
 
-  // Discover every subject taught to this student in this class. We derive the
-  // subject set from marks records that contain a row for this student — but
-  // fall back to every subject in the class if none match by student (so an
-  // empty-but-valid report still lists the subjects).
+  // Section-scoped records only apply to students whose rows they contain.
   const subjectSet = new Set();
-  const subjectHasStudent = new Set();
   classMarks.forEach((record) => {
-    if (!record?.subject) return;
+    if (!record?.subject || !(record.rows || []).some((row) => rowBelongsToStudent(row, student))) return;
     subjectSet.add(record.subject);
-    if ((record.rows || []).some((row) => rowBelongsToStudent(row, student))) {
-      subjectHasStudent.add(record.subject);
-    }
   });
 
-  // Prefer subjects that actually have a row for this student; otherwise show
-  // all subjects found for the class.
-  const subjects = (subjectHasStudent.size ? [...subjectHasStudent] : [...subjectSet]).sort(
-    (a, b) => a.localeCompare(b)
-  );
+  const subjects = [...subjectSet].sort((a, b) => a.localeCompare(b));
 
   // Running per-exam totals (across all subjects).
   const perExamTotals = safeExams.map((exam) => ({ examId: exam?.id, max: 0, obt: 0 }));
@@ -187,7 +176,10 @@ export function computeReportRows({ student, exams, marks, className }) {
     const perExam = safeExams.map((exam, examIndex) => {
       // The marks record for this exam + subject (+ class).
       const record = classMarks.find(
-        (item) => item?.examId === exam?.id && item?.subject === subject
+        (item) =>
+          item?.examId === exam?.id &&
+          item?.subject === subject &&
+          (item.rows || []).some((row) => rowBelongsToStudent(row, student))
       );
 
       let max = null;

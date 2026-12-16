@@ -184,7 +184,6 @@ const getPortalPageAccess = (roleAccess, pageName) => {
     'Exam Creation': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
-    'Green Sheet': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',
     'Teacher Assignment': 'Faculty Desk',
     'Employee Management': 'Employee Desk',
@@ -363,26 +362,42 @@ class PortalPageErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error(`[portal-page:${this.props.pageName}]`, error, info.componentStack);
+    console.error(`[portal-page:${this.props.role}/${this.props.pageName}]`, error, info.componentStack);
   }
 
   render() {
     if (this.state.error) {
+      const errorMessage = this.state.error?.message || String(this.state.error);
       return (
         <section role="alert" className="glass-card mx-auto mt-8 max-w-xl rounded-2xl border border-rose-200 p-6">
           <h1 className="text-sm font-black text-rose-800">
             {this.props.pageName} could not be opened.
           </h1>
           <p className="mt-2 text-xs font-semibold text-slate-600">
-            This page encountered an unexpected error. Reload the page and try again.
+            The rest of your portal is still available. You can retry this page or return to your dashboard.
           </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="mt-4 rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white"
-          >
-            Reload page
-          </button>
+          <details className="mt-3 rounded-xl bg-rose-50 p-3 text-xs text-rose-900">
+            <summary className="cursor-pointer font-bold">Error details</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-words font-mono">{errorMessage}</pre>
+          </details>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white"
+            >
+              Try this page again
+            </button>
+            {this.props.onGoToDashboard && (
+              <button
+                type="button"
+                onClick={this.props.onGoToDashboard}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-700"
+              >
+                Go to dashboard
+              </button>
+            )}
+          </div>
         </section>
       );
     }
@@ -679,7 +694,14 @@ function PortalShell({ role, session, onLogout, onStudentChange }) {
         delegatedModules={roleAccess.delegatedModules}
         lockedPageIds={moduleAccess.lockedPageIds}
       >
-        <PortalPageErrorBoundary key={activePage} pageName={activePage}>
+        <PortalPageErrorBoundary
+          key={activePage}
+          pageName={activePage}
+          role={role}
+          onGoToDashboard={activePage === defaultPage
+            ? undefined
+            : () => navigate(`/${role}/${slugify(defaultPage)}`)}
+        >
           <Suspense fallback={<PageLoadingSkeleton label={`Loading ${activePage}`} />}>
             {employeePageContent}
           </Suspense>

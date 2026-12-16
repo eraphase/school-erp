@@ -109,13 +109,13 @@ test('module planning page catalog covers current nested sidebar pages by role',
   const pages = sidebarPagesForRoles(['admin', 'clerk', 'student', 'teacher', 'employee']);
   const expectedPages = {
     admin: [
-      'Role Management Instructions', 'Green Sheet', 'Payroll Dashboard',
+      'Role Management Instructions', 'Payroll Dashboard',
       'Faculty Payroll Management', 'Employee Payroll', 'Student ID Cards',
       'Communication Integrations', 'Transaction History', 'Student Leave Requests',
     ],
-    clerk: ['Subject Management', 'Green Sheet', 'My Salary', 'Application', 'Transportation Desk'],
+    clerk: ['Subject Management', 'Marks Management', 'My Salary', 'Application', 'Transportation Desk'],
     student: ['Fees', 'Examinations', 'Id Card'],
-    teacher: ['Green Sheet', 'My Salary', 'Application', 'Transportation Desk'],
+    teacher: ['Marks Management', 'My Salary', 'Application', 'Transportation Desk'],
     employee: ['Application', 'Student Applications', 'Transportation Desk'],
   };
 
@@ -125,6 +125,9 @@ test('module planning page catalog covers current nested sidebar pages by role',
     }
   }
   assert.ok(!pages.admin.includes('Online Finance Desk'));
+  assert.ok(!pages.admin.includes('Green Sheet'));
+  assert.ok(!pages.clerk.includes('Green Sheet'));
+  assert.ok(!pages.teacher.includes('Green Sheet'));
   assert.ok(!pages.student.includes('Green Sheet'));
   assert.ok(!pages.employee.includes('Student ID Cards'));
   assert.ok(!pages.employee.includes('Employee Assignment Management'));

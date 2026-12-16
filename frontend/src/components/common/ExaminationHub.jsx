@@ -45,8 +45,6 @@ import {
 import BoardExaminationDesk from './BoardExaminationDesk';
 import {
   EXAMINATION_UPDATED_EVENT,
-  MARKS_ADMIN_UNLOCK_HOURS,
-  MARKS_EDIT_LOCK_HOURS,
   PAPER_TYPES,
   addPaperDecision,
   allExamClasses,
@@ -55,7 +53,7 @@ import {
   createExamRecord,
   DEFAULT_GRADE_SCALE,
   decideAdminOnPaper,
-  enableTeacherMarksEdit,
+  createMarksEntryAssignment,
   ensureStudentInRoster,
   fetchExaminationState,
   formatExamDate,
@@ -72,10 +70,8 @@ import {
   getStudentsForClass,
   getSubjectsForClass,
   getTeacherExamAssignments,
-  isMarksRecordLocked,
   isBoardClass,
   isBoardFinalExam,
-  isTeacherMarksEditUnlocked,
   readExaminationState,
   recordReportDelivery,
   roleCanCreatePapers,
@@ -86,6 +82,7 @@ import {
   setBoardClassEnabled,
   submitPaperForApproval,
   updateGradeScale,
+  setMarksAssignmentTeacherEdit,
   upsertMarksRecord,
   upsertScheduleRows,
 } from './examinationStore';
@@ -93,6 +90,7 @@ import { sendGmailMessages } from './gmail';
 import { useMasterData } from './masterData';
 import { API_BASE_URL, getAuthToken } from './api';
 import { getActiveStudentProfile } from './portalProfiles';
+import { getClassSubjectMode } from './academicAssignments';
 
 // Paper content is authored in a contentEditable editor and stored as raw HTML in
 // shared module state, so it must be sanitized before it is rendered back with
@@ -327,6 +325,7 @@ const ExaminationHub = ({ role = 'admin', session, activePage = 'Examinations', 
         papers: [],
         schedules: [],
         marks: [],
+        markEntryAssignments: [],
         deliveries: [],
         boardClasses: [],
         boardResults: [],
@@ -1816,38 +1815,132 @@ const ReportCardManagementSection = ({ state, role, onRefresh, schoolInfo }) => 
 };
 
 const MarksManagementSection = ({ state, actor, role, session, onRefresh, schoolInfo }) => {
-  const teacherAssignments = useMemo(() => getTeacherExamAssignments(session), [session]);
-  const [examId, setExamId] = useState(state.exams[0]?.id || '');
-  const [className, setClassName] = useState(
-    role === 'teacher' ? teacherAssignments[0]?.className || 'Class 9' : 'Class 9'
+  const masterData = useMasterData();
+  const isManager = role === 'admin' || role === 'clerk';
+  const teacherUsername = String(session?.username || '').trim().toUpperCase();
+  const teacherAssignments = useMemo(
+    () => (state.markEntryAssignments || []).filter(
+      (item) => String(item.teacherUsername || '').trim().toUpperCase() === teacherUsername
+    ),
+    [state.markEntryAssignments, teacherUsername]
   );
-  const availableSubjects = useMemo(() => {
-    if (role !== 'teacher') return getSubjectsForClass(className);
-    const teacherSubjects = teacherAssignments.filter((item) => item.className === className);
-    return teacherSubjects.length ? teacherSubjects : getSubjectsForClass(className).slice(0, 1);
-  }, [className, role, teacherAssignments]);
-  const [subject, setSubject] = useState(availableSubjects[0]?.subject || 'English');
+  const [examId, setExamId] = useState(state.exams[0]?.id || '');
+  const [className, setClassName] = useState(masterData.classNames[0] || '');
+  const [section, setSection] = useState('All');
+  const [subject, setSubject] = useState('');
+  const [assignmentTeacher, setAssignmentTeacher] = useState('');
   const [maxMarks, setMaxMarks] = useState(100);
   const [rows, setRows] = useState([]);
+  const [isSavingAssignment, setIsSavingAssignment] = useState(false);
+  const [isUpdatingTeacherAccess, setIsUpdatingTeacherAccess] = useState(false);
   const [isSendingReports, setIsSendingReports] = useState(false);
   const [reportScope, setReportScope] = useState('selected');
 
+  const sectionRequired = getClassSubjectMode(masterData.classSubjects, className) === 'bySection';
+  const sections = useMemo(
+    () => masterData.sectionsByClass[className] || [],
+    [className, masterData.sectionsByClass]
+  );
+  const availableSubjects = useMemo(() => {
+    if (role === 'teacher') {
+      return [...new Set(teacherAssignments
+        .filter((item) =>
+          item.examId === examId &&
+          item.className === className &&
+          (item.section || 'All') === section
+        )
+        .map((item) => item.subject))].map((name) => ({ subject: name }));
+    }
+    if (!className || (sectionRequired && section === 'All')) return [];
+    const selectedSectionId = sections.find((item) => item.name === section)?.id || '';
+    return [...new Set((masterData.classSubjects || [])
+      .filter((mapping) => {
+        if (mapping.className !== className) return false;
+        const mappingSectionName = String(mapping.sectionName || '');
+        const mappingSectionId = String(mapping.sectionId || '');
+        const isSectionScoped = Boolean(mappingSectionName || mappingSectionId);
+        if (!sectionRequired) return !isSectionScoped;
+        return mappingSectionName
+          ? mappingSectionName === section
+          : Boolean(selectedSectionId) && mappingSectionId === selectedSectionId;
+      })
+      .flatMap((mapping) => Array.isArray(mapping.subjects) ? mapping.subjects : [])
+      .filter(Boolean))].map((name) => ({ subject: name }));
+  }, [className, examId, masterData.classSubjects, role, section, sectionRequired, sections, teacherAssignments]);
+  const teacherOptions = useMemo(() => (masterData.teachers || [])
+    .flatMap((teacher) =>
+      (teacher.classAssignments || [])
+        .filter((assignment) => {
+          if (assignment.className !== className || assignment.subject !== subject) return false;
+          const assignmentSectionName = String(assignment.sectionName || '');
+          const assignmentSectionId = String(assignment.sectionId || '');
+          const selectedSectionId = sections.find((item) => item.name === section)?.id || '';
+          if (section === 'All') return !assignmentSectionName && !assignmentSectionId;
+          return (!assignmentSectionName && !assignmentSectionId) ||
+            assignmentSectionName === section ||
+            (Boolean(selectedSectionId) && assignmentSectionId === selectedSectionId);
+        })
+        .map(() => ({
+          username: teacher.id || teacher.username || teacher.empId || '',
+          name: teacher.name || teacher.displayName || '',
+        }))
+    )
+    .filter((item, index, list) =>
+      item.username && list.findIndex((other) => other.username === item.username) === index
+    ), [className, masterData.teachers, section, sections, subject]);
+  useEffect(() => {
+    if (!teacherOptions.some((item) => item.username === assignmentTeacher)) {
+      setAssignmentTeacher(teacherOptions[0]?.username || '');
+    }
+  }, [assignmentTeacher, teacherOptions]);
+  const selectableExams = role === 'teacher'
+    ? state.exams.filter((exam) => teacherAssignments.some((item) => item.examId === exam.id))
+    : state.exams;
+  const selectableClasses = role === 'teacher'
+    ? [...new Set(teacherAssignments.map((item) => item.className))]
+    : [...new Set([...allExamClasses, ...masterData.classNames])];
   const selectedExam = state.exams.find((exam) => exam.id === examId) || state.exams[0];
   const boardFinalSelected = isBoardFinalExam(state, selectedExam, className);
   const selectedRecord = state.marks.find(
-    (record) => record.examId === examId && record.className === className && record.subject === subject
+    (record) =>
+      record.examId === examId &&
+      record.className === className &&
+      (record.section || 'All') === section &&
+      record.subject === subject
   );
-  const [currentTime, setCurrentTime] = useState(0);
+  const selectedAssignment = (state.markEntryAssignments || []).find(
+    (assignment) =>
+      assignment.examId === examId &&
+      assignment.className === className &&
+      (assignment.section || 'All') === section &&
+      assignment.subject === subject
+  );
+  const isLocked = role === 'teacher' && selectedAssignment?.teacherEditEnabled !== true;
+
   useEffect(() => {
-    setCurrentTime(Date.now());
-  }, [selectedRecord?.teacherEditUnlockedUntil, selectedRecord?.submittedAt]);
-  const isLocked = isMarksRecordLocked(selectedRecord, role, currentTime);
-  const teacherEditUnlocked =
-    selectedRecord?.teacherEditUnlockedUntil && isTeacherMarksEditUnlocked(selectedRecord, currentTime);
-  const selectableClasses =
-    role === 'teacher'
-      ? Array.from(new Set(teacherAssignments.map((item) => item.className)))
-      : allExamClasses;
+    if (role !== 'teacher' || !teacherAssignments.length) return;
+    const currentAssignment = teacherAssignments.find((item) =>
+      item.examId === examId &&
+      item.className === className &&
+      (item.section || 'All') === section &&
+      item.subject === subject
+    );
+    if (currentAssignment) return;
+    const nextAssignment = teacherAssignments.find((item) => item.examId === examId) || teacherAssignments[0];
+    setExamId(nextAssignment.examId);
+    setClassName(nextAssignment.className);
+    setSection(nextAssignment.section || 'All');
+    setSubject(nextAssignment.subject);
+  }, [className, examId, role, section, subject, teacherAssignments]);
+
+  useEffect(() => {
+    if (role === 'teacher') return;
+    if (sectionRequired && section === 'All' && sections.length) {
+      setSection(sections[0].name);
+    } else if (!sectionRequired && section !== 'All' && !sections.some((item) => item.name === section)) {
+      setSection('All');
+    }
+  }, [role, section, sectionRequired, sections]);
 
   useEffect(() => {
     if (!availableSubjects.some((item) => item.subject === subject)) {
@@ -1856,9 +1949,15 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
   }, [availableSubjects, subject]);
 
   useEffect(() => {
-    const roster = getStudentsForClass(className, subject);
+    const roster = getStudentsForClass(className, subject).filter(
+      (student) => section === 'All' || (student.section || 'A') === section
+    );
     const record = state.marks.find(
-      (item) => item.examId === examId && item.className === className && item.subject === subject
+      (item) =>
+        item.examId === examId &&
+        item.className === className &&
+        (item.section || 'All') === section &&
+        item.subject === subject
     );
     setMaxMarks(record?.maxMarks || 100);
     setRows(
@@ -1876,7 +1975,7 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
         };
       })
     );
-  }, [className, examId, state.marks, subject]);
+  }, [className, examId, section, state.marks, subject]);
 
   const updateRow = (studentId, field, value) => {
     setRows((currentRows) =>
@@ -1884,14 +1983,14 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
     );
   };
 
-  const saveMarks = () => {
+  const saveMarks = (status = 'submitted') => {
     if (!roleCanEnterMarks(role)) return;
     if (boardFinalSelected) {
       alert('Final internal marks are disabled for board exam classes. Upload the final PDF result in Report Card Management.');
       return;
     }
     if (isLocked) {
-      alert('24 hours have passed. This marks list is locked for teacher editing.');
+      alert('Teacher editing is locked. Ask an admin or clerk to enable editing.');
       return;
     }
     const parsedMaxMarks = Number(maxMarks);
@@ -1913,21 +2012,51 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
       {
         examId,
         className,
+        section,
         subject,
         maxMarks: parsedMaxMarks,
+        status,
         rows,
       },
       actor
     );
     onRefresh(nextState);
-    alert('Marks saved successfully.');
+    alert(status === 'submitted' ? 'Marks submitted and locked.' : 'Marks saved as a draft.');
   };
 
-  const enableTeacherEdit = () => {
-    if (role !== 'admin' || !selectedRecord) return;
-    const nextState = enableTeacherMarksEdit(selectedRecord.id, actor);
-    onRefresh(nextState);
-    alert(`Teacher editing enabled for the next ${MARKS_ADMIN_UNLOCK_HOURS} hours.`);
+  const assignTeacher = async () => {
+    setIsSavingAssignment(true);
+    try {
+      const result = await createMarksEntryAssignment({
+        examId,
+        className,
+        section,
+        subject,
+        teacherUsername: assignmentTeacher,
+      });
+      onRefresh(result.state);
+      alert('Marks entry assigned to the teacher.');
+    } catch (error) {
+      alert(error.message || 'Could not assign marks entry.');
+    } finally {
+      setIsSavingAssignment(false);
+    }
+  };
+
+  const toggleTeacherEdit = async () => {
+    if (!selectedAssignment) return;
+    setIsUpdatingTeacherAccess(true);
+    try {
+      const result = await setMarksAssignmentTeacherEdit(
+        selectedAssignment.id,
+        !selectedAssignment.teacherEditEnabled
+      );
+      onRefresh(result.state);
+    } catch (error) {
+      alert(error.message || 'Could not update teacher editing access.');
+    } finally {
+      setIsUpdatingTeacherAccess(false);
+    }
   };
 
   const printReports = () => {
@@ -2017,13 +2146,24 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
     }
   };
 
+  if (role === 'teacher' && !teacherAssignments.length) {
+    return (
+      <section role="status" className="glass-card rounded-3xl border border-amber-200 p-6">
+        <h2 className="text-sm font-black text-slate-900">No marks entry assigned</h2>
+        <p className="mt-2 text-xs font-semibold text-slate-600">
+          Ask an admin or clerk to assign an examination, class, section, and subject to you.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-6">
       <div className="glass-card rounded-3xl p-5 shadow-sm">
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 text-xs font-bold">
+        <div className="grid grid-cols-1 lg:grid-cols-6 gap-4 text-xs font-bold">
           <Field label="Examination">
             <select value={examId} onChange={(event) => setExamId(event.target.value)} className="input-shell">
-              {state.exams.map((exam) => (
+              {selectableExams.map((exam) => (
                 <option key={exam.id} value={exam.id}>
                   {getExamLabel(exam)}
                 </option>
@@ -2036,6 +2176,18 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
                 <option key={item} value={item}>
                   {item}
                 </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Section">
+            <select
+              value={section}
+              onChange={(event) => setSection(event.target.value)}
+              className="input-shell"
+            >
+              {!sectionRequired && <option value="All">All sections</option>}
+              {sections.map((item) => (
+                <option key={item.id || item.name} value={item.name}>Section {item.name}</option>
               ))}
             </select>
           </Field>
@@ -2057,19 +2209,87 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
             />
           </Field>
           <div className="flex items-end">
-            <button
-              type="button"
-              onClick={saveMarks}
-              disabled={isLocked || boardFinalSelected}
-              className={classNames(
-                'w-full rounded-full px-4 py-3 text-xs font-black flex items-center justify-center gap-2',
-                isLocked || boardFinalSelected ? 'bg-white/50 text-slate-400 cursor-not-allowed' : 'btn-primary'
-              )}
-            >
-              <Save className="w-4 h-4" /> Save Marks
-            </button>
+            {role === 'teacher' ? (
+              <div className="flex w-full gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveMarks('draft')}
+                  disabled={isLocked || boardFinalSelected}
+                  className={classNames(
+                    'flex-1 rounded-full px-3 py-3 text-xs font-black',
+                    isLocked || boardFinalSelected ? 'bg-white/50 text-slate-400 cursor-not-allowed' : 'btn-primary'
+                  )}
+                >
+                  Save Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveMarks('submitted')}
+                  disabled={isLocked || boardFinalSelected}
+                  className={classNames(
+                    'flex-1 rounded-full px-3 py-3 text-xs font-black',
+                    isLocked || boardFinalSelected ? 'bg-white/50 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 text-white'
+                  )}
+                >
+                  Submit & Lock
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => saveMarks('submitted')}
+                disabled={boardFinalSelected}
+                className={classNames(
+                  'w-full rounded-full px-4 py-3 text-xs font-black flex items-center justify-center gap-2',
+                  boardFinalSelected ? 'bg-white/50 text-slate-400 cursor-not-allowed' : 'btn-primary'
+                )}
+              >
+                <Save className="w-4 h-4" /> Save Marks
+              </button>
+            )}
           </div>
         </div>
+
+        {isManager && (
+          <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+              <Field label="Assigned Teacher">
+                <select
+                  value={assignmentTeacher}
+                  onChange={(event) => setAssignmentTeacher(event.target.value)}
+                  disabled={!teacherOptions.length}
+                  className="input-shell"
+                >
+                  <option value="">Select assigned teacher</option>
+                  {teacherOptions.map((item) => (
+                    <option key={item.username} value={item.username}>{item.name || item.username}</option>
+                  ))}
+                </select>
+              </Field>
+              <button
+                type="button"
+                onClick={assignTeacher}
+                disabled={
+                  isSavingAssignment ||
+                  !examId ||
+                  !className ||
+                  !section ||
+                  !subject ||
+                  !assignmentTeacher ||
+                  (sectionRequired && section === 'All')
+                }
+                className="rounded-full bg-indigo-600 px-5 py-3 text-xs font-black text-white disabled:opacity-50"
+              >
+                {isSavingAssignment ? 'Assigning...' : 'Assign & Enable Teacher Entry'}
+              </button>
+            </div>
+            {!teacherOptions.length && (
+              <p className="mt-2 text-xs font-semibold text-slate-500">
+                No teacher is assigned to this subject and section.
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-bold text-slate-400">
           {selectedRecord ? (
@@ -2079,14 +2299,19 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
           ) : (
             <span className="rounded-full bg-white/60 border border-slate-100/80 px-3 py-1">No marks submitted yet</span>
           )}
-          {isLocked && (
-            <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1">
-              Teacher edit window closed after {MARKS_EDIT_LOCK_HOURS} hours
+          {selectedRecord?.status && (
+            <span className="rounded-full bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1">
+              {selectedRecord.status === 'submitted' ? 'Submitted' : 'Draft'}
             </span>
           )}
-          {teacherEditUnlocked && (
+          {role === 'teacher' && isLocked && (
+            <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1">
+              Submitted marks are locked. Ask an admin or clerk to enable teacher editing.
+            </span>
+          )}
+          {role === 'teacher' && selectedAssignment?.teacherEditEnabled && (
             <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1">
-              Teacher editing enabled until {formatExamDateTime(selectedRecord.teacherEditUnlockedUntil)}
+              Teacher editing is enabled for this assignment.
             </span>
           )}
           {boardFinalSelected && (
@@ -2104,18 +2329,20 @@ const MarksManagementSection = ({ state, actor, role, session, onRefresh, school
               <BarChart3 className="w-4 h-4 text-[#8b5cf6]" /> Marks Entry
             </h3>
             <p className="text-xs font-bold text-slate-400 mt-1">
-              Teachers can edit for {MARKS_EDIT_LOCK_HOURS} hours after first save. Admin can reopen a locked marks list.
+              Teachers can edit only assigned marks lists. Submitting locks the list until an admin or clerk re-enables editing.
             </p>
           </div>
-          {role === 'admin' && (
+          {isManager && (
             <div className="flex flex-wrap gap-2">
-              {selectedRecord && (
+              {selectedAssignment && (
                 <button
                   type="button"
-                  onClick={enableTeacherEdit}
-                  className="rounded-full bg-violet-50 text-violet-700 border border-violet-200 px-4 py-2 text-xs font-black flex items-center gap-2"
+                  onClick={toggleTeacherEdit}
+                  disabled={isUpdatingTeacherAccess}
+                  className="rounded-full bg-violet-50 text-violet-700 border border-violet-200 px-4 py-2 text-xs font-black flex items-center gap-2 disabled:opacity-60"
                 >
-                  <Edit3 className="w-4 h-4" /> Enable Teacher Edit
+                  <Edit3 className="w-4 h-4" />
+                  {selectedAssignment.teacherEditEnabled ? 'Disable Teacher Edit' : 'Enable Teacher Edit'}
                 </button>
               )}
               <button

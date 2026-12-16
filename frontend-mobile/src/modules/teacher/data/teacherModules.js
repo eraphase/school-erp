@@ -11,7 +11,6 @@ export const teacherModules = [
     color: "#3B82F6",
     subItems: [
       { title: "Marks Management", icon: "bar-chart-outline" },
-      { title: "Green Sheet", icon: "clipboard-outline" }
     ]
   },
   { title: "Id Card", icon: "card-outline", color: "#06B6D4" },

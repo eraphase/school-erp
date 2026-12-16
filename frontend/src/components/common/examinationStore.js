@@ -17,8 +17,6 @@ export const DEFAULT_GRADE_SCALE = [
 ];
 
 const nowIso = () => new Date().toISOString();
-export const MARKS_EDIT_LOCK_HOURS = 24;
-export const MARKS_ADMIN_UNLOCK_HOURS = 24;
 
 export const teacherDirectory = {};
 
@@ -179,7 +177,7 @@ const EMPTY_EXAMINATION_STATE = {
   papers: [],
   schedules: [],
   marks: [],
-  greenSheets: [],
+  markEntryAssignments: [],
   deliveries: [],
   boardClasses: [],
   boardResults: [],
@@ -199,7 +197,7 @@ const normalizeExaminationState = (state = {}) => ({
   papers: Array.isArray(state.papers) ? state.papers : [],
   schedules: Array.isArray(state.schedules) ? state.schedules : [],
   marks: Array.isArray(state.marks) ? state.marks : [],
-  greenSheets: Array.isArray(state.greenSheets) ? state.greenSheets : [],
+  markEntryAssignments: Array.isArray(state.markEntryAssignments) ? state.markEntryAssignments : [],
   deliveries: Array.isArray(state.deliveries) ? state.deliveries : [],
   boardClasses: Array.isArray(state.boardClasses) ? state.boardClasses : [],
   boardResults: Array.isArray(state.boardResults) ? state.boardResults : [],
@@ -224,6 +222,31 @@ const persistExaminationState = async (state) => {
 
   return normalizeExaminationState(await response.json());
 };
+
+const persistMarksWorkflowAction = async (path, method, payload) => {
+  const response = await authFetch(`${API_BASE_URL}/examinations/${path}`, {
+    method,
+    headers: withAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result.message || 'Marks workflow update could not be saved.');
+  }
+  examinationStateCache = normalizeExaminationState(result.state);
+  broadcastExaminationUpdate();
+  return result;
+};
+
+export const createMarksEntryAssignment = (payload) =>
+  persistMarksWorkflowAction('marks/assignments', 'POST', payload);
+
+export const setMarksAssignmentTeacherEdit = (assignmentId, enabled) =>
+  persistMarksWorkflowAction(
+    `marks/assignments/${encodeURIComponent(assignmentId)}`,
+    'PATCH',
+    { teacherEditEnabled: enabled }
+  );
 
 export const readExaminationState = () => examinationStateCache;
 
@@ -603,6 +626,7 @@ export const upsertMarksRecord = (payload, actor) =>
       (record) =>
         record.examId === payload.examId &&
         record.className === payload.className &&
+        (record.section || 'All') === (payload.section || 'All') &&
         record.subject === payload.subject
     );
 
@@ -610,20 +634,34 @@ export const upsertMarksRecord = (payload, actor) =>
       id: existingRecord?.id || `MARK-${Date.now()}`,
       examId: payload.examId,
       className: payload.className,
+      section: payload.section || 'All',
       subject: payload.subject,
       maxMarks: Number(payload.maxMarks) || 100,
       enteredByRole: actor.role,
       enteredByName: actor.name,
-      submittedAt: existingRecord?.submittedAt || nowIso(),
+      teacherUsername: actor.role === 'teacher' ? actor.username : existingRecord?.teacherUsername || '',
+      status: payload.status || existingRecord?.status || 'draft',
+      submittedAt: payload.status === 'submitted'
+        ? existingRecord?.submittedAt || nowIso()
+        : existingRecord?.submittedAt || '',
       updatedAt: nowIso(),
-      teacherEditUnlockedUntil: existingRecord?.teacherEditUnlockedUntil || '',
-      teacherEditUnlockedByName: existingRecord?.teacherEditUnlockedByName || '',
-      teacherEditUnlockedAt: existingRecord?.teacherEditUnlockedAt || '',
       rows: payload.rows,
     };
 
+    const markEntryAssignments = actor.role === 'teacher' && nextRecord.status === 'submitted'
+      ? state.markEntryAssignments.map((assignment) =>
+          assignment.examId === payload.examId &&
+          assignment.className === payload.className &&
+          (assignment.section || 'All') === (payload.section || 'All') &&
+          assignment.subject === payload.subject
+            ? { ...assignment, teacherEditEnabled: false, updatedAt: nowIso() }
+            : assignment
+        )
+      : state.markEntryAssignments;
+
     return {
       ...state,
+      markEntryAssignments,
       marks: existingRecord
         ? state.marks.map((record) => (record.id === existingRecord.id ? nextRecord : record))
         : [nextRecord, ...state.marks],
@@ -647,39 +685,6 @@ export const recordReportDelivery = ({ examId, className, channel, actor }) =>
     ],
   }));
 
-export const enableTeacherMarksEdit = (recordId, actor) =>
-  updateExaminationState((state) => ({
-    ...state,
-    marks: state.marks.map((record) =>
-      record.id === recordId
-        ? {
-            ...record,
-            teacherEditUnlockedUntil: new Date(
-              Date.now() + MARKS_ADMIN_UNLOCK_HOURS * 60 * 60 * 1000
-            ).toISOString(),
-            teacherEditUnlockedByName: actor.name,
-            teacherEditUnlockedAt: nowIso(),
-            updatedAt: nowIso(),
-          }
-        : record
-    ),
-  }));
-
-export const isMarksRecordLocked = (record, role, now = Date.now()) => {
-  if (!record?.submittedAt || role === 'admin' || role === 'clerk') return false;
-  if (isTeacherMarksEditUnlocked(record, now)) return false;
-
-  const submittedAt = new Date(record.submittedAt).getTime();
-  const hoursPassed = (now - submittedAt) / (1000 * 60 * 60);
-  return hoursPassed >= MARKS_EDIT_LOCK_HOURS;
-};
-
-export const isTeacherMarksEditUnlocked = (record, now = Date.now()) => {
-  if (!record?.teacherEditUnlockedUntil) return false;
-  const unlockedUntil = new Date(record.teacherEditUnlockedUntil).getTime();
-  return Number.isFinite(unlockedUntil) && now < unlockedUntil;
-};
-
 export const calculateGrade = (marks, maxMarks = 100, gradeScale = DEFAULT_GRADE_SCALE) => {
   const percentage = maxMarks ? (Number(marks) / Number(maxMarks)) * 100 : 0;
   const scale = Array.isArray(gradeScale) && gradeScale.length
@@ -700,7 +705,10 @@ export const getFocusRemark = (marks, maxMarks = 100) => {
 export const getReportRowsForStudent = (state, student, examId, gradeScale = state.gradeScale) => {
   const className = student?.reportClassName || student?.className || '';
   const records = state.marks.filter(
-    (record) => record.examId === examId && record.className === className
+    (record) =>
+      record.examId === examId &&
+      record.className === className &&
+      record.rows?.some((row) => marksRowBelongsToStudent(row, student))
   );
 
   return records.map((record) => {

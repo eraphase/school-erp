@@ -125,12 +125,10 @@ export function computeReportRows({ student, exams, marks, className, examId, gr
       (!examId || String(record?.examId) === String(examId))
   );
 
-  // Discover every subject taught to this student in this class. We derive the
-  // subject set from all records for the selected exam so every student in the
-  // class is scored against the same subject maximums.
+  // Section-scoped records only apply to students whose rows they contain.
   const subjectSet = new Set();
   classMarks.forEach((record) => {
-    if (!record?.subject) return;
+    if (!record?.subject || !(record.rows || []).some((row) => rowBelongsToStudent(row, student))) return;
     subjectSet.add(record.subject);
   });
 
@@ -146,7 +144,10 @@ export function computeReportRows({ student, exams, marks, className, examId, gr
     const perExam = selectedExams.map((exam, examIndex) => {
       // The marks record for this exam + subject (+ class).
       const record = classMarks.find(
-        (item) => item?.examId === exam?.id && item?.subject === subject
+        (item) =>
+          item?.examId === exam?.id &&
+          item?.subject === subject &&
+          (item.rows || []).some((row) => rowBelongsToStudent(row, student))
       );
 
       let max = null;

@@ -271,7 +271,6 @@ const getPermissionPagesForRequest = (request) => {
   if (area === 'examinations') {
     if (request.auth?.role === 'student') return ['Examinations'];
     const subPath = segments.join('/');
-    if (/^green-sheets/.test(subPath)) return ['Green Sheet'];
     if (/^board-/.test(subPath)) return [];
     if (subPath === 'state' || !subPath) {
       return [
@@ -375,7 +374,6 @@ export const getEffectivePermission = (permissions = {}, page) => {
     'Exam Creation': 'Examination Desk',
     'Report Card Management': 'Examination Desk',
     'Marks Management': 'Examination Desk',
-    'Green Sheet': 'Examination Desk',
     'Teacher Management': 'Faculty Desk',
     'Teacher Assignment': 'Faculty Desk',
     'Employee Management': 'Employee Desk',

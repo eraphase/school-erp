@@ -232,7 +232,7 @@ test('delegated Admin module requests resolve to their own permission page', () 
 
   assert.equal(requestedPage('/academic-calendar/events', 'Academic Calender'), 'Academic Calender');
   assert.equal(requestedPage('/events', 'Events'), 'Events');
-  assert.equal(requestedPage('/examinations/green-sheets/release', 'Green Sheet'), 'Green Sheet');
+  assert.equal(requestedPage('/examinations/marks/assignments', 'Marks Management'), 'Marks Management');
   assert.equal(requestedPage('/meetings', 'Meetings'), 'Meetings');
   assert.equal(requestedPage('/notices', 'Notices'), 'Notices');
   assert.equal(requestedPage('/timetable', 'Timetable'), 'Timetable');

@@ -1,4 +1,4 @@
-import { createElement, lazy } from 'react';
+import { createElement, lazy, useState } from 'react';
 
 const pageLoaders = import.meta.glob('../**/*.jsx');
 
@@ -11,7 +11,13 @@ const resolvePageLoader = (path) => {
   return loader;
 };
 
-const lazyPage = (path) => lazy(resolvePageLoader(path));
+const lazyPage = (path) => {
+  const loader = resolvePageLoader(path);
+  return function LazyRoutePage(props) {
+    const [Page] = useState(() => lazy(loader));
+    return createElement(Page, props);
+  };
+};
 const ApplicationInboxPage = lazyPage('../modules/applications/admin/ApplicationInboxPage');
 const StudentApplicationPage = lazyPage('../modules/applications/student/StudentApplicationPage');
 const TeacherApplicationPage = lazyPage('../modules/applications/teacher/TeacherApplicationPage');
@@ -65,7 +71,6 @@ const EmployeeIdCardPage = lazyPage('../modules/idCard/employee/EmployeeIdCardPa
 const AdminIdCardRolePage = (role) => () =>
   createElement(IdCardWorkspacePage, { initialRole: role, fixedRole: role });
 const StudentCertificatePage = lazyPage('../pages/common/StudentCertificate');
-const GreenSheetPage = lazyPage('../pages/common/GreenSheet');
 const TransferCertificatePage = () =>
   createElement(StudentCertificatePage, { type: 'transfer' });
 const StudyCertificatePage = () =>
@@ -130,7 +135,6 @@ export const portalRoutes = {
       'Exam Creation': lazyPage('../pages/Admin/Examinations'),
       'Report Card Management': lazyPage('../pages/Admin/Examinations'),
       'Marks Management': lazyPage('../pages/Admin/Examinations'),
-      'Green Sheet': GreenSheetPage,
       'Finance Dashboard': FinancePayrollPage('dashboard'),
       'Manual Finance': lazyPage('../pages/Admin/Finance'),
       'Online Finance Desk': FinancePayrollPage('online'),
@@ -214,7 +218,6 @@ export const portalRoutes = {
       Examinations: lazyPage('../pages/Clerk/Examinations'),
       'Exam Creation': lazyPage('../pages/Clerk/Examinations'),
       'Marks Management': lazyPage('../pages/Clerk/Examinations'),
-      'Green Sheet': GreenSheetPage,
       'Id Card': ClerkIdCardPage,
       'Transfer Certificate': TransferCertificatePage,
       'Study Certificate': StudyCertificatePage,
@@ -277,7 +280,6 @@ export const portalRoutes = {
       Events: lazyPage('../pages/Teacher/Events'),
       Examinations: lazyPage('../pages/Teacher/Examinations'),
       'Marks Management': lazyPage('../pages/Teacher/Examinations'),
-      'Green Sheet': GreenSheetPage,
       'Id Card': TeacherIdCardPage,
       'Leave Requests': TeacherLeaveRequestsPage,
       Meetings: lazyPage('../pages/Teacher/Meetings'),

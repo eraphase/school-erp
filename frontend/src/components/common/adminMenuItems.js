@@ -217,7 +217,6 @@ const allAdminMenuItems = [
       { name: 'Exam Creation', icon: Plus },
       { name: 'Report Card Management', icon: FileText },
       { name: 'Marks Management', icon: BarChart3 },
-      { name: 'Green Sheet', icon: ClipboardCheck },
     ],
   },
   {

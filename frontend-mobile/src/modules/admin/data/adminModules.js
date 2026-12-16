@@ -40,7 +40,6 @@ export const adminModules = [
       { title: "Exam Creation", icon: "create-outline" },
       { title: "Report Card Management...", icon: "ribbon-outline" },
       { title: "Marks Management", icon: "bar-chart-outline" },
-      { title: "Green Sheet", icon: "clipboard-outline" }
     ]
   },
   { title: "AI Assistant", icon: "sparkles-outline", color: "#2563EB" },

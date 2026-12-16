@@ -18,7 +18,6 @@ import TimetableEditorScreen from "./timetable/TimetableEditorScreen";
 import FinanceScreen from "./finance/FinanceScreen";
 import PayrollScreen from "./payroll/PayrollScreen";
 import ExaminationManageScreen from "./examinations/ExaminationManageScreen";
-import GreenSheetScreen from "./examinations/GreenSheetScreen";
 import VaultScreen from "./vault/VaultScreen";
 import AiAssistantScreen from "./assistant/AiAssistantScreen";
 import AdminProfileScreen from "./profile/AdminProfileScreen";
@@ -55,7 +54,6 @@ export const moduleScreens = {
   "My Salary": PayrollScreen,
   "Exam Creation": ExaminationManageScreen,
   "Marks Management": ExaminationManageScreen,
-  "Green Sheet": GreenSheetScreen,
   Vault: VaultScreen,
   "Admin Profile": AdminProfileScreen,
   "AI Assistant": AiAssistantScreen,
