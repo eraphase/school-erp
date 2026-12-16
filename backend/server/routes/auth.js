@@ -9,7 +9,7 @@ import { getControlPostgresPool, getPostgresPool, isPostgresConnected, runWithPo
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import { createAuthToken } from '../utils/authToken.js';
 import { withSchoolCode, withSchoolId } from '../utils/tenantContext.js';
-import { disconnectUserSockets } from '../realtime.js';
+import { disconnectUserSockets, emitRealtimeEvent } from '../realtime.js';
 import { desktopLicenseManager } from '../utils/desktopLicense.js';
 import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 import { resolveAcademicSession } from '../utils/academicSessionContext.js';
@@ -45,6 +45,7 @@ import {
 } from '../utils/rolePermissions.js';
 
 const router = express.Router();
+const IDENTITY_USERS_UPDATED_EVENT = 'era-phase-auth-users-updated';
 const schoolCodePattern = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
 const normalizeSchoolCode = (value) => String(value || '').trim().toUpperCase();
 
@@ -1798,6 +1799,7 @@ router.post('/users/admins', ensurePostgres, requireAuth, requireRole('admin'), 
       },
     });
 
+    emitRealtimeEvent(IDENTITY_USERS_UPDATED_EVENT);
     response.status(201).json({ message: 'Admin user created.', users: await listIdentityUsers() });
   });
 });
@@ -1869,6 +1871,7 @@ router.patch('/users/:username', ensurePostgres, requireAuth, requireRole('admin
   if (nextPassword || !user.isActive) {
     disconnectUserSockets(request.auth.schoolId, username);
   }
+  emitRealtimeEvent(IDENTITY_USERS_UPDATED_EVENT);
   response.json({ message: 'User updated.', users: await listIdentityUsers() });
 });
 
@@ -1892,6 +1895,7 @@ router.delete('/users/:username', ensurePostgres, requireAuth, requireRole('admi
   }
 
   await User.deleteOne({ username });
+  emitRealtimeEvent(IDENTITY_USERS_UPDATED_EVENT);
   response.json({ message: 'User removed.', users: await listIdentityUsers() });
 });
 

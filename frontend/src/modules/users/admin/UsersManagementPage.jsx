@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -27,6 +27,7 @@ const roleLabels = {
 };
 
 const roleOrder = ['admin', 'clerk', 'teacher', 'employee', 'student'];
+const identityUsersUpdatedEvent = 'era-phase-auth-users-updated';
 const identitySyncNamespaces = [
   MASTER_NAMESPACES.classPreferences,
   MASTER_NAMESPACES.classes,
@@ -58,6 +59,7 @@ const UsersManagementPage = ({ session, fixedRole = '' }) => {
   const [sendingCredentialGroup, setSendingCredentialGroup] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [editingUser, setEditingUser] = useState(null);
+  const loadSequence = useRef(0);
   const activeRole = fixedRole || selectedRole;
   const credentialTargets = fixedRole
     ? ['teacher', 'employee', 'student'].includes(fixedRole)
@@ -70,39 +72,30 @@ const UsersManagementPage = ({ session, fixedRole = '' }) => {
         { role: 'student', label: 'Send Credentials to Students' },
       ];
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     setIsLoading(true);
     setError('');
     setSuccessMessage('');
 
     try {
       const payload = await apiFetch('/auth/users');
-      setUsers(Array.isArray(payload) ? payload : []);
+      if (requestId === loadSequence.current) {
+        setUsers(Array.isArray(payload) ? payload : []);
+      }
     } catch (loadError) {
-      setError(loadError.message);
+      if (requestId === loadSequence.current) setError(loadError.message);
     } finally {
-      setIsLoading(false);
+      if (requestId === loadSequence.current) setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let isMounted = true;
-
-    apiFetch('/auth/users')
-      .then((payload) => {
-        if (isMounted) setUsers(Array.isArray(payload) ? payload : []);
-      })
-      .catch((loadError) => {
-        if (isMounted) setError(loadError.message);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-
+    loadUsers();
     return () => {
-      isMounted = false;
+      loadSequence.current += 1;
     };
-  }, []);
+  }, [loadUsers]);
 
   const requestPasswordOtp = async (user) => {
     const email = getEmailForUser(user);
@@ -236,20 +229,29 @@ const UsersManagementPage = ({ session, fixedRole = '' }) => {
     let timeoutId;
     const refreshGeneratedUsers = () => {
       window.clearTimeout(timeoutId);
-      timeoutId = window.setTimeout(loadUsers, 250);
+      timeoutId = window.setTimeout(() => loadUsers(), 250);
+    };
+    const refreshVisibleUsers = () => {
+      if (document.visibilityState === 'visible') refreshGeneratedUsers();
     };
 
     identitySyncNamespaces.forEach((namespace) => {
       window.addEventListener(`era-phase-erp-module-state:${namespace}`, refreshGeneratedUsers);
     });
+    window.addEventListener(identityUsersUpdatedEvent, refreshGeneratedUsers);
+    window.addEventListener('focus', refreshGeneratedUsers);
+    document.addEventListener('visibilitychange', refreshVisibleUsers);
 
     return () => {
       window.clearTimeout(timeoutId);
       identitySyncNamespaces.forEach((namespace) => {
         window.removeEventListener(`era-phase-erp-module-state:${namespace}`, refreshGeneratedUsers);
       });
+      window.removeEventListener(identityUsersUpdatedEvent, refreshGeneratedUsers);
+      window.removeEventListener('focus', refreshGeneratedUsers);
+      document.removeEventListener('visibilitychange', refreshVisibleUsers);
     };
-  }, []);
+  }, [loadUsers]);
 
   const filteredUsers = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();

@@ -1,9 +1,10 @@
 // Users Management — directory of all identity users with password reveal,
 // credential emails and inline edit. Mirrors web Admin/UsersManagement.jsx.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Text, View } from "react-native";
 
 import { apiRequest } from "../../../api/apiClient";
+import { onRealtimeEvent } from "../../../notifications/realtime";
 import { useTheme } from "../../../theme/ThemeContext";
 import {
   Banner,
@@ -31,6 +32,15 @@ const ROLE_FILTERS = [
   { value: "student", label: "Student" },
 ];
 
+const IDENTITY_SYNC_EVENTS = new Set([
+  "admin-class-preferences",
+  "admin-student-management-students",
+  "admin-teacher-management-list",
+  "admin-clerk-management-list",
+  "admin-employee-management-list",
+]);
+const IDENTITY_USERS_UPDATED_EVENT = "era-phase-auth-users-updated";
+
 export default function UsersManagementScreen() {
   const { palette } = useTheme();
   const banner = useBanner();
@@ -44,26 +54,59 @@ export default function UsersManagementScreen() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState({}); // username -> {otpOpen, otp, password, editOpen, edit}
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     // If we already have cached users, refresh in the background (no spinner).
     if (!globalThis.__eraPhaseUsersCache) setLoading(true);
     try {
       const payload = await apiRequest("/auth/users");
       const list = Array.isArray(payload) ? payload : payload?.users || [];
+      if (requestId !== loadSequence.current) return;
       globalThis.__eraPhaseUsersCache = list;
       setUsers(list);
     } catch (err) {
-      banner.showError(err);
+      if (requestId === loadSequence.current) banner.showError(err);
     } finally {
-      setLoading(false);
+      if (requestId === loadSequence.current) setLoading(false);
     }
   }, [banner]);
 
   // Show cached users instantly on the very first render.
   useEffect(() => {
     const timeout = setTimeout(load, 0);
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      loadSequence.current += 1;
+    };
+  }, [load]);
+
+  useEffect(() => {
+    let timeout;
+    const unsubscribe = onRealtimeEvent(({ eventName } = {}) => {
+      const namespacePrefix = "era-phase-erp-module-state:";
+      const namespace = eventName?.startsWith(namespacePrefix)
+        ? eventName.slice(namespacePrefix.length)
+        : "";
+      if (
+        eventName !== IDENTITY_USERS_UPDATED_EVENT &&
+        !IDENTITY_SYNC_EVENTS.has(namespace)
+      ) {
+        return;
+      }
+      clearTimeout(timeout);
+      timeout = setTimeout(load, 250);
+    });
+    const appStateSubscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") load();
+    });
+
+    return () => {
+      clearTimeout(timeout);
+      unsubscribe();
+      appStateSubscription.remove();
+    };
   }, [load]);
 
   const filtered = useMemo(() => {
