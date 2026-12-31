@@ -14,6 +14,7 @@ import {
 import { getClerkProfile } from './clerkPortalData';
 import { apiFetch } from '../../components/common/api';
 import AcademicSessionRenewal from '../../components/common/AcademicSessionRenewal';
+import AcademicSessionSwitcher from '../../components/common/AcademicSessionSwitcher';
 
 const Settings = ({ session }) => {
   const profile = getClerkProfile(session);
@@ -96,6 +97,7 @@ const Settings = ({ session }) => {
       </section>
 
       <AcademicSessionRenewal />
+      <AcademicSessionSwitcher />
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <aside className="xl:col-span-4 space-y-6">

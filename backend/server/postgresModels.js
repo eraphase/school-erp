@@ -325,7 +325,8 @@ const saveDocument = async (model, document, { insertOnly = false, client = mode
   const value = document instanceof model ? document.toObject({ depopulate: true, flattenMaps: true }) : clone(document);
   if (!value._id) value._id = new postgres.Types.ObjectId();
   if (model.schema.options.timestamps) {
-    const now = new Date();
+    const previousTime = new Date(value.updatedAt || 0).getTime();
+    const now = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0));
     value.createdAt ||= now;
     value.updatedAt = now;
   }
@@ -400,11 +401,14 @@ const updateOneAndReturn = (model, filter, update, options, lean) =>
     const before = clone(document);
     applyUpdate(document, update, { inserting });
     if (inserting) {
-      await saveDocument(model, document, { client });
-      return returnDocument(model, document, lean);
+      const saved = await saveDocument(model, document, { client });
+      return returnDocument(model, typeof saved.toObject === 'function' ? saved.toObject() : saved, lean);
     }
-    await saveDocument(model, document, { client });
-    return returnDocument(model, options.new || options.returnDocument === 'after' ? document : before, lean);
+    const saved = await saveDocument(model, document, { client });
+    const result = options.new || options.returnDocument === 'after'
+      ? (typeof saved.toObject === 'function' ? saved.toObject() : saved)
+      : before;
+    return returnDocument(model, result, lean);
   });
 
 const deleteDocuments = (model, filter, { single = false } = {}) =>

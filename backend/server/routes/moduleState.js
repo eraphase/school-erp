@@ -6,6 +6,11 @@ import { IDENTITY_SOURCE_NAMESPACES, syncIdentityUsersFromState } from '../utils
 import { getSchoolMembershipAccess } from '../middleware/membershipAccess.js';
 
 const router = express.Router();
+const PROTECTED_ROSTERS = new Set([
+  'admin-student-management-students',
+  'admin-teacher-management-list',
+]);
+const rosterRecordId = (record) => String(record?.admissionNumber || record?.id || record?.empId || '').trim().toUpperCase();
 
 // Namespaces that carry personal data (Aadhaar, addresses, contacts, ledgers).
 // Students must never be able to pull the whole-school roster or staff lists.
@@ -152,12 +157,14 @@ router.get('/bulk', ensurePostgres, async (request, response) => {
     return;
   }
 
-  const records = await ModuleState.find({ namespace: { $in: namespaces } }).select('namespace value').lean();
+  const records = await ModuleState.find({ namespace: { $in: namespaces } }).select('namespace value updatedAt').lean();
   const values = Object.fromEntries(namespaces.map((namespace) => [namespace, null]));
+  const updatedAtByNamespace = Object.fromEntries(namespaces.map((namespace) => [namespace, null]));
   records.forEach((record) => {
     values[record.namespace] = record.value ?? null;
+    updatedAtByNamespace[record.namespace] = record.updatedAt ?? null;
   });
-  response.json({ values });
+  response.json({ values, updatedAtByNamespace });
 });
 
 router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, response) => {
@@ -166,7 +173,7 @@ router.get('/:namespace', ensurePostgres, guardSensitiveRead, async (request, re
     return;
   }
   const record = await ModuleState.findOne({ namespace: request.params.namespace });
-  response.json({ value: record?.value ?? null });
+  response.json({ value: record?.value ?? null, updatedAt: record?.updatedAt ?? null });
 });
 
 // Writes to identity namespaces also trigger account provisioning, so only roles
@@ -367,11 +374,53 @@ router.put('/:namespace', ensurePostgres, requireModuleStateWriteAccess, async (
     }
   }
 
-  const record = await ModuleState.findOneAndUpdate(
-    { namespace: request.params.namespace },
-    { value: request.body.value ?? null },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
+  const namespace = request.params.namespace;
+  let record;
+  if (PROTECTED_ROSTERS.has(namespace)) {
+    if (!Object.hasOwn(request.body || {}, 'expectedUpdatedAt') || !Array.isArray(request.body.value)) {
+      response.status(409).json({ message: 'Reload the latest roster before saving.' });
+      return;
+    }
+    const expected = request.body.expectedUpdatedAt;
+    const latest = await ModuleState.findOne({ namespace }).lean();
+    const actualTime = latest?.updatedAt ? new Date(latest.updatedAt).getTime() : null;
+    const expectedTime = expected ? new Date(expected).getTime() : null;
+    if (actualTime !== expectedTime || (Array.isArray(latest?.value) && latest.value.length && !request.body.value.length && !request.body.allowEmptyRoster)) {
+      response.status(409).json({ message: 'Roster changed or an empty roster was submitted. Reload and retry your change.' });
+      return;
+    }
+    if (Array.isArray(latest?.value)) {
+      const submittedIds = new Set(request.body.value.map(rosterRecordId).filter(Boolean));
+      const removedIds = new Set((Array.isArray(request.body.removedIds) ? request.body.removedIds : []).map(String));
+      const missingRecord = latest.value.some((item) => {
+        const id = rosterRecordId(item);
+        return id ? !submittedIds.has(id) && !removedIds.has(id) : request.body.value.length < latest.value.length;
+      });
+      if (missingRecord) {
+        response.status(409).json({ message: 'This save would remove roster records. Reload and retry your change.' });
+        return;
+      }
+    }
+    if (latest) {
+      record = await ModuleState.findOneAndUpdate(
+        { namespace, updatedAt: new Date(expectedTime) },
+        { value: request.body.value },
+        { new: true }
+      );
+      if (!record) {
+        response.status(409).json({ message: 'Roster changed in another session. Reload and retry your change.' });
+        return;
+      }
+    } else {
+      record = await ModuleState.create({ namespace, value: request.body.value });
+    }
+  } else {
+    record = await ModuleState.findOneAndUpdate(
+      { namespace },
+      { value: request.body.value ?? null },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+  }
 
   if (
     request.params.namespace === 'admin-employee-designations' &&
@@ -405,7 +454,7 @@ router.put('/:namespace', ensurePostgres, requireModuleStateWriteAccess, async (
     `era-phase-erp-module-state:${request.params.namespace}`,
     SENSITIVE_REALTIME_NAMESPACES.has(request.params.namespace) ? null : record.value
   );
-  response.json({ value: record.value });
+  response.json({ value: record.value, updatedAt: record.updatedAt ?? null });
 });
 
 export default router;

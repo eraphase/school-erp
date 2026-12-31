@@ -48,7 +48,7 @@ const validateName = (value) => {
 
 const schoolIdFor = (request) => request.auth?.schoolId || request.auth?.tenantId || '';
 
-router.get('/', requireAdmin, async (request, response, next) => {
+router.get('/', requireSessionManager, async (request, response, next) => {
   try {
     const schoolId = schoolIdFor(request);
     const current = await ensureCurrentAcademicSession(schoolId);

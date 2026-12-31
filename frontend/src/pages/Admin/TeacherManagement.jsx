@@ -61,7 +61,7 @@ const TeacherManagement = ({ role = 'admin' }) => {
     setTeachersList((current) => syncTeacherClassTeacherAssignments(
       current.filter((teacher) => teacher.id !== id),
       nextClasses
-    ));
+    ), { allowEmptyRoster: true });
       alert('Asset removed from system logs.');
     }
   };

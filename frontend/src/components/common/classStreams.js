@@ -137,7 +137,7 @@ export const normalizeAcademicStructure = ({
   (Array.isArray(preferences) ? preferences : []).forEach((preference, index) => {
     const identity = classIdentity(preference, normalizedStreams);
     if (!identity.className) return;
-    const key = identity.className.toLowerCase();
+    const key = identity.className;
     const existing = preferenceByClass.get(key);
     const ids = [
       ...streamIdsFrom(preference || {}, normalizedStreams),
@@ -166,7 +166,7 @@ export const normalizeAcademicStructure = ({
   (Array.isArray(classes) ? classes : []).forEach((classRecord) => {
     const identity = classIdentity(classRecord, normalizedStreams);
     if (!identity.className) return;
-    const key = identity.className.toLowerCase();
+    const key = identity.className;
     const existing = classByName.get(key);
     const preference = preferenceByClass.get(key);
     const streamIds = [...new Set([
@@ -188,7 +188,7 @@ export const normalizeAcademicStructure = ({
     });
   });
   normalizedPreferences.forEach((preference) => {
-    const key = preference.name.toLowerCase();
+    const key = preference.name;
     const existing = classByName.get(key);
     if (!existing) {
       classByName.set(key, {

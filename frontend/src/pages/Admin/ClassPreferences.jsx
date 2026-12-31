@@ -56,23 +56,12 @@ const ClassPreferences = () => {
   useEffect(() => {
     if (isLoading || storageError || migrationStarted.current) return;
     migrationStarted.current = true;
-    let normalizedStudents = normalizedStructure.students;
-    normalizedStructure.preferences
-      .filter((preference) => getClassStreamIds(preference, normalizedStructure.streams).length)
-      .forEach((preference) => {
-        normalizedStudents = assignStreamRollNumbers(
-          normalizedStudents,
-          preference.name,
-          preference,
-          normalizedStructure.streams
-        );
-      });
+    // Viewing preferences must never rewrite the shared student or teacher roster.
+    // Roster changes are saved only by explicit editing actions.
     const changes = [
       [NAMESPACES.preferences, classes, normalizedStructure.preferences],
       [NAMESPACES.classes, managedClasses, normalizedStructure.classes],
-      [NAMESPACES.students, students, normalizedStudents],
       [NAMESPACES.subjects, subjectMappings, normalizedStructure.subjectMappings],
-      [NAMESPACES.teachers, teachers, normalizedStructure.teachers],
       [NAMESPACES.streams, streams, normalizedStructure.streams],
     ].filter(([, current, next]) => !sameValue(current, next));
 
@@ -220,7 +209,12 @@ const ClassPreferences = () => {
 
   const removeClass = (classId) => {
     if (!window.confirm('Remove this class from the promotion sequence?')) return;
+    const removedClass = classes.find((item) => item.id === classId);
     setOrderedClasses(classes.filter((item) => item.id !== classId));
+    if (removedClass) {
+      const exactName = removedClass.name.trim();
+      setManagedClasses((current) => (Array.isArray(current) ? current : []).filter((item) => getClassName(item).trim() !== exactName));
+    }
     if (editingClassId === classId) resetForm();
   };
 

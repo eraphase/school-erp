@@ -7,7 +7,16 @@ const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 50;
 const stateCache = new Map();
 const pendingLoads = new Map();
+const refreshRequests = new Map();
 const cacheVersions = new Map();
+const writeQueues = new Map();
+const rosterRevisions = new Map();
+const writeGenerations = new Map();
+const protectedRosters = new Set([
+  'admin-student-management-students',
+  'admin-teacher-management-list',
+]);
+const rosterRecordId = (record) => String(record?.admissionNumber || record?.id || record?.empId || '').trim().toUpperCase();
 const batchQueue = new Set();
 const batchRequests = new Map();
 let batchTimer = null;
@@ -23,6 +32,10 @@ const flushBatchLoads = async () => {
     const payload = await apiFetch(`/module-state/bulk?namespaces=${query}`);
     const values = payload?.values || {};
     namespaces.forEach((namespace) => {
+      const cacheKey = getCacheKey(namespace);
+      if (cacheKey && protectedRosters.has(namespace)) {
+        rosterRevisions.set(cacheKey, payload?.updatedAtByNamespace?.[namespace] ?? null);
+      }
       batchRequests.get(namespace)?.resolve(values[namespace] ?? null);
       batchRequests.delete(namespace);
     });
@@ -63,7 +76,7 @@ const getCacheKey = (namespace) => {
   try {
     const session = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
     if (session?.username && session?.role) {
-      scope = `${session.role}:${session.username}:${session.selectedStudentId || ''}`;
+      scope = `${session.role}:${session.username}:${session.selectedStudentId || ''}:${localStorage.getItem('era_phase_academic_session') || ''}`;
     }
   } catch {
     return null;
@@ -85,23 +98,84 @@ const storeCachedValue = (key, value) => {
   }
 };
 
+const refreshModuleState = (namespace, cacheKey) => {
+  if (cacheKey && refreshRequests.has(cacheKey)) return refreshRequests.get(cacheKey);
+  const request = (async () => {
+      while (cacheKey && writeQueues.has(cacheKey)) {
+        await writeQueues.get(cacheKey).catch(() => {});
+        await Promise.resolve();
+      }
+      if (cacheKey) {
+        bumpCacheVersion(cacheKey);
+        stateCache.delete(cacheKey);
+      }
+      const version = cacheKey ? cacheVersions.get(cacheKey) : 0;
+      const payload = await apiFetch(`/module-state/${encodeURIComponent(namespace)}`);
+      if (cacheKey && cacheVersions.get(cacheKey) !== version) return { applied: false };
+      const value = payload?.value ?? null;
+      if (cacheKey && protectedRosters.has(namespace)) rosterRevisions.set(cacheKey, payload?.updatedAt ?? null);
+      if (cacheKey && value !== null) storeCachedValue(cacheKey, value);
+      return { applied: true, value };
+    })()
+    .finally(() => {
+      if (cacheKey && refreshRequests.get(cacheKey) === request) refreshRequests.delete(cacheKey);
+    });
+  if (cacheKey) refreshRequests.set(cacheKey, request);
+  return request;
+};
+
 const clearStateCache = () => {
   for (const key of new Set([...stateCache.keys(), ...pendingLoads.keys()])) {
     bumpCacheVersion(key);
   }
   stateCache.clear();
+  rosterRevisions.clear();
 };
 
-export const saveModuleState = async (namespace, value) => {
-  const payload = await apiFetch(`/module-state/${encodeURIComponent(namespace)}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ value }),
-  });
-  const savedValue = payload?.value ?? value;
+export const saveModuleState = async (namespace, value, options = {}) => {
   const cacheKey = getCacheKey(namespace);
+  const previous = cacheKey ? writeQueues.get(cacheKey) : null;
+  const startingRevision = cacheKey ? rosterRevisions.get(cacheKey) : undefined;
+  const generation = cacheKey ? writeGenerations.get(cacheKey) || 0 : 0;
+  const save = async (previousResult) => {
+    if (protectedRosters.has(namespace) && (!cacheKey || !rosterRevisions.has(cacheKey) ||
+      (writeGenerations.get(cacheKey) || 0) !== generation)) {
+      throw new Error('Reload the latest roster before saving.');
+    }
+    const payload = await apiFetch(`/module-state/${encodeURIComponent(namespace)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ value, ...(protectedRosters.has(namespace)
+        ? { expectedUpdatedAt: previousResult?.updatedAt ?? startingRevision } : {}),
+        removedIds: options.removedIds || [],
+        allowEmptyRoster: options.allowEmptyRoster === true }),
+    });
+    if (cacheKey && protectedRosters.has(namespace)) rosterRevisions.set(cacheKey, payload.updatedAt);
+    return payload;
+  };
+  const pending = (previous || Promise.resolve()).then(save);
+  if (cacheKey) writeQueues.set(cacheKey, pending);
+  let payload;
+  try {
+    payload = await pending;
+  } catch (error) {
+    if (cacheKey && protectedRosters.has(namespace)) {
+      rosterRevisions.delete(cacheKey);
+      writeGenerations.set(cacheKey, (writeGenerations.get(cacheKey) || 0) + 1);
+      stateCache.delete(cacheKey);
+      window.dispatchEvent(new CustomEvent(moduleStateEventName(namespace), { detail: null }));
+    }
+    throw error;
+  } finally {
+    if (cacheKey && writeQueues.get(cacheKey) === pending) writeQueues.delete(cacheKey);
+  }
+  const savedValue = payload?.value ?? value;
+
+  // A newer optimistic edit may already be visible while this save finishes.
+  // Publishing the older result would move other subscribers back in time.
+  if (cacheKey && writeQueues.has(cacheKey) && writeQueues.get(cacheKey) !== pending) return savedValue;
 
   if (cacheKey) {
     bumpCacheVersion(cacheKey);
@@ -126,9 +200,10 @@ if (typeof window !== 'undefined') {
 
 export const useModuleState = (namespace, initialValue) => {
   const [value, setValue] = useState(initialValue);
+  const valueRef = useRef(initialValue);
+  const initialValueRef = useRef(initialValue);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const initialValueRef = useRef(initialValue);
 
   useEffect(() => {
     let isMounted = true;
@@ -141,6 +216,7 @@ export const useModuleState = (namespace, initialValue) => {
 
       if (cached && cached.expiresAt > Date.now()) {
         if (isMounted && cached.value !== null && cached.value !== undefined) {
+          valueRef.current = cached.value;
           setValue(cached.value);
         }
         if (isMounted) setIsLoading(false);
@@ -169,6 +245,7 @@ export const useModuleState = (namespace, initialValue) => {
 
         if (cacheKey && cacheIsCurrent) storeCachedValue(cacheKey, nextValue);
         if (isMounted && cacheIsCurrent && nextValue !== null && nextValue !== undefined) {
+          valueRef.current = nextValue;
           setValue(nextValue);
         }
       } catch (loadError) {
@@ -189,23 +266,16 @@ export const useModuleState = (namespace, initialValue) => {
     const handleNamespaceUpdate = (event) => {
       if (event.detail === null || event.detail === undefined) {
         const cacheKey = getCacheKey(namespace);
-        const version = cacheKey ? (cacheVersions.get(cacheKey) || 0) + 1 : 0;
-        if (cacheKey) {
-          cacheVersions.set(cacheKey, version);
-          stateCache.delete(cacheKey);
-        }
-        setValue(initialValueRef.current);
-        apiFetch(`/module-state/${encodeURIComponent(namespace)}`)
-          .then((payload) => {
-            const refreshedValue = payload?.value ?? null;
-            const stillCurrent = !cacheKey || cacheVersions.get(cacheKey) === version;
-            if (!stillCurrent) return;
-            if (cacheKey && refreshedValue !== null) storeCachedValue(cacheKey, refreshedValue);
+        refreshModuleState(namespace, cacheKey)
+          .then(({ applied, value: refreshedValue }) => {
+            if (!applied) return;
             setError('');
-            if (refreshedValue !== null) setValue(refreshedValue);
+            const nextValue = refreshedValue === null ? initialValueRef.current : refreshedValue;
+            valueRef.current = nextValue;
+            setValue(nextValue);
           })
           .catch((loadError) => {
-            if (!cacheKey || cacheVersions.get(cacheKey) === version) setError(loadError.message);
+            setError(loadError.message);
           });
         return;
       }
@@ -216,6 +286,7 @@ export const useModuleState = (namespace, initialValue) => {
         storeCachedValue(cacheKey, event.detail);
       }
       setError('');
+      valueRef.current = event.detail;
       setValue(event.detail);
     };
 
@@ -224,33 +295,28 @@ export const useModuleState = (namespace, initialValue) => {
   }, [namespace]);
 
   const persistValue = useCallback(
-    (updater) => {
-      setValue((currentValue) => {
-        const nextValue =
-          typeof updater === 'function' ? updater(currentValue) : updater;
-
-        const cacheKey = getCacheKey(namespace);
-        if (cacheKey) {
-          bumpCacheVersion(cacheKey);
-          storeCachedValue(cacheKey, nextValue);
-        }
-
-        apiFetch(`/module-state/${encodeURIComponent(namespace)}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ value: nextValue }),
-        }).catch((saveError) => setError(saveError.message));
-
-        window.dispatchEvent(
-          new CustomEvent(moduleStateEventName(namespace), {
-            detail: nextValue,
-          })
-        );
-
-        return nextValue;
-      });
+    (updater, options = {}) => {
+      const previousValue = valueRef.current;
+      const nextValue = typeof updater === 'function' ? updater(valueRef.current) : updater;
+      const nextIds = new Set((Array.isArray(nextValue) ? nextValue : []).map(rosterRecordId).filter(Boolean));
+      const removedIds = protectedRosters.has(namespace) && Array.isArray(previousValue)
+        ? previousValue.map(rosterRecordId).filter((id) => id && !nextIds.has(id))
+        : [];
+      valueRef.current = nextValue;
+      setValue(nextValue);
+      const cacheKey = getCacheKey(namespace);
+      if (cacheKey) {
+        bumpCacheVersion(cacheKey);
+        storeCachedValue(cacheKey, nextValue);
+      }
+      window.dispatchEvent(new CustomEvent(moduleStateEventName(namespace), { detail: nextValue }));
+      return saveModuleState(namespace, nextValue, { ...options, removedIds })
+        .then(() => true)
+        .catch((saveError) => {
+          setError(saveError.message);
+          window.alert(`Changes could not be saved. ${saveError.message}`);
+          return false;
+        });
     },
     [namespace]
   );

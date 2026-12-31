@@ -237,7 +237,7 @@ const StudentManagement = ({ setActivePage }) => {
   } = useMasterData();
 
   // Updated Roster Pool matching Student Assigning parameters exactly
-  const [studentsDb, setStudentsDb] = useModuleState('admin-student-management-students', []);
+  const [studentsDb, setStudentsDb, studentMeta] = useModuleState('admin-student-management-students', []);
   const [isExporting, setIsExporting] = useState(false);
   // Alumni/pending bucket: admission numbers parked here (passed-out / left with
   // dues) are still "in use" and must not be silently re-created by a bulk import.
@@ -363,7 +363,7 @@ const StudentManagement = ({ setActivePage }) => {
   const handleBulkImport = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || studentMeta.isLoading || studentMeta.error) return;
 
     try {
       const buffer = await file.arrayBuffer();
@@ -382,6 +382,8 @@ const StudentManagement = ({ setActivePage }) => {
       const duplicateRows = [];
       const alumniRows = [];
       const unchangedRows = [];
+      const invalidClassRows = [];
+      const invalidSectionRows = [];
       const alumniIds = new Set(
         (Array.isArray(alumniPending) ? alumniPending : [])
           .map((student) => String(student.admissionNumber || student.id || '').trim().toUpperCase())
@@ -393,6 +395,19 @@ const StudentManagement = ({ setActivePage }) => {
           student,
         ])
       );
+      const configuredClassByKey = new Map(
+        [...classNames, ...(Array.isArray(managedClasses) ? managedClasses : []).map((item) => item?.name)]
+          .filter(Boolean)
+          .map((name) => [normalizeCell(name).toLowerCase(), normalizeCell(name)])
+      );
+      const sectionsByClass = new Map();
+      (Array.isArray(studentsDb) ? studentsDb : []).forEach((student) => {
+        const classKey = studentClassKey(student).trim().toLowerCase();
+        const section = normalizeCell(student.section || student.rawProfile?.section);
+        if (!classKey || !section) return;
+        if (!sectionsByClass.has(classKey)) sectionsByClass.set(classKey, new Set());
+        sectionsByClass.get(classKey).add(section.toLowerCase());
+      });
 
       rows.forEach((row, index) => {
         const admissionNumber = normalizeCell(row.admissionNumber || row['Admission Number']).toUpperCase();
@@ -429,22 +444,37 @@ const StudentManagement = ({ setActivePage }) => {
             skippedRows.push(index + 2);
             return;
           }
+          const canonicalClass = configuredClassByKey.get(student.class.trim().toLowerCase());
+          if (!canonicalClass) {
+            invalidClassRows.push({ row: index + 2, value: student.class });
+            return;
+          }
+          student.class = canonicalClass;
+          student.className = canonicalClass;
+          student.rawProfile.targetClass = canonicalClass;
+          const section = normalizeCell(student.section);
+          const knownSections = sectionsByClass.get(canonicalClass.toLowerCase());
+          if (section && knownSections?.size && !knownSections.has(section.toLowerCase())) {
+            invalidSectionRows.push({ row: index + 2, className: canonicalClass, value: section });
+            return;
+          }
           additions.set(admissionNumber, student);
         }
       });
 
       if (additions.size === 0 && updates.size === 0) {
-        alert('No changes to apply.\n\n• New students need Admission Number + Name + Class.\n• To update existing students, the Admission Number must already exist and at least one column must be filled.');
+        alert(`No changes to apply.\n\n• New students need Admission Number + Name + a configured class.\n• Existing students need an Admission Number already in the roster and at least one filled update column.${invalidClassRows.length ? `\n\nRows skipped (unknown class): ${invalidClassRows.map((item) => `${item.row} (${item.value})`).join(', ')}` : ''}${invalidSectionRows.length ? `\nRows skipped (unknown section): ${invalidSectionRows.map((item) => `${item.row} (${item.className}-${item.value})`).join(', ')}` : ''}`);
         return;
       }
 
-      setStudentsDb((students) => {
+      const saved = await setStudentsDb((students) => {
         const merged = (Array.isArray(students) ? students : []).map((student) => {
           const admission = String(student.admissionNumber || student.id || '').trim().toUpperCase();
           return updates.has(admission) ? updates.get(admission) : student;
         });
         return [...additions.values(), ...merged];
       });
+      if (!saved) return;
 
       alert(
         `Bulk import complete.\nAdded: ${additions.size} new student(s)\nUpdated: ${updates.size} existing student(s)${
@@ -455,6 +485,10 @@ const StudentManagement = ({ setActivePage }) => {
           duplicateRows.length ? `\nSkipped rows (duplicate admission number in file): ${duplicateRows.join(', ')}` : ''
         }${
           alumniRows.length ? `\nSkipped rows (admission number held in alumni/pending dues): ${alumniRows.join(', ')}` : ''
+        }${
+          invalidClassRows.length ? `\nSkipped rows (class does not exist; use a configured class): ${invalidClassRows.map((item) => `${item.row} (${item.value})`).join(', ')}` : ''
+        }${
+          invalidSectionRows.length ? `\nSkipped rows (section does not exist for that class): ${invalidSectionRows.map((item) => `${item.row} (${item.className}-${item.value})`).join(', ')}` : ''
         }\n\nTIP: to fill a field (e.g. Aadhaar) for students already added, upload a sheet with just the Admission Number column + the column(s) you want to set — everything else stays untouched.`
       );
     } catch (error) {
@@ -519,7 +553,8 @@ const StudentManagement = ({ setActivePage }) => {
           <button
             type="button"
             onClick={() => bulkFileInputRef.current?.click()}
-            className="btn-primary flex items-center gap-1.5 transition-all px-3 py-2 rounded-xl text-xs font-bold"
+            disabled={studentMeta.isLoading || !!studentMeta.error}
+            className="btn-primary flex items-center gap-1.5 transition-all px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
             title="Add students in bulk from Excel or CSV"
           >
             <Upload className="w-3.5 h-3.5" /> Add Students in Bulk
@@ -547,6 +582,17 @@ const StudentManagement = ({ setActivePage }) => {
           )}
         </div>
       </div>
+
+      {studentMeta.error && (
+        <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-800">
+          Student records could not be loaded. {studentMeta.error}
+        </p>
+      )}
+      {!studentMeta.isLoading && !studentMeta.error && studentsDb.length === 0 && (
+        <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+          No students were found in the selected academic session. Check the session in Settings before importing again.
+        </p>
+      )}
 
       {/* VIEW PANEL 1: CLASS SELECTION BRACKETS */}
       {!selectedClassView ? (
